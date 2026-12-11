@@ -470,6 +470,7 @@ button.tile-btn { font: inherit; color: inherit; text-align: left; cursor: point
 .picker-name.unmet { color: var(--muted); }
 .picker-warn { color: var(--danger); }
 .picker-taken { color: var(--accent); }
+.src-tag { margin-left: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: var(--accent); vertical-align: 1px; }
 .entry-desc { white-space: pre-line; font-size: 14px; color: var(--text-2); line-height: 1.45; }
 .textarea { min-height: 88px; padding: 10px 12px; resize: vertical; line-height: 1.4; }
 .pick-title { font-family: var(--serif); font-size: 17px; font-weight: 700; color: var(--text); margin: 0; }

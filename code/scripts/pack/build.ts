@@ -6,23 +6,17 @@ import type { Entry } from '../../src/catalog/schema.ts';
 import { applyOverlay, type Overlay } from '../lib/overlay.ts';
 import { normText } from '../lib/text.ts';
 import { checkEntries } from '../lib/write.ts';
-import { parseClassMd, parseClassTablesMd, parseEquipmentMd, parseFeatsMd, parseOriginsMd, parseSpellsMd } from './parse.ts';
+import { parseClassTablesMd } from './parse.ts';
+import { auBases, checkAuIds, parseReference } from './reference.ts';
 
 const root = new URL('../../../', import.meta.url);
 const ref = (p: string) => new URL(`reference/${p}`, root);
 const read = (u: URL) => readFileSync(u, 'utf8');
 const jsonFiles = (dir: URL) => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.json')).sort().map((f) => new URL(f, dir)) : []);
 
-const parsed: Entry[] = [
-  ...parseSpellsMd(read(ref('07-spells-a.md')) + '\n' + read(ref('07-spells-b.md'))),
-  ...parseFeatsMd(read(ref('05-feats.md'))),
-  ...parseOriginsMd(read(ref('04-origins.md'))),
-  ...parseEquipmentMd(read(ref('06-equipment.md'))),
-  ...readdirSync(ref('classes/')).filter((f) => f.endsWith('.md') && !f.startsWith('_')).sort()
-    .flatMap((f) => {
-      try { const [c, subs, feats] = parseClassMd(read(ref(`classes/${f}`))); return [c, ...subs, ...feats]; } catch (e) { throw new Error(`${f}: ${e instanceof Error ? e.message : e}`); }
-    })
-];
+const srdDir = new URL('code/src/data/srd/', root);
+const srdEntries = jsonFiles(srdDir).flatMap((u) => JSON.parse(read(u)) as Entry[]);
+const parsed: Entry[] = auBases(parseReference((p) => read(ref(p)), (d) => readdirSync(ref(d))), srdEntries);
 // Whole entries the parser can't produce yet, then the overlays (grants, fields, replace: true).
 for (const u of jsonFiles(ref('authored/entries/'))) {
   for (const e of JSON.parse(read(u)) as Entry[]) {
@@ -49,9 +43,9 @@ for (const e of entries) if (e.kind === 'class') {
 // The SRD stays by default, so the committed data and every device agree; the pack keeps PHB-only entries and the
 // ones the overlay marks to replace their SRD entry. Classes always go in: mergeCatalog keeps the SRD class and takes
 // only likes, complexity and stdArray from the pack's.
-const srdDir = new URL('code/src/data/srd/', root);
 const srdText = jsonFiles(srdDir).map(read).join('\n');
-const srdIds = new Set(jsonFiles(srdDir).flatMap((u) => (JSON.parse(read(u)) as Entry[]).map((e) => e.id)));
+const srdIds = new Set(srdEntries.map((e) => e.id));
+checkAuIds(entries, srdIds);
 const written = checkEntries('pack', entries.filter((e) => !srdIds.has(e.id) || e.replace || e.kind === 'class'));
 const kinds = [...new Set(entries.map((e) => e.kind))];
 for (const k of kinds) {

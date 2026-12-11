@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { withClass } from './test-fixtures';
 import { sampleCharacter } from './defaults';
-import { activeGrants, charLevel, effectApplies, laterLevel, effectCanTargetOther, fixLinks, hasActiveEffect, isOn, inactiveReason, isActive, parseLink, sourceLabel, sourceOf, srcKindOfLink, totalLevel, wouldLoop } from './links';
+import { activeGrants, highestSlot, charLevel, effectApplies, laterLevel, effectCanTargetOther, fixLinks, hasActiveEffect, isOn, inactiveReason, isActive, parseLink, sourceLabel, sourceOf, srcKindOfLink, totalLevel, wouldLoop } from './links';
 import { grantErrors } from './catalog/schema';
 import { castSpell, effectsAfterEdit, longRest, toggleEffect } from './logic';
 import { migrate } from './migrate';
@@ -303,3 +303,14 @@ describe('laterLevel (spec 2026-11-10 §2.6)', () => {
   });
 });
 
+
+describe('highestSlot', () => {
+  it('highestSlot reads slotMax and pact', () => {
+    const c = blankCharacter();
+    const slots = (n: number[]) => [0, ...n, ...Array(9 - n.length).fill(0)];
+    expect(highestSlot({ ...c, slotMax: slots([]), pactMax: 0, pactLvl: 0 })).toBe(0);
+    expect(highestSlot({ ...c, slotMax: slots([4, 3, 2]), pactMax: 0, pactLvl: 5 })).toBe(3);
+    expect(highestSlot({ ...c, slotMax: slots([4, 3]), pactMax: 2, pactLvl: 3 })).toBe(3);
+    expect(highestSlot({ ...c, slotMax: slots([4, 3, 3, 1]), pactMax: 2, pactLvl: 3 })).toBe(4);
+  });
+});

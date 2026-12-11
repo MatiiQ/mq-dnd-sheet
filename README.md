@@ -258,6 +258,11 @@ public repo. `reference/` (a condensed, page-cited copy of the book used to chec
 3. The data is kept in the device's IndexedDB, never in the repo and never in the deployed app. **Remove** in the
    same place takes it out. Without it the pickers show SRD entries only.
 
+**Arcana Unleashed: private and optional, in the same pack.** `npm run pack` also reads
+`reference/arcana-unleashed/` (8 subclasses, 10 backgrounds, 29 feats, 33 spells, 66 magic items, with overlays in
+`reference/authored/au-*.json`) into the same `phb-pack.json`, so one import brings both. AU entries show an **AU** tag
+in the pickers and tiles. Its text is kept out of the repo by the same check phrases.
+
 `reference/` is not in the repo, so `npm run pack` works only on a machine that has it. Anyone else can use the
 app with the SRD data and type the rest by hand.
 

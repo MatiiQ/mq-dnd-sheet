@@ -31,11 +31,12 @@ export interface Details { name: string; species: string; align: string }
 // the source unlinks it instead of removing it).
 // needAura: the catalog id of the feature whose aura must be active (Aura of Courage rides on Aura of Protection);
 // needHand: an item's grant counts only while the item is in hand (Holy Avenger).
-export interface Linked { from?: string; srcKind?: SrcKind; srcName?: string; when?: When; minLvl?: number; needEq?: boolean; needAtt?: boolean; linked?: boolean; needAura?: string; needHand?: boolean }
+// minSlot: counts once the character has spell slots of this level (a catalog spell grant's slotLvl; School Adept, AU p.34).
+export interface Linked { from?: string; srcKind?: SrcKind; srcName?: string; when?: When; minLvl?: number; needEq?: boolean; needAtt?: boolean; linked?: boolean; needAura?: string; needHand?: boolean; minSlot?: number }
 // A grant that is not an entry of its own list: ability, proficiency, speed, AC, initiative, HP per level, size, action
 // and the attack kinds. Same flat fields as the catalog's GrantSpec; the spec's `lvl` is stored as `minLvl`, the field
 // entries use. counted: "Already counted in my numbers", shown on its source but adding nothing.
-export type Grant = Omit<GrantSpec, 'opt' | 'lvl'> & { from: string; srcKind?: SrcKind; counted?: boolean; minLvl?: number };
+export type Grant = Omit<GrantSpec, 'opt' | 'lvl' | 'slotLvl'> & { from: string; srcKind?: SrcKind; counted?: boolean; minLvl?: number };
 // A proficiency set by hand (armor, weapon, tool or language). Granted ones are grants (kind 'prof').
 export interface Prof { id: string; cat: ProfCat; name: string }
 // A resistance, vulnerability, immunity or Advantage on saves. Several with one name show once (mergedDefenses).

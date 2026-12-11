@@ -623,3 +623,17 @@ describe('origin screens sharing a title (spec 2026-11-10 §1.5)', () => {
   });
 });
 
+
+describe('swap steps in the creator', () => {
+  it('no swap screen at any level', () => {
+    const knack = (s: string): Entry => feat('ranger', s, 1, { of: 'invocation' });
+    const k = mergeCatalog([...entries, knack('k-a'), knack('k-b'), knack('k-c'),
+      feat('ranger', 'knacks', 1, { grants: [{ kind: 'choice', id: 'k', name: 'Knacks', pick: 1, pool: 'feature:of=invocation', swapOn: 'level' }] })], null);
+    const a = full({ start: 6, levels: [2, 3, 4, 5, 6].map(lvl),
+      first: { flows: { 'feature:feature/ranger/deft@1': flow({ exp: ['stealth'] }), 'feature:feature/ranger/knacks@1': flow({ k: ['feature/ranger/k-a'] }) }, spells: {} } });
+    const r = creatorScreens(k, a, { fill: true });
+    expect(r.replay.levels.some((w) => w.plan.steps.some((s) => s.kind === 'swap'))).toBe(true);
+    expect(r.screens.filter((s) => s.key.startsWith('level/6/')).length).toBeGreaterThan(0);
+    expect(r.screens.some((s) => s.key.includes('swap:'))).toBe(false);
+  });
+});

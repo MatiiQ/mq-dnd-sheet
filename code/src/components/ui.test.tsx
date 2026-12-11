@@ -5,6 +5,14 @@ import { btn, label, mount, tap } from '../test-dom';
 import { ChoiceTile, firstSentence, Stepper } from './ui';
 
 describe('ChoiceTile', () => {
+  it('ChoiceTile shows AU for src au', () => {
+    mount(<ChoiceTile title="Alert" selected={false} src="au" />);
+    expect(document.querySelector('.src-tag')?.textContent).toBe('AU');
+  });
+  it('and nothing for phb', () => {
+    mount(<ChoiceTile title="Alert" selected={false} src="phb" />);
+    expect(document.querySelector('.src-tag')).toBeNull();
+  });
   it('More toggles without selecting; no button inside a button; both ≥ 44 px', () => {
     const onSelect = vi.fn();
     mount(<ChoiceTile title="Alert" body="Short" more="Long text" selected={false} onSelect={onSelect} />);

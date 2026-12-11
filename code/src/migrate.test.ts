@@ -550,6 +550,18 @@ describe('needAura and needHand on load', () => {
   });
 });
 
+describe('minSlot on load', () => {
+  it('keeps a whole minSlot 1..9 on a linked spell, drops 0, 10, 2.5, \'3\' and any minSlot without from', () => {
+    const feats = [{ id: 'f', g: 'feat' as const, name: 'Adept', desc: '' }];
+    const spell = (minSlot: unknown, from: string | null = 'feature:f') => ({ id: 's', name: 'Shield', lvl: 1, time: 'Action', range: 'Self', always: true, ...(from ? { from } : {}), minSlot });
+    const load = (x: object) => migrate({ ...blankCharacter(), feats, spells: [x] } as never).spells[0];
+    expect(load(spell(1)).minSlot).toBe(1);
+    expect(load(spell(9)).minSlot).toBe(9);
+    for (const bad of [0, 10, 2.5, '3']) expect(load(spell(bad)), String(bad)).not.toHaveProperty('minSlot');
+    expect(load(spell(3, null))).not.toHaveProperty('minSlot');
+  });
+});
+
 describe('companions (creatures)', () => {
   const pet = {
     id: 'k1', name: 'Wolf', kind: 'pet', on: true, ac: 13, hp: 11, maxHp: 11, temp: 0, speed: '40 ft', init: '+2', note: '',

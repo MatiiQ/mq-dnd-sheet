@@ -3348,6 +3348,7 @@
         "name": "Metamagic options",
         "pick": 2,
         "pool": "feature:of=metamagic",
+        "swapOn": "level",
         "pickAt": "2:2,10:4,17:6"
       },
       {
@@ -3440,6 +3441,7 @@
         "name": "Eldritch Invocations",
         "pick": 1,
         "pool": "feature:of=invocation",
+        "swapOn": "level",
         "pickAt": "1:1,2:3,5:5,7:6,9:7,12:8,15:9,18:10"
       },
       {

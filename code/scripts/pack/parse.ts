@@ -11,18 +11,18 @@ import { playName, pounds, weaponProps } from '../srd/items.ts';
 import { ABIL_ALT, DAMAGE_ALT } from '../srd/spells.ts';
 
 const ABILITY: Record<string, Ability> = { str: 'str', dex: 'dex', con: 'con', int: 'int', wis: 'wis', cha: 'cha' };
-const ab = (name: string) => ABILITY[name.trim().slice(0, 3).toLowerCase()];
-// Markdown markup and page citations out: bullets, bold, italics and "(PHB p.97)".
-const clean = (l: string) => l.replace(/^\s*- /, '').replace(/^#+\s*/, '').replace(/\*\*/g, '').replace(/\*/g, '').replace(/\s*\(PHB p\.[^)]*\)/g, '').trim();
+export const ab = (name: string) => ABILITY[name.trim().slice(0, 3).toLowerCase()];
+// Markdown markup and page citations out: bullets, bold, italics and "(PHB p.97)" or "(AU p.13)".
+export const clean = (l: string) => l.replace(/^\s*- /, '').replace(/^#+\s*/, '').replace(/\*\*/g, '').replace(/\*/g, '').replace(/\s*\((?:PHB|AU) p\.[^)]*\)/g, '').trim();
 
 // A block's lines as plain text lines: a table row's cells joined, its rule row dropped. The app shows text as typed.
-const plain = (lines: string[]) => lines.filter((l) => l.trim() && !/^\s*\|[\s|:-]+\|\s*$/.test(l) && l.trim() !== '---')
+export const plain = (lines: string[]) => lines.filter((l) => l.trim() && !/^\s*\|[\s|:-]+\|\s*$/.test(l) && l.trim() !== '---')
   .map((l) => (l.trim().startsWith('|') ? l.trim().slice(1, -1).split('|').map((c) => clean(c)).join(' — ') : clean(l)));
 
-interface Block { title: string; depth: number; lines: string[] }
-const HEAD = /^(#{1,4}) (.+?)(?: \(PHB p\.\d+[^)]*\))?\s*$/;
+export interface Block { title: string; depth: number; lines: string[] }
+const HEAD = /^(#{1,4}) (.+?)(?: \((?:PHB|AU) p\.\d+[^)]*\))?\s*$/;
 // The document split at every heading; each block holds the lines up to the next heading of any depth.
-function blocks(md: string): Block[] {
+export function blocks(md: string): Block[] {
   const out: Block[] = [];
   for (const l of md.split('\n')) {
     const m = HEAD.exec(l);
@@ -40,23 +40,23 @@ function under(all: Block[], section: RegExp): Block[] {
 }
 const fields = (lines: string[]) => Object.fromEntries(lines.map((l) => /^- \*\*(.+?):\*\* ?(.*)$/.exec(l)).filter((m) => !!m).map((m) => [m![1], m![2].trim()]));
 // Rows of the first markdown table in the lines, as header → cell.
-function table(lines: string[]): Record<string, string>[] {
+export function table(lines: string[]): Record<string, string>[] {
   const rows = lines.filter((l) => l.startsWith('|')).map((l) => l.split('|').slice(1, -1).map((c) => c.trim()));
   if (rows.length < 2) return [];
   return rows.slice(2).map((r) => Object.fromEntries(r.map((c, i) => [rows[0][i], c])));
 }
 // Runs a block's parser; an error names the heading it came from.
-function named<T>(b: Block, f: () => T): T {
+export function named<T>(b: Block, f: () => T): T {
   try { return f(); } catch (e) { throw new Error(`${b.title}: ${e instanceof Error ? e.message : String(e)}`); }
 }
-const none = (v: string | undefined) => !v || v === '—' || v === '-' || /^none$/i.test(v);
+export const none = (v: string | undefined) => !v || v === '—' || v === '-' || /^none$/i.test(v);
 
-const DAMAGE = new RegExp(`(\\d+d\\d+(?: ?\\+ ?\\d+)?) (${DAMAGE_ALT}) damage`);
+export const DAMAGE = new RegExp(`(\\d+d\\d+(?: ?\\+ ?\\d+)?) (${DAMAGE_ALT}) damage`);
 // The spell's own save: the first "<Ability> save" whose ability (or list of abilities) isn't given Advantage or
 // Disadvantage ("Advantage on Str, Dex, and Con saving throws" is a buff). A Disadvantage after the save doesn't count.
 const AB = '(?:Str|Dex|Con|Int|Wis|Cha)[a-z]*\\.?';
 const SAVES = new RegExp(`\\b(${AB}(?:, ${AB})*(?:,? (?:and|or) ${AB})?) (?:saves?|saving throws?)`, 'g');
-function saveOf(effect: string): { index: number; ab: string } | null {
+export function saveOf(effect: string): { index: number; ab: string } | null {
   for (const m of effect.matchAll(SAVES)) {
     if (/\b(?:Advantage|Disadvantage|Adv\.|Disadv\.) on (?:the )?$/.test(effect.slice(0, m.index))) continue;
     return { index: m.index, ab: m[1].slice(0, 3) };

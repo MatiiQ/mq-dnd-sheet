@@ -176,7 +176,8 @@ export function updateKnown(findings: Finding[], known: Known): { next: Known; a
 // Each class's spell list in reference/classes/<class>.md against the spells' `classes`.
 export function spellListChecks(cls: string, md: string, entries: Entry[]): Finding[] {
   const title = cls.charAt(0).toUpperCase() + cls.slice(1), at = md.indexOf(`## ${title} Spell List`);
-  const onList = new Set(entries.filter((e) => e.kind === 'spell' && e.classes.split(',').includes(cls)).map((e) => e.id));
+  // AU spells name PHB classes but are not on the PHB's class lists (AU p.42): their lists are AU's own.
+  const onList = new Set(entries.filter((e) => e.kind === 'spell' && e.src !== 'au' && e.classes.split(',').includes(cls)).map((e) => e.id));
   if (at < 0) return onList.size ? [{ check: 'spell-list-no-heading', id: cls, note: `${onList.size} spells name the class; no "## ${title} Spell List" heading` }] : [];
   const end = md.indexOf('\n## ', at + 3), listed = new Set<string>();
   for (const l of md.slice(at, end < 0 ? undefined : end).split('\n')) {
@@ -189,10 +190,22 @@ export function spellListChecks(cls: string, md: string, entries: Entry[]): Find
   ];
 }
 
+// reference/arcana-unleashed/01-subclasses.md cut into one section per subclass ("### Arcane Archer (Fighter)"), with its
+// class, for featureHeadingChecks. A ### without a class in parentheses (a stat block) stays in the section before it.
+export function auSubclassSections(md: string): [cls: string, section: string][] {
+  const out: [string, string][] = [];
+  for (const part of md.split(/^(?=### )/m)) {
+    const m = /^### .+? \(([A-Z][a-z]+)\)(?: \(AU p\.\d+\))?$/m.exec(part.split('\n')[0]);
+    if (m) out.push([m[1].toLowerCase(), part]);
+    else if (out.length && part.startsWith('### ')) out[out.length - 1][1] += part;
+  }
+  return out;
+}
+
 // Every "Level N: Name" heading of a class file has a feature of that name and class, gained at that level.
 export function featureHeadingChecks(cls: string, md: string, entries: Entry[]): Finding[] {
   const out: Finding[] = [], feats = entries.filter((e) => e.kind === 'feature' && e.cls === cls);
-  for (const m of md.matchAll(/^#{3,4} Level ([\d /]+): (.+?)(?: \(PHB.*)?$/gm)) {
+  for (const m of md.matchAll(/^#{3,4} Level ([\d /]+): (.+?)(?: \((?:PHB|AU).*)?$/gm)) {
     const name = m[2].replace(/\s*\(.*?\)/g, '').trim();
     if (name === 'Subclass feature') continue;
     const same = feats.filter((e) => e.kind === 'feature' && slug(e.name) === slug(name));
@@ -335,7 +348,7 @@ const isGranter = (e: Entry) => e.kind === 'feature' || e.kind === 'feat';
 const has = (...kinds: GrantSpec['kind'][]) => (e: Entry) => flatGrants(e).some((g) => kinds.includes(g.kind));
 const hasPool = (prefix: string) => (e: Entry) => grantsOf(e).some((s) => s.kind === 'choice' && !!s.pool?.startsWith(prefix));
 // Options a pool offers are listed under the feature that offers them, whose row spends them: text is all they need.
-const isPoolOption = (e: Entry) => e.kind === 'feature' && (e.of === 'maneuver' || e.of === 'metamagic');
+const isPoolOption = (e: Entry) => e.kind === 'feature' && (e.of === 'maneuver' || e.of === 'metamagic' || e.of === 'arcane-shot' || e.of === 'vestige-domain');
 // What these say belongs to setting up the class (slots, cantrips, prepared counts), a separate piece of work.
 const isClassSetup = (e: Entry) => e.kind === 'feature' && /^(Spellcasting|Pact Magic)$/.test(e.name);
 const nothingHoldsIt = () => false;

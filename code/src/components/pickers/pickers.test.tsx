@@ -119,3 +119,23 @@ describe('a background\'s equipment step', () => {
     expect(html).toMatch(/Step (\d+) of \1/);
   });
 });
+
+describe('the AU tag', () => {
+  const au = { id: 'feature/warlock/x-sight', kind: 'feature', name: 'X Sight', src: 'au', desc: 'Invented.', cls: 'warlock', lvl: 1, of: 'invocation', grants: [] } as Entry;
+  const auFeat = { id: 'feat/x-feat', kind: 'feat', name: 'X Feat', src: 'au', desc: 'Invented.', cat: 'general', grants: [] } as Entry;
+  const auCat = mergeCatalog(srdEntries, [au, auFeat]);
+  const tags = (html: string) => (html.match(/class="src-tag">AU</g) ?? []).length;
+  it('a feat picker row shows AU for an au entry', () => {
+    expect(tags(render(blankCharacter(), <PickerResult entry={auFeat} taken={false} onAdd={() => {}} />))).toBe(1);
+    expect(tags(render(blankCharacter(), <PickerResult entry={cat.byId.get('feat/grappler')!} taken={false} onAdd={() => {}} />))).toBe(0);
+  });
+  it('a pool choice shows AU on an au option, as chips and as tiles', () => {
+    const inv = auCat.byId.get('feature/warlock/eldritch-invocations')!;
+    const chips = render(blankCharacter(), <ChoiceFlow entry={inv} cat={auCat} onDone={() => {}} onCancel={() => {}} />);
+    expect(chips).toContain('X Sight');
+    expect(tags(chips)).toBe(1);
+    const tiles = render(blankCharacter(), <ChoiceFlow entry={inv} cat={auCat} at="_/inv" answers={{}} onAnswers={() => {}} onDone={() => {}} onCancel={() => {}} />);
+    expect(tiles).toContain('X Sight');
+    expect(tags(tiles)).toBe(1);
+  });
+});

@@ -27,3 +27,18 @@ it('summarises a pack by kind', () => {
   const feat = { id: 'feat/a', kind: 'feat', name: 'a', src: 'phb', desc: 'x', cat: 'general', grants: [] } as Entry;
   expect(packSummary([validEntry, { ...validEntry, id: 'spell/b', name: 'b' }, feat])).toBe('PHB data: 2 spells, 1 feat loaded');
 });
+it('accepts au entries', () => {
+  const feat = { id: 'feat/a', kind: 'feat', name: 'a', src: 'au', desc: 'x', cat: 'general', grants: [] } as Entry;
+  expect(parsePackFile(file([validEntry, feat]))).toMatchObject({ ok: true, entries: [validEntry, feat] });
+});
+it('rejects srd, names PHB and Arcana Unleashed', () => {
+  expect(parsePackFile(file([{ ...validEntry, src: 'srd' }]))).toEqual({ ok: false, error: `${validEntry.id} isn’t PHB or Arcana Unleashed data.` });
+});
+it('packSummary counts AU apart', () => {
+  const au = { ...validEntry, id: 'spell/c', name: 'c', src: 'au' } as Entry;
+  const auFeat = { id: 'feat/a', kind: 'feat', name: 'a', src: 'au', desc: 'x', cat: 'general', grants: [] } as Entry;
+  const phb2 = { ...validEntry, id: 'spell/b', name: 'b' };
+  expect(packSummary([validEntry, phb2, au, auFeat])).toBe('PHB data: 2 spells · Arcana Unleashed: 1 spell, 1 feat loaded');
+  expect(packSummary([validEntry, phb2])).toBe('PHB data: 2 spells loaded');
+  expect(packSummary([au])).toBe('Arcana Unleashed: 1 spell loaded');
+});

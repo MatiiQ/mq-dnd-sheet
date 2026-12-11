@@ -8,7 +8,7 @@ import { togglePick, type FlowAnswers } from '../catalog/flow';
 import { entriesOf, type Catalog } from '../catalog/merge';
 import type { ChoiceSpec, ClassEntry } from '../catalog/schema';
 import { useCatalog } from '../catalog/useCatalog';
-import { applyLevel, asks, fixedHp, levelPlan, levelScreens, levelSpellOptions, masteryOptions, prereqCheck, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers, type LevelScreenSpec, type Plan, type Step } from '../levelup';
+import { applyLevel, asks, fixedHp, levelPlan, levelScreens, levelSpellOptions, masteryOptions, prereqCheck, swapOptions, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers, type LevelScreenSpec, type Plan, type Step } from '../levelup';
 import { abilityMod, maxHpOf, maxHpRaw, normName, totalLevel } from '../logic';
 import { Sheet, useSheet } from '../sheet';
 import type { Character, Die, LevelKey } from '../types';
@@ -143,6 +143,7 @@ export function LevelScreen({ cat, c, plan, screen, answers, set, header, review
     else if (s.kind === 'asi' && cat) body = <AsiScreen cat={cat} raised={c} step={s} value={answers.asi} onChange={(asi) => set((a) => ({ ...a, asi }))} />;
     else if (s.kind === 'cantrips' || s.kind === 'prepare') body = <SpellScreen cat={cat} step={s} value={answers.spells[s.key] ?? []} onChange={(ids) => set((a) => ({ ...a, spells: { ...a.spells, [s.key]: ids } }))} />;
     else if (s.kind === 'mastery') body = <MasteryScreen cat={cat} step={s} value={answers.mastery ?? []} onChange={(m) => set((a) => ({ ...a, mastery: m }))} />;
+    else if (s.kind === 'swap' && cat) body = <SwapScreen cat={cat} raised={c} step={s} answers={answers} set={set} />;
   } else if (screen.kind === 'flow' && cat) {
     const s = screen.step, key = s.key;
     const flow = screen.store === 'asi' ? answers.asi?.flow ?? {} : answers.flows[key] ?? {};
@@ -256,7 +257,7 @@ function SubclassScreen({ cat, raised, step, value, onChange }: { cat: Catalog |
     <div className="col gap-8">
       <h3 className="block-title">Subclass</h3>
       <div className="tile-grid">
-        {opts.map((o) => <ChoiceTile key={o.value} title={o.label} selected={value === o.value} {...descTile(o.entry?.desc)} onSelect={() => onChange(o.value)} />)}
+        {opts.map((o) => <ChoiceTile key={o.value} title={o.label} src={o.entry?.src} selected={value === o.value} {...descTile(o.entry?.desc)} onSelect={() => onChange(o.value)} />)}
       </div>
       <label className="field">Other: type a name
         <input type="text" className="input" value={typed} onChange={(e) => onChange('name:' + e.target.value)} />
@@ -299,7 +300,7 @@ function AsiScreen({ cat, raised, step, value, onChange }: { cat: Catalog; raise
           <div className="tile-grid">
             {list.map((o) => {
               const held = blocksPick(o.value, { option: o });
-              return <ChoiceTile key={o.value} title={o.label} selected={cur.includes(o.value)} held={held} picked={cur.includes(o.value)} warn={!!o.unmet}
+              return <ChoiceTile key={o.value} title={o.label} src={o.entry?.src} selected={cur.includes(o.value)} held={held} picked={cur.includes(o.value)} warn={!!o.unmet}
                 meta={o.unmet ? 'Needs ' + o.unmet.join(', ') : undefined} {...descTile(o.entry?.desc)} onSelect={() => tap(o)} />;
             })}
           </div>
@@ -334,7 +335,7 @@ function SpellScreen({ cat, step, value, onChange }: { cat: Catalog | null; step
           <h4 className="block-title">{l === 0 ? 'Cantrips' : `Level ${l} spells`}{k ? ` · ${k} chosen` : ''}</h4>
           <div className="tile-grid">
             {shown.filter((e) => e.lvl === l).map((e) => (
-              <ChoiceTile key={e.id} title={e.name} selected={value.includes(e.id)} onSelect={() => toggle(e.id)}
+              <ChoiceTile key={e.id} title={e.name} src={e.src} selected={value.includes(e.id)} onSelect={() => toggle(e.id)}
                 meta={[e.lvl === 0 ? 'Cantrip' : 'Level ' + e.lvl, e.school, e.time, e.range, e.conc && 'Concentration', e.ritual && 'Ritual'].filter(Boolean).join(' · ')}
                 {...descTile(e.desc, e.higher)} />
             ))}
@@ -361,6 +362,33 @@ function MasteryScreen({ cat, step, value, onChange }: { cat: Catalog | null; st
       <div className="tile-grid">
         {kinds.map((k) => <ChoiceTile key={k.id} title={k.name} selected={value.includes(k.id)} held={held.includes(k.id)} picked={value.includes(k.id)} onSelect={() => toggle(k.id)} />)}
       </div>
+    </div>
+  );
+}
+
+// Replacing one known option (AU p.13; PHB p.93, p.141, p.153): the option to replace, then the one that takes its place
+// (read without the first); Skip keeps every option. Options with questions of their own are never offered.
+function SwapScreen({ cat, raised, step, answers, set }: { cat: Catalog; raised: Character; step: Step; answers: LevelAnswers; set: (f: (a: LevelAnswers) => LevelAnswers) => void }) {
+  const cur = answers.swaps?.[step.key];
+  const opts = swapOptions(cat, raised, step, answers);
+  const put = (v: { out: string; in: string } | undefined) => set((a) => {
+    const { [step.key]: _old, ...rest } = a.swaps ?? {};
+    return { ...a, swaps: v ? { ...rest, [step.key]: v } : rest };
+  });
+  const tiles = (list: typeof opts.out, on: string | undefined, pick: (v: string) => void) => (
+    <div className="tile-grid">{list.map((o) => <ChoiceTile key={o.value} title={o.label} src={o.entry?.src} selected={on === o.value} {...descTile(o.entry?.desc)} onSelect={() => pick(o.value)} />)}</div>
+  );
+  return (
+    <div className="col gap-8">
+      <h3 className="block-title">{step.title}</h3>
+      <span className="small">Optional: replace one you know with another, or skip.</span>
+      <h4 className="block-title">Replace</h4>
+      {opts.out.length ? tiles(opts.out, cur?.out, (v) => put(cur?.out === v ? undefined : { out: v, in: '' })) : <span className="small">None can be replaced.</span>}
+      {cur?.out && <>
+        <h4 className="block-title">With</h4>
+        {opts.in.length ? tiles(opts.in, cur.in, (v) => put({ out: cur.out, in: cur.in === v ? '' : v })) : <span className="small">No option qualifies.</span>}
+      </>}
+      <div className="row"><button type="button" className="btn" aria-pressed={!cur} onClick={() => put(undefined)}>Skip</button></div>
     </div>
   );
 }
@@ -396,21 +424,30 @@ function Summary({ c, dry, plan, cat, useTable, setUseTable }: {
   );
 }
 
-// Undoing the last level: what goes, what stays, and fields edited since that stay as they are; then confirm.
-export function UndoLevelPrompt({ c, onConfirm, onCancel }: { c: Character; onConfirm: () => void; onCancel: () => void }) {
-  const p = undoPreview(c), rec = c.levels.at(-1);
+// Undoing the last level: what goes, what stays, and fields edited since that stay as they are; then confirm. A level
+// that replaced an option needs the catalog to restore it: only then the prompt loads it, and Undo waits for it (an
+// early tap would lose an option the catalog restores); a failed load lists what can't come back and still undoes.
+export function UndoLevelPrompt({ c, onConfirm, onCancel }: { c: Character; onConfirm: (cat: Catalog | null) => void; onCancel: () => void }) {
+  const rec = c.levels.at(-1);
+  const needCat = !!rec && !rec.base && Object.keys(rec.picks).some((k) => k.startsWith('swap:'));
+  const state = useCatalog(needCat);
+  const waiting = needCat && (state.status === 'idle' || state.status === 'loading');
+  const cat = needCat && state.status === 'ready' ? state.cat : null;
+  const p = undoPreview(c, cat);
   if (!p || !rec) return null;
   const row = c.classes.find((r) => r.id === rec.cls);
   return (
     <section aria-label="Undo level" className="block notice notice-blue col gap-8">
       <strong>Undo level {rec.n}{row ? ' (' + (row.name || 'Level') + ' ' + row.lvl + ')' : ''}?</strong>
       {/* The real drop: the level's stored gain plus its CON part (conHpPart), not rec.hp.gain alone; unfloored, as maxHpOf's floor at 1 would hide it. */}
-      <span>HP maximum −{maxHpRaw(c) - maxHpRaw(undoLevel(c))}.</span>
+      <span>HP maximum −{maxHpRaw(c) - maxHpRaw(undoLevel(c, cat))}.</span>
       {p.summary.goes.length > 0 && <span>Removes: {p.summary.goes.join(', ')}.</span>}
       {p.summary.keep.map((k) => <span key={k} className="small">{k}</span>)}
       {p.unrestored.length > 0 && <span className="small">Edited since, left as they are: {p.unrestored.map((k) => (k === 'slotMax' ? 'spell slots' : k)).join(', ')}.</span>}
+      {waiting ? <span role="status" className="small">Loading the catalog to restore the replaced option…</span>
+        : p.lost.map((l) => <span key={l} className="small picker-warn">{l}</span>)}
       <div className="row wrap gap-8">
-        <button type="button" className="btn btn-danger" onClick={onConfirm}>Undo the level</button>
+        <button type="button" className="btn btn-danger" aria-disabled={waiting || undefined} onClick={() => { if (!waiting) onConfirm(cat); }}>Undo the level</button>
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>
       </div>
     </section>

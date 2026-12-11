@@ -188,7 +188,7 @@ function SheetApp({ store, draftUi, onCharacters, initialEdit = false, onEditSho
               </div>
             )}
             {draftUi}
-            {undoAsk && <UndoLevelPrompt c={c} onConfirm={() => { update(undoLevel); setUndoAsk(false); }} onCancel={() => setUndoAsk(false)} />}
+            {undoAsk && <UndoLevelPrompt c={c} onConfirm={(cat) => { update((x) => undoLevel(x, cat)); setUndoAsk(false); }} onCancel={() => setUndoAsk(false)} />}
             {restAsk && <RestPrompt event={restAsk.event} asks={restAsk.asks} onDone={(r) => runRest(restAsk.event, r)} onCancel={() => setRestAsk(null)} />}
             {edit && <EditDetails onReset={() => { store.resetCurrent(); onSwitched(true); }} />}
             <Vitals />

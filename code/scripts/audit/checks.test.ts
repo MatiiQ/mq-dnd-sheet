@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { mergeCatalog } from '../../src/catalog/merge.ts';
 import type { Entry } from '../../src/catalog/schema.ts';
-import { actionCostChecks, buffChecks, compareKnown, coverageChecks, effectChecks, featPoolChecks, featureHeadingChecks, grantChecks, grantHashes, itemNumberChecks, keyOf, lookupTableChecks, mechanicChecks, referenceChecks, repeatedSpellChecks, rowChecks, ruleSourceChecks, ruleTextChecks, spellListChecks, spellNumberChecks, srdHeadingChecks, standaloneHeadings, textChecks, updateKnown, type Finding } from './checks.ts';
+import { actionCostChecks, auSubclassSections, buffChecks, compareKnown, coverageChecks, effectChecks, featPoolChecks, featureHeadingChecks, grantChecks, grantHashes, itemNumberChecks, keyOf, lookupTableChecks, mechanicChecks, referenceChecks, repeatedSpellChecks, rowChecks, ruleSourceChecks, ruleTextChecks, spellListChecks, spellNumberChecks, srdHeadingChecks, standaloneHeadings, textChecks, updateKnown, type Finding } from './checks.ts';
 import { backgroundEquipChecks, freeCastLinkChecks, grantedSpellChecks, grantSourceChecks, poolChecks, ruleCatChecks, unreadFieldChecks } from './wiring.ts';
 
 const spell = (name: string, extra: object = {}) => ({ id: `spell/${name.toLowerCase().replace(/ /g, '-')}`, kind: 'spell', name, src: 'srd', desc: 'Some text.', lvl: 1, school: 'Evocation', classes: 'wizard', time: 'Action', range: '60 feet', comp: 'V', dur: 'Instantaneous', conc: false, ritual: false, fx: 'other', ...extra }) as unknown as Entry;
@@ -372,3 +372,28 @@ it('accepts state to track held by a resource, or by an action using another fea
   expect(mechanicChecks([f({ id: 'g', kind: 'resource', name: 'Ward HP', max: '10', recharge: 'long' })])).toEqual([]);
   expect(mechanicChecks([f({ id: 'g', kind: 'action', name: 'Ward', econ: 'reaction', uses: 'feature/wizard/b' })])).toEqual([]);
 });
+
+describe('Arcana Unleashed', () => {
+  it('rowChecks and mechanicChecks skip arcane-shot and vestige-domain options', () => {
+    const opts = [feature('Gusty Shot', { of: 'arcane-shot', desc: 'As a Reaction you know two cantrips.' }), feature('Gear Domain', { of: 'vestige-domain', desc: 'As a Reaction you know two cantrips.' })];
+    expect(rowChecks(opts)).toEqual([]);
+    expect(mechanicChecks(opts)).toEqual([]);
+  });
+  it('spellListChecks leaves au spells out of onList', () => {
+    const md = '## Wizard Spell List\n- Burning Tune\n';
+    expect(spellListChecks('wizard', md, [spell('Burning Tune'), spell('Cog Spark', { src: 'au' })])).toEqual([]);
+  });
+  it('auSubclassSections splits "### X (Fighter)" sections with class fighter', () => {
+    const md = '# Subclasses\n### Kite Archer (Fighter) (AU p.13)\n#### Level 3: Gusty Shot (AU p.13)\nText.\n### Bell Patron (Warlock) (AU p.18)\n#### Level 3: Ring (AU p.18)\n### Bell Companion (AU p.18)\nStat block.\n';
+    const out = auSubclassSections(md);
+    expect(out.map(([c]) => c)).toEqual(['fighter', 'warlock']);
+    expect(out[0][1]).toContain('Level 3: Gusty Shot');
+    expect(out[0][1]).not.toContain('Ring');
+    expect(out[1][1]).toContain('Stat block.');
+  });
+  it('featureHeadingChecks reads AU headings and their (AU p.N) cite', () => {
+    const [[cls, sec]] = auSubclassSections('### Kite Archer (Wizard) (AU p.13)\n#### Level 3: Gusty Shot (AU p.13)\n');
+    expect(featureHeadingChecks(cls, sec, [feature('Gusty Shot', { lvl: 3 })])).toEqual([]);
+  });
+});
+

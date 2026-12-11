@@ -29,7 +29,7 @@ it.skipIf(!existsSync(PACK))('has every PHB-only slice entry in the merged catal
 // and its tool (a fixed proficiency, or a choice from the tool's group). Reads reference/04-origins.md, no PHB data here.
 it.skipIf(!existsSync(PACK))('gives every background the ability, skill and tool grants of the PHB table', () => {
   const cat = mergeCatalog(srdEntries, (JSON.parse(readFileSync(PACK, 'utf8')) as { entries: Entry[] }).entries);
-  const bgs = cat.list.filter((e) => e.kind === 'background') as (Entry & { grants: Record<string, unknown>[] })[];
+  const bgs = cat.list.filter((e) => e.kind === 'background' && e.src !== 'au') as (Entry & { grants: Record<string, unknown>[] })[];
   expect(bgs.length).toBe(16);
   const fields = new Map(parseBackgroundFields(readFileSync(new URL('../../../reference/04-origins.md', import.meta.url), 'utf8')).map((f) => [f.id, f]));
   for (const b of bgs) {

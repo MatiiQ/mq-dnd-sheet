@@ -89,9 +89,9 @@ export const LINKED_LISTS = ['senses', 'spells', 'feats', 'attacks', 'grants', '
 type LinkedList = (typeof LINKED_LISTS)[number];
 
 // The fields that mean something only with a link: the item checks, "while its effect is on", the aura it rides on
-// (no UI shows or clears needAura on a hand entry) and `linked`.
+// (no UI shows or clears needAura on a hand entry), the slot level it waits for (minSlot) and `linked`.
 export function dropLinkOnly<T extends Linked>(x: T): T {
-  const { needEq: _e, needAtt: _a, needHand: _h, needAura: _n, linked: _l, ...rest } = x;
+  const { needEq: _e, needAtt: _a, needHand: _h, needAura: _n, minSlot: _s, linked: _l, ...rest } = x;
   return (rest.when === 'active' ? (({ when: _w, ...r }) => r)(rest) : rest) as T;
 }
 const unlink = <T extends Linked>(x: T): T => { const { from: _, ...rest } = x; return dropLinkOnly(rest as T); };
@@ -161,8 +161,13 @@ function auraReason(c: Character, x: Linked, seen: Set<string>): string | null {
 }
 // The level an entry waits for (its own minLvl above the level it reads), else 0 (spec 2026-11-10 §2.6).
 export const laterLevel = (c: Character, x: Linked): number => (x.minLvl && x.minLvl > classLevel(c, x) ? x.minLvl : 0);
+// The highest spell slot level the character has: the stored slot maxima and the Pact slots (they are spell slots too).
+export const highestSlot = (c: Character): number => Math.max(0, ...c.slotMax.map((n, l) => (n > 0 ? l : 0)), c.pactMax > 0 ? c.pactLvl : 0);
 function baseReason(c: Character, x: Linked, seen: Set<string>): string | null {
   if (laterLevel(c, x)) return 'from level ' + laterLevel(c, x);
+  // "Thereafter" read as the current slots; simplification (AU p.34): a hand edit or undo of the slots makes the spells
+  // wait again, since remembering the highest slot reached would need a stored field.
+  if (x.minSlot && x.minSlot > highestSlot(c)) return 'needs level ' + x.minSlot + ' spell slots';
   const p = parseLink(x.from);
   if (p?.kind === 'item') {
     const item = c.inv.find((i) => i.id === p.id);
