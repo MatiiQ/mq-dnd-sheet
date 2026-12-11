@@ -313,22 +313,22 @@ export function swapIn(step: Step, answers: LevelAnswers): string | undefined {
   const k = Object.keys(answers.swaps ?? {}).find((y) => y.startsWith('swap:' + step.entry?.id + '/' + step.choice?.id + '@'));
   return k ? answers.swaps![k].in || undefined : undefined;
 }
-// What a swap step offers. out: the options known before this level, without one another known option names as its
-// prerequisite (PHB p.153) and without one holding answers of its own (a swap never loses nested answers). in: the
+// What a swap step offers. out: the options known before this level, without one another known option or this level's
+// new pick names as its prerequisite (PHB p.153) and without one holding answers of its own (a swap never loses nested
+// answers). in: the
 // pool's options the character doesn't have and qualifies for, read without the answered `out`, never `out` itself,
 // never one this level's new-pick step took, and none that asks questions of its own.
 export function swapOptions(cat: Catalog, c: Character, step: Step, answers: LevelAnswers): { out: PoolOption[]; in: PoolOption[] } {
   const pool = step.choice?.pool, held = step.held ?? [];
   if (!pool) return { out: [], in: [] };
   const plain = (o: PoolOption) => !!o.entry && choicesOf(o.entry).length === 0;
-  const all = poolOptions(cat, c, pool, {});
-  const needed = new Set(held.flatMap((h) => (cat.byId.get(h) as { prereq?: string } | undefined)?.prereq?.split(';') ?? [])
+  const all = poolOptions(cat, c, pool, {}), taken = newPicksOf(step, answers);
+  const needed = new Set([...held, ...taken].flatMap((h) => (cat.byId.get(h) as { prereq?: string } | undefined)?.prereq?.split(';') ?? [])
     .flatMap((t) => /^feature=(.+)$/.exec(t)?.[1].split('|') ?? []));
   const out = all.filter((o) => held.includes(o.value) && plain(o) && ![...needed].some((sl) => o.value.endsWith('/' + sl)));
   const a = answers.swaps?.[step.key];
   const gone = a?.out ? c.feats.find((f) => f.from === 'feature:' + step.onSheet && f.cid === a.out) : undefined;
   const cNoOut = gone ? removeRef(c, { kind: 'feature', id: gone.id }) : c;
-  const taken = newPicksOf(step, answers);
   const into = poolOptions(cat, cNoOut, pool, {}).filter((o) => !o.taken && !o.unmet && plain(o) && !taken.includes(o.value) && o.value !== a?.out);
   return { out, in: into };
 }
@@ -605,6 +605,7 @@ function canRestore(c: Character, cat: Catalog | null, sw: { owner: string; old:
   if (!e) return { lost: name + ' can’t be restored: its catalog entry isn’t on this device' };
   if (!c.feats.some((f) => f.id === sw.owner)) return { lost: name + ' can’t be restored: the feature it came from is gone' };
   if (choicesOf(e).length) return { lost: name + ' can’t be restored: it now asks questions of its own' };
+  if (c.feats.some((f) => f.cid === sw.old && f.from === 'feature:' + sw.owner)) return { lost: name + ' can’t be restored: it is on your sheet already' };
   return { entry: e };
 }
 

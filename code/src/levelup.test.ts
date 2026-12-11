@@ -721,6 +721,13 @@ describe('swap a known option', () => {
     expect(out).not.toContain(I('pact-of-the-blade'));
     expect(out).toContain(I('agonizing'));
   });
+  it('a new pick of this level keeps its prerequisite out of the swap', () => {
+    const w = warlock(['agonizing', 'armor']), w6 = go(w, { row: rowOf(w, 'class/warlock') }, fixed());
+    const st = swapStep(w6, 'class/warlock'), r = raisedOf(w6, 'class/warlock');
+    const ans = fixed({ flows: { 'grow:feature/warlock/eldritch-invocations/inv@7': flow({ inv: [I('thirsting-blade')] }) }, swaps: { [st.key]: { out: I('pact-of-the-blade'), in: I('mask') } } });
+    expect(swapOptions(sc, r, st, ans).out.map((o) => o.value)).not.toContain(I('pact-of-the-blade'));
+    expect(levelStepReady(sc, r, st, ans).ready).toBe(false);
+  });
   it('in never offers the option going out', () => {
     const st = swapStep(f6, 'class/fighter'), r = raisedOf(f6, 'class/fighter');
     expect(swapOptions(sc, r, st, fixed({ swaps: { [csKey]: { out: M('ambush'), in: '' } } })).in.map((o) => o.value)).not.toContain(M('ambush'));
@@ -773,6 +780,12 @@ describe('swap a known option', () => {
     expect(undoPreview(c, sc)!.lost).toEqual(['ambush can’t be restored: the feature it came from is gone']);
     const back = undoLevel(c, sc);
     expect(back.feats.some((f) => f.cid === M('feint') || f.cid === M('ambush'))).toBe(false);
+  });
+  it('undo with the old option back on the sheet by hand', () => {
+    const c7 = swapAt7('ambush', 'feint');
+    const c = addFromCatalog(c7, sc, sc.byId.get(M('ambush'))!, { picks: {}, counted: {}, links: {}, from: 'feature:' + cs(c7).id });
+    expect(undoPreview(c, sc)!.lost).toEqual(['ambush can’t be restored: it is on your sheet already']);
+    expect(undoLevel(c, sc).feats.filter((f) => f.cid === M('ambush'))).toHaveLength(1);
   });
   it('undo with a restored option that now has choices', () => {
     const k = mergeCatalog([...base, ...own.filter((e) => e.id !== M('ambush')), man('ambush', { grants: [{ kind: 'choice', id: 'sk', name: 'Skill', pick: 1, pool: 'skill:any' }] })], null);
