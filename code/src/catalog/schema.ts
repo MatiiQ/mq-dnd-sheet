@@ -9,7 +9,7 @@ export type Kind = 'spell' | 'item' | 'feat' | 'background' | 'species' | 'trait
 export const KINDS: Kind[] = ['spell', 'item', 'feat', 'background', 'species', 'trait', 'class', 'subclass', 'feature', 'prof', 'rule'];
 
 // replace: a pack entry that wins over the SRD entry with its id (merge.ts).
-export interface EntryBase { id: string; kind: Kind; name: string; src: 'srd' | 'phb'; desc: string; replace?: boolean }
+export interface EntryBase { id: string; kind: Kind; name: string; src: 'srd' | 'phb' | 'au'; desc: string; replace?: boolean }
 export interface SpellEntry extends EntryBase {
   kind: 'spell'; lvl: number; school: string; classes: string; time: string; range: string;
   comp: string; dur: string; conc: boolean; ritual: boolean; atk?: 'melee' | 'ranged'; save?: Ability; fx: 'damage' | 'healing' | 'other';
@@ -68,9 +68,9 @@ export interface ClassEntry extends EntryBase {
 }
 export interface SubclassEntry extends EntryBase { kind: 'subclass'; cls: string }
 // again: later levels at which the same feature is gained again, as a comma list ('8,12,16').
-// of: an option a pool offers (Eldritch Invocations, Maneuvers, Metamagic), added as its own feature; prereq and repeat as on a feat.
+// of: an option a pool offers (Eldritch Invocations, Maneuvers, Metamagic, AU's Arcane Shot options and Vestige domains), added as its own feature; prereq and repeat as on a feat.
 // makes: the feature makes a creature (Primal Companion) or a form (Wild Shape) without a spell.
-export interface FeatureEntry extends EntryBase { kind: 'feature'; cls: string; sub?: string; lvl: number; again?: string; of?: 'invocation' | 'maneuver' | 'metamagic'; prereq?: string; repeat?: boolean; makes?: 'pet' | 'form'; grants: Spec[] }
+export interface FeatureEntry extends EntryBase { kind: 'feature'; cls: string; sub?: string; lvl: number; again?: string; of?: 'invocation' | 'maneuver' | 'metamagic' | 'arcane-shot' | 'vestige-domain'; prereq?: string; repeat?: boolean; makes?: 'pet' | 'form'; grants: Spec[] }
 export interface ProfEntry extends EntryBase { kind: 'prof'; cat: 'armor' | 'weapon' | 'tool' | 'language' }
 export interface RuleEntry extends EntryBase { kind: 'rule'; cat: 'action' | 'sense' | 'condition' | 'property' | 'mastery' }
 export type Entry = SpellEntry | ItemEntry | FeatEntry | BackgroundEntry | SpeciesEntry | TraitEntry | ClassEntry | SubclassEntry | FeatureEntry | ProfEntry | RuleEntry;
@@ -81,7 +81,9 @@ export type Spec = GrantSpec | ChoiceSpec;
 // pickAt: a Value that replaces `pick` for the character when the entry is added ('pb', a level table).
 // ifPick: '<choiceId>=<value>': asked and used only while that earlier choice of the entry has the value among its picks:
 // the option group's label for a choice with options, the picked value for a pool.
-export interface ChoiceSpec { kind: 'choice'; id: string; name: string; pick: number; pickAt?: string; orExpert?: boolean; repeat?: boolean; options?: GrantSpec[]; pool?: string; ifPick?: string }
+// swapOn (feature: pools only): on level-up the player may replace one known option, each time the choice grows ('pick':
+// Arcane Shot, AU p.13; maneuvers, PHB p.93) or each time the class gains a level ('level': invocations PHB p.153, Metamagic PHB p.141).
+export interface ChoiceSpec { kind: 'choice'; id: string; name: string; pick: number; pickAt?: string; orExpert?: boolean; repeat?: boolean; options?: GrantSpec[]; pool?: string; ifPick?: string; swapOn?: 'pick' | 'level' }
 export type GrantKind = 'sense' | 'resource' | 'defense' | 'abil' | 'abilSet' | 'prof' | 'saveBonus' | 'checkBonus' | 'spell' | 'speed' | 'ac'
   | 'init' | 'hpLvl' | 'hpFlat' | 'size' | 'carryUp' | 'action' | 'xdmg' | 'attacks' | 'unarmed' | 'atkBonus' | 'dmgBonus' | 'lightExtra' | 'atkAbil'
   | 'casting' | 'crit' | 'spellAtk' | 'spellDc' | 'checkAdv' | 'aura' | 'tempHp';
@@ -110,6 +112,7 @@ export interface GrantSpec {
   dc?: string; dcAb?: string;                                                       // action: a save DC, a Value ('8+pb') plus the best of these abilities (a comma list, or '$<choiceId>')
   atkB?: string;                                                                    // spell (also dc): an item spell's fixed attack bonus and save DC, Values
   chg?: number; chgMax?: number; castLvl?: number;                                  // spell: charges per cast, most charges a cast spends, the level a cast at chg is
+  slotLvl?: number;                                                                 // spell only: waits until the character has spell slots of this level (stored as Linked.minSlot; School Adept, AU p.34)
   dice?: string; dtype?: string; on?: string; perTurn?: boolean; swap?: string;     // xdmg; swap: the name of an xdmg row this one replaces
   die?: string; abs?: string;                                                       // unarmed (also dtype), atkAbil
   wrange?: 'melee' | 'ranged'; amode?: 'melee' | 'ranged'; prop?: string; weapon?: string; oneHand?: boolean;   // atkBonus, dmgBonus
@@ -189,7 +192,7 @@ const GRANTS: Record<GrantKind, Record<string, [Check, boolean]>> = {
   aura: { range: [value, true], note: [str, false], incap: [bool, false] },
   // Temporary HP gained when the effect switches on (Potion of Heroism); note: what else rides on it, shown in Active effects.
   tempHp: { val: [value, true], note: [str, false] },
-  spell: { spell: [str, true], always: [bool, false], castAb: [or(ability, ref), false], dc: [value, false], atkB: [value, false], chg: [whole(1, 50), false], chgMax: [whole(1, 50), false], castLvl: [whole(1, 9), false] },
+  spell: { spell: [str, true], always: [bool, false], castAb: [or(ability, ref), false], dc: [value, false], atkB: [value, false], chg: [whole(1, 50), false], chgMax: [whole(1, 50), false], castLvl: [whole(1, 9), false], slotLvl: [whole(1, 9), false] },
   speed: { mode: [oneOf('walk', 'climb', 'swim', 'fly', 'burrow'), true], val: [or(value, oneOf('walk', 'walk2')), true], hover: [bool, false], floor: [bool, false] },
   ac: { acMode: [oneOf('bonus', 'unarmored', 'dexCap'), true], val: [value, false], ab: [or(ability, ref), false], shieldOk: [bool, false] },
   init: { val: [value, true] },
@@ -278,7 +281,7 @@ const FIELDS: Record<Kind, Record<string, [Check, boolean]>> = {
     blurb: [str, false], likes: [str, false], complexity: [str, false], stdArray: [stdArray, false]
   },
   subclass: { cls: [str, true] },
-  feature: { cls: [str, true], sub: [str, false], lvl: [whole(1, 20), true], again: [str, false], of: [oneOf('invocation', 'maneuver', 'metamagic'), false], prereq: [str, false], repeat: [bool, false], makes: [oneOf('pet', 'form'), false] },
+  feature: { cls: [str, true], sub: [str, false], lvl: [whole(1, 20), true], again: [str, false], of: [oneOf('invocation', 'maneuver', 'metamagic', 'arcane-shot', 'vestige-domain'), false], prereq: [str, false], repeat: [bool, false], makes: [oneOf('pet', 'form'), false] },
   prof: { cat: [oneOf('armor', 'weapon', 'tool', 'language'), true] },
   rule: { cat: [oneOf('action', 'sense', 'condition', 'property', 'mastery'), true] }
 };
@@ -323,7 +326,8 @@ function checkGrant(g: unknown, e: Record<string, unknown>, where: string, errs:
 }
 
 function checkChoice(c: Record<string, unknown>, e: Record<string, unknown>, where: string, errs: string[]) {
-  checkFields(c, { id: [str, true], name: [str, true], pick: [whole(1, 99), true], pickAt: [value, false], orExpert: [bool, false], repeat: [bool, false], pool: [(v) => typeof v === 'string' && /^[a-z]+:.+$/.test(v), false], ifPick: [str, false] }, where, errs);
+  checkFields(c, { id: [str, true], name: [str, true], pick: [whole(1, 99), true], pickAt: [value, false], orExpert: [bool, false], repeat: [bool, false], pool: [(v) => typeof v === 'string' && /^[a-z]+:.+$/.test(v), false], ifPick: [str, false], swapOn: [oneOf('pick', 'level'), false] }, where, errs);
+  if (c.swapOn !== undefined && !(typeof c.pool === 'string' && c.pool.startsWith('feature:'))) errs.push(`${where}: swapOn is only for feature: pools`);
   if (c.options === undefined && c.pool === undefined) errs.push(`${where}: needs options or a pool`);
   if (c.options !== undefined) {
     if (!Array.isArray(c.options)) errs.push(`${where}: options is not a list`);
@@ -343,7 +347,7 @@ export function validateEntry(x: unknown): string[] {
   const errs: string[] = [];
   const at = typeof x.id === 'string' ? x.id : JSON.stringify(x.name);
   if (!KINDS.includes(x.kind as Kind)) return [`${at}: unknown kind ${JSON.stringify(x.kind)}`];
-  checkFields(x, { id: [str, true], name: [(v) => typeof v === 'string' && v.trim() !== '', true], src: [oneOf('srd', 'phb'), true],
+  checkFields(x, { id: [str, true], name: [(v) => typeof v === 'string' && v.trim() !== '', true], src: [oneOf('srd', 'phb', 'au'), true],
     desc: [str, true], replace: [bool, false] }, at, errs);
   checkFields(x, FIELDS[x.kind as Kind], at, errs);
   if (errs.length) return errs;
@@ -435,6 +439,7 @@ export function grantErrors(g: unknown, from: Kind): string[] {
   const errs: string[] = [];
   if (counted !== undefined && typeof counted !== 'boolean') errs.push('grant: bad counted');
   if ('lvl' in spec) errs.push('grant: stores its level as minLvl');
+  if ('slotLvl' in spec) errs.push('grant: slotLvl is only for catalog spell grants');
   checkGrant(minLvl === undefined ? spec : { ...spec, lvl: minLvl }, { kind: from }, 'grant', errs);
   for (const [k, v] of Object.entries(spec)) if (ref(v)) errs.push(`grant: ${k} is an unresolved choice`);
   if (spec.kind === 'resource' && typeof spec.max === 'string' && hasDice(spec.max)) errs.push('grant: a maximum can’t be dice');

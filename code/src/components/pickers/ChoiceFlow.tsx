@@ -7,7 +7,7 @@ import { abilityName, normName } from '../../logic';
 import type { Ability, Character } from '../../types';
 import { useSheet } from '../../sheet';
 import { LinkOrAdd } from '../GrantEditor';
-import { ChoiceTile, firstSentence } from '../ui';
+import { ChoiceTile, firstSentence, SrcTag } from '../ui';
 
 // Where the flow stood when it handed its answers on: given back as `initial`, it starts there again (Back from the item
 // questions). total: its step count, 0 when it had nothing to ask.
@@ -93,7 +93,7 @@ function StepFlow({ entry, cat, preset, initial, held, pick, onDone, onCancel }:
       <button key={value} type="button" className="pick-opt" aria-pressed={count(value) > 0} aria-disabled={blocked(value, option) || undefined}
         style={blocked(value, option) ? { textDecoration: 'line-through', color: 'var(--off)' } : undefined} onClick={() => toggle(value, option)}>
         <span className="col">
-          <span>{label}{count(value) > 1 ? ' ×' + count(value) : ''}</span>
+          <span>{label}{count(value) > 1 ? ' ×' + count(value) : ''}<SrcTag src={option?.entry?.src} /></span>
           {extra && <span className={warn ? 'small picker-warn' : 'small'}>{extra}</span>}
         </span>
       </button>
@@ -240,7 +240,7 @@ function ControlledStep({ entry, cat, preset, held, pick, at, answers = {}, onAn
     const isHeld = blocksPick(value, { held, option });
     const desc = text ?? option?.entry?.desc ?? '';
     return (
-      <ChoiceTile key={value} title={title} count={count(value)} selected={count(value) > 0} held={isHeld} picked={count(value) > 0}
+      <ChoiceTile key={value} title={title} src={option?.entry?.src} count={count(value)} selected={count(value) > 0} held={isHeld} picked={count(value) > 0}
         warn={!!option?.unmet} meta={option?.unmet ? 'Needs ' + option.unmet.join(', ') : option?.taken && !isHeld ? 'On the sheet' : undefined}
         body={desc ? firstSentence(desc) : undefined} more={desc && firstSentence(desc) !== desc.trim() ? desc : undefined} onSelect={() => toggle(value, option)} />
     );

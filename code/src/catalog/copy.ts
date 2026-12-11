@@ -817,16 +817,17 @@ export function subclassIdOf(cat: Catalog, c: Character, row: ClassRow | undefin
 
 // Adds a catalog entry with the player's answers: a spell or item with its grants, or a feature (feat, trait,
 // species, background, subclass, class feature) with its grants and every entry nested under it, each linked to
-// what it came from. Throws when a choice is unanswered, before changing anything.
-export function addFromCatalog(c: Character, cat: Catalog, e: Entry, ans: AddChoices): Character {
+// what it came from. Throws when a choice is unanswered, before changing anything. id: the new entry's id instead of a
+// fresh one (an undone swap restores an option under the id an earlier level record names).
+export function addFromCatalog(c: Character, cat: Catalog, e: Entry, ans: AddChoices, id?: string): Character {
   checkAnswers(cat, c, e, ans);
-  return addEntry(c, cat, e, ans);
+  return addEntry(c, cat, e, ans, id);
 }
 
-function addEntry(c: Character, cat: Catalog, entry: Entry, ans: AddChoices): Character {
+function addEntry(c: Character, cat: Catalog, entry: Entry, ans: AddChoices, given?: string): Character {
   const e = atLevel(c, entry);
   const r = resolveChoices(cat, e, ans.picks, c);
-  const id = newId();
+  const id = given ?? newId();
   const srcKind = ans.from ? srcKindOfLink(c, ans.from) : null;
   const link: Linked = ans.from ? { from: ans.from, ...(srcKind ? { srcKind } : {}) } : {};
   if (e.kind === 'spell') {

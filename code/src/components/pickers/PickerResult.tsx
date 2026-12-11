@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { itemStats } from '../../catalog/copy';
 import type { Entry } from '../../catalog/schema';
+import { SrcTag } from '../ui';
 
 // The line under a result's name: a spell's level, school and casting time; an item's category and cost.
 function subline(e: Entry): string {
@@ -22,7 +23,7 @@ export function PickerResult({ entry, taken, onAdd, note, marked, disabled }: {
       <div className="entry-row">
         <button type="button" className="entry-head" aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className="col">
-            <span className={marked ? 'picker-name unmet' : 'picker-name'}>{entry.name}</span>
+            <span className={marked ? 'picker-name unmet' : 'picker-name'}>{entry.name}<SrcTag src={entry.src} /></span>
             {sub && <span className="muted">{sub}</span>}
             {note && <span className={marked ? 'small picker-warn' : 'small'}>{note}</span>}
             {taken && <span className="small picker-taken">Already on the sheet</span>}

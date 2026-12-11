@@ -270,14 +270,16 @@ export interface ReplaySteps {
   failed: { background?: string; species?: string; languages?: string };
   levels: LevelWork[];
 }
-const SKIP_SKILLS = (s: Step) => s.key === 'profs/skills';
+// The creator never asks a swap (it builds from nothing, so nothing needs replacing), nor the class skills at level 1
+// (the origin screens ask them).
+const SKIP = (n: number) => (s: Step) => s.kind === 'swap' || (n === 1 && s.key === 'profs/skills');
 // A level's answers and class: level 1 is a.first with a.cls, level n ≥ 2 is a.levels[n − 2] (or its default).
 const levelAt = (a: CreatorAnswers, n: number) => (n === 1 ? { pick: { cls: a.cls } as CreatorAnswers['levels'][number]['pick'], ans: a.first } : a.levels[n - 2] ?? defaultLevel(a, n - 2));
 function levelWork(cat: Catalog, before: Character, pick: ClassPick, ans: LevelAnswers, n: number): LevelWork | null {
   const plan = levelPlan(before, pick, cat, ans);
   if (!plan) return null;
   const raised = withLevel(before, pick, cat).c;
-  return { plan, raised, screens: levelScreens(raised, plan, cat, ans, { review: false, ...(n === 1 ? { skip: SKIP_SKILLS } : {}) }) };
+  return { plan, raised, screens: levelScreens(raised, plan, cat, ans, { review: false, skip: SKIP(n) }) };
 }
 const workReady = (w: LevelWork | null) => !!w && w.screens.every((x) => x.ready);
 export function replaySteps(cat: Catalog, a: CreatorAnswers, opts: { fill?: boolean } = {}): ReplaySteps {

@@ -347,17 +347,22 @@ export function TextField({ label, value, onChange, placeholder, style, list }: 
 // The start of a text (lives in catalog/copy.ts, which may not import components).
 export { firstSentence } from '../catalog/copy';
 
+// "AU" after a catalog entry's name when it comes from Arcana Unleashed; nothing otherwise. Text, so no aria-label.
+export function SrcTag({ src }: { src?: string }) {
+  return src === 'au' ? <span className="src-tag">AU</span> : null;
+}
+
 // One option as a tile: a select button (aria-pressed) and, beside it, a More button that opens the long text. No
 // onSelect: a plain tile (the features screen). held: already on the sheet, struck through; a tap still reaches
-// onSelect, whose togglePick only lets it come out. warn: an unmet prerequisite, still selectable.
-export function ChoiceTile({ title, meta, body, more, count, selected, held, warn, picked, onSelect }: {
-  title: string; meta?: ReactNode; body?: ReactNode; more?: ReactNode; count?: number; selected: boolean;
+// onSelect, whose togglePick only lets it come out. warn: an unmet prerequisite, still selectable. src: the catalog entry's source (SrcTag).
+export function ChoiceTile({ title, meta, body, more, count, selected, held, warn, picked, onSelect, src }: {
+  src?: string; title: string; meta?: ReactNode; body?: ReactNode; more?: ReactNode; count?: number; selected: boolean;
   held?: boolean; warn?: boolean; picked?: boolean; onSelect?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const inner = (
     <>
-      <span className="tile-title">{title}{count && count > 1 ? ' ×' + count : ''}</span>
+      <span className="tile-title">{title}{count && count > 1 ? ' ×' + count : ''}<SrcTag src={src} /></span>
       {meta && <span className={warn ? 'small picker-warn' : 'small'}>{meta}</span>}
       {body && <span className="small tile-body">{body}</span>}
     </>

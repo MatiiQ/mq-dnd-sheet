@@ -1,7 +1,7 @@
 // The level engine (spec §2): what the next level of one class gives (levelPlan), applying it (applyLevel) and taking
 // the last level back (undoLevel). Pure. The wizards are UI over these functions; the creator replays its stored answers
 // through applyLevel, so its preview and its result are the same function.
-import { addFromCatalog, addChoicePicks, blocksPick, choicesOf, classProfInputs, hasSpell, poolOptions, prereqMet, resolveChoices, titled, type AddChoices } from './catalog/copy';
+import { addFromCatalog, addChoicePicks, blocksPick, choicesOf, classProfInputs, hasSpell, poolOptions, prereqMet, resolveChoices, titled, type AddChoices, type PoolOption } from './catalog/copy';
 import { valueAt } from './catalog/value';
 import { masterySlots } from './actions';
 import { activeGrants } from './links';
@@ -17,10 +17,11 @@ import type { Ability, Character, ClassRow, Die, LevelKey, LevelRecord, LevelSet
 // creator names classes this way, never by row id). { name, hd }: the row of that name without clsId, or a new row
 // without catalog data.
 export type ClassPick = { row: string } | { cls: string } | { name: string; hd: Die };
-export type StepKind = 'prereq' | 'hp' | 'profs' | 'feature' | 'subclass' | 'choice' | 'grow' | 'mastery' | 'asi' | 'cantrips' | 'prepare' | 'nocat';
+export type StepKind = 'prereq' | 'hp' | 'profs' | 'feature' | 'subclass' | 'choice' | 'grow' | 'mastery' | 'asi' | 'cantrips' | 'prepare' | 'nocat' | 'swap';
 // key: stable across replays, built only from catalog ids and the class level, never from a generated id:
 // '<kind>:<entry catalog id>@<class level>' ('feature:feature/ranger/deft-explorer@1'), plus '/<choice id>' for a choice
 // step, and fixed names for hp, prereq, profs ('profs/<choice id>'), subclass, asi, cantrips, prepare, mastery.
+// A swap step: 'swap:<entry catalog id>/<choice id>@<class level>'; held: the options known before this level.
 export interface Step { key: string; kind: StepKind; title: string; entry?: Entry; choice?: ChoiceSpec; owed?: number; held?: string[]; onSheet?: string; warn?: string; list?: string; maxLvl?: number; source?: string; from?: string }
 export interface Plan { pick: ClassPick; cls?: ClassEntry; n: number; clsLvl: number; steps: Step[] }
 export interface LevelAnswers {
@@ -32,6 +33,7 @@ export interface LevelAnswers {
   spells: Record<string, string[]>;               // step key → spell catalog ids
   mastery?: string[];
   useTable?: LevelKey[];
+  swaps?: Record<string, { out: string; in: string }>;   // swap step key → catalog ids; absent = skipped
 }
 
 // The creator's character before its first level: no class, no HP (the blank's 8 would add to level 1).
@@ -247,6 +249,21 @@ export function levelPlan(c: Character, pick: ClassPick, cat: Catalog | null, an
       if (owed > 0) steps.push({ key: 'grow:' + e.id + '/' + ch.id + '@' + n, kind: 'grow', title: e.name + ': ' + owed + ' more', entry: e, choice: ch, owed, held: heldPicks(x, cat, f.id, ch), onSheet: f.id });
     }
   }
+  // Replacing a known option (AU p.13; PHB p.93, p.141, p.153): after a choice that grew, for swapOn 'pick'; for
+  // swapOn 'level', on every level of the class whose features hold options, after that choice's step or alone.
+  const swap = (e: Entry, ch: ChoiceSpec, on: string): Step =>
+    ({ key: 'swap:' + e.id + '/' + ch.id + '@' + r.lvl, kind: 'swap', title: e.name + ': replace one ' + ch.name, entry: e, choice: ch, held: heldPicks(x, cat, on, ch), onSheet: on });
+  const grown = steps.flatMap((s) => ((s.kind === 'choice' || s.kind === 'grow') && s.choice?.swapOn === 'pick' && s.entry ? [[s, swap(s.entry, s.choice, s.onSheet!)] as const] : []));
+  for (const f of x.feats.filter((y) => y.cid?.startsWith('feature/' + short + '/'))) {
+    const e = cat.byId.get(f.cid!);
+    for (const ch of e ? choicesOf(e).filter((y) => y.swapOn === 'level') : []) {
+      const st = swap(e!, ch, f.id);
+      if (!st.held!.length) continue;
+      const at = steps.find((s) => (s.kind === 'choice' || s.kind === 'grow') && s.onSheet === f.id && s.choice?.id === ch.id);
+      if (at) grown.push([at, st]); else steps.push(st);
+    }
+  }
+  for (const [at, st] of grown) steps.splice(steps.indexOf(at) + 1, 0, st);
   // Weapon Mastery: a slot gained at this level (the Weapon Mastery rules, PHB p.91). A feature this level adds isn't on
   // x yet, so its mastery grants count here too (Weapon Mastery at Fighter 1).
   const gained = steps.flatMap((s) => (s.kind === 'feature' && !s.onSheet && s.entry && 'grants' in s.entry ? (s.entry.grants ?? []).map((g) => ({ g, cid: s.entry!.id })) : []))
@@ -260,7 +277,7 @@ export function levelPlan(c: Character, pick: ClassPick, cat: Catalog | null, an
 // ---- The level's screens as data (the level-up wizard and the creator share them) ----
 
 // Whether a step asks the player something (a screen of its own).
-export const asks = (s: Step) => s.kind === 'hp' || s.kind === 'subclass' || s.kind === 'asi' || s.kind === 'cantrips' || s.kind === 'prepare' || s.kind === 'mastery'
+export const asks = (s: Step) => s.kind === 'hp' || s.kind === 'subclass' || s.kind === 'asi' || s.kind === 'cantrips' || s.kind === 'prepare' || s.kind === 'mastery' || s.kind === 'swap'
   || ((s.kind === 'profs' || s.kind === 'choice' || s.kind === 'grow') && !!s.choice)
   || (s.kind === 'feature' && !s.onSheet && !!s.entry && choicesOf(s.entry).length > 0);
 
@@ -280,6 +297,40 @@ export function levelSpellOptions(cat: Catalog | null, c: Character, step: Step)
 // The weapon kinds a Weapon Mastery step offers (the Weapon Mastery rules, PHB p.91).
 export function masteryOptions(cat: Catalog | null): { id: string; name: string }[] {
   return cat ? entriesOf(cat, 'item').filter((e) => e.cat === 'weapon' && e.mastery).map((e) => ({ id: e.id.split('/')[1], name: e.name })) : [];
+}
+
+// ---- Replacing a known option (swap steps) ----
+
+// The picks the same feature's grow or choice step answered at this level.
+export function newPicksOf(step: Step, answers: LevelAnswers): string[] {
+  const id = step.entry?.id, ch = step.choice?.id;
+  if (!id || !ch) return [];
+  const k = Object.keys(answers.flows).find((y) => y.startsWith('grow:' + id + '/' + ch + '@') || (y.startsWith('choice:' + id + '@') && y.endsWith('/' + ch)));
+  return k ? answers.flows[k]?.['']?.picks[ch] ?? [] : [];
+}
+// The new option the swap step of the same feature and choice answered at this level.
+export function swapIn(step: Step, answers: LevelAnswers): string | undefined {
+  const k = Object.keys(answers.swaps ?? {}).find((y) => y.startsWith('swap:' + step.entry?.id + '/' + step.choice?.id + '@'));
+  return k ? answers.swaps![k].in || undefined : undefined;
+}
+// What a swap step offers. out: the options known before this level, without one another known option names as its
+// prerequisite (PHB p.153) and without one holding answers of its own (a swap never loses nested answers). in: the
+// pool's options the character doesn't have and qualifies for, read without the answered `out`, never `out` itself,
+// never one this level's new-pick step took, and none that asks questions of its own.
+export function swapOptions(cat: Catalog, c: Character, step: Step, answers: LevelAnswers): { out: PoolOption[]; in: PoolOption[] } {
+  const pool = step.choice?.pool, held = step.held ?? [];
+  if (!pool) return { out: [], in: [] };
+  const plain = (o: PoolOption) => !!o.entry && choicesOf(o.entry).length === 0;
+  const all = poolOptions(cat, c, pool, {});
+  const needed = new Set(held.flatMap((h) => (cat.byId.get(h) as { prereq?: string } | undefined)?.prereq?.split(';') ?? [])
+    .flatMap((t) => /^feature=(.+)$/.exec(t)?.[1].split('|') ?? []));
+  const out = all.filter((o) => held.includes(o.value) && plain(o) && ![...needed].some((sl) => o.value.endsWith('/' + sl)));
+  const a = answers.swaps?.[step.key];
+  const gone = a?.out ? c.feats.find((f) => f.from === 'feature:' + step.onSheet && f.cid === a.out) : undefined;
+  const cNoOut = gone ? removeRef(c, { kind: 'feature', id: gone.id }) : c;
+  const taken = newPicksOf(step, answers);
+  const into = poolOptions(cat, cNoOut, pool, {}).filter((o) => !o.taken && !o.unmet && plain(o) && !taken.includes(o.value) && o.value !== a?.out);
+  return { out, in: into };
 }
 
 const pickMissing = (need: number, have: number) => (have >= need ? { ready: true } : { ready: false, missing: have ? `Choose ${need - have} more` : `Choose ${need}` });
@@ -309,6 +360,18 @@ export function levelStepReady(cat: Catalog | null, c: Character, step: Step, an
       const free = all.filter((k) => !held.includes(k.id));
       return pickMissing(Math.min(step.owed ?? 0, free.length), value.filter((k) => free.some((x) => x.id === k)).length);
     }
+    case 'swap': {
+      const a = answers.swaps?.[step.key];
+      if (!a || !cat) return { ready: true };
+      const name = (v: string) => cat.byId.get(v)?.name ?? v;
+      if (!a.out || !a.in) return { ready: false, missing: a.out ? 'Choose the new option' : 'Choose the option to replace' };
+      if (a.in === a.out) return { ready: false, missing: 'Choose a different option' };
+      if (newPicksOf(step, answers).includes(a.in)) return { ready: false, missing: 'Already picked on this level: ' + name(a.in) };
+      const o = swapOptions(cat, c, step, answers);
+      if (!o.out.some((x) => x.value === a.out)) return { ready: false, missing: name(a.out) + ' can’t be replaced' };
+      if (!o.in.some((x) => x.value === a.in)) return { ready: false, missing: name(a.in) + ' can’t be picked' };
+      return { ready: true };
+    }
     default: return { ready: true };
   }
 }
@@ -334,14 +397,17 @@ export function levelScreens(c: Character, plan: Plan, cat: Catalog | null, answ
       out.push({ kind: 'flow', step, entry, flow: f, at, store, key: step.key + '/' + at, title: flowTitle(f), ...choiceStepReady(cat!, c, f, fa, o) });
     }
   };
-  for (const s of plan.steps.filter((x) => asks(x) && !opts.skip?.(x))) {
-    if (s.kind === 'hp' || s.kind === 'subclass' || s.kind === 'asi' || s.kind === 'cantrips' || s.kind === 'prepare' || s.kind === 'mastery') {
+  for (let s of plan.steps.filter((x) => asks(x) && !opts.skip?.(x))) {
+    if (s.kind === 'hp' || s.kind === 'subclass' || s.kind === 'asi' || s.kind === 'cantrips' || s.kind === 'prepare' || s.kind === 'mastery' || s.kind === 'swap') {
       out.push({ kind: 'step', step: s, key: s.key, title: s.title, ...levelStepReady(cat, c, s, answers) });
       const feat = s.kind === 'asi' && cat && answers.asi ? cat.byId.get(answers.asi.feat) : undefined;
       if (feat) flows(s, feat, answers.asi!.flow, { noCounts: !review, noLinks: !review }, 'asi');
       continue;
     }
     if (!cat) continue;
+    // The swap's new option is struck through in the new-pick list of the same feature and choice.
+    const sw = swapIn(s, answers);
+    if (sw && s.held && !s.held.includes(sw)) s = { ...s, held: [...s.held, sw] };
     const o: ChoiceOpts = { noCounts: !review, noLinks: !review, ...(s.held ? { held: s.held } : {}), ...(s.choice && s.owed !== undefined ? { pick: { [s.choice.id]: s.owed } } : {}) };
     flows(s, stepEntry(plan, s), answers.flows[s.key] ?? {}, o, 'flows');
   }
@@ -421,6 +487,17 @@ export function applyLevel(c: Character, plan: Plan, ans: LevelAnswers, cat: Cat
     if (!v.length) continue;
     x = addChoicePicks(x, cat, s.onSheet, s.entry, s.choice.id, { picks: { [s.choice.id]: v }, counted: {}, links: {} });
     picks['feature:' + s.onSheet + '/' + s.choice.id] = v;
+  }
+  // Swaps: the old option goes (with what it brought), the new one comes from the same feature; the record keeps the
+  // old option's catalog id and entry id so undo can restore it (AU p.13; PHB p.93, p.141, p.153).
+  if (cat) for (const s of plan.steps) {
+    const a = s.kind === 'swap' ? ans.swaps?.[s.key] : undefined;
+    if (!a?.out || !a.in || a.in === a.out || !s.entry || !s.choice || !s.onSheet) continue;
+    const old = x.feats.find((f) => f.from === 'feature:' + s.onSheet && f.cid === a.out);
+    if (!old) continue;
+    x = removeRef(x, { kind: 'feature', id: old.id });
+    x = addChoicePicks(x, cat, s.onSheet, s.entry, s.choice.id, { picks: { [s.choice.id]: [a.in] }, counted: {}, links: {} });
+    picks['swap:' + s.onSheet + '/' + s.choice.id] = [a.out, a.in, old.id];
   }
   // Ability Score Improvement / Epic Boon: the feat goes in through the feature's own choice, so its increases are abil
   // grants with the catalog's cap; at a later level the feature is already there and only gains the pick.
@@ -515,9 +592,26 @@ function writeField(c: Character, key: LevelKey, v: unknown): Character {
   return { ...c, classes: c.classes.map((r) => (r.id !== m[1] ? r : m[2] === 'castAb' && v === '' ? withoutKeys(r, ['castAb']) : { ...r, [m[2]]: v })) };
 }
 
+// A swap the level made: the record pick 'swap:<owner feature id>/<choice id>' → [old catalog id, new, old entry id].
+// The old option comes back only from the catalog, under the feature that owned the choice, and only while it asks no
+// questions of its own; otherwise why it can't. One helper for the preview and the undo, so they never disagree.
+function swapsOf(rec: LevelRecord) {
+  return Object.entries(rec.picks).filter(([k, v]) => k.startsWith('swap:') && v.length === 3)
+    .map(([k, [old, , oldId]]) => ({ owner: k.slice(5, k.lastIndexOf('/')), old, oldId }));
+}
+function canRestore(c: Character, cat: Catalog | null, sw: { owner: string; old: string }): { entry: Entry } | { lost: string } {
+  const e = cat?.byId.get(sw.old);
+  const name = e?.name ?? titled(sw.old.split('/').at(-1) ?? sw.old);
+  if (!e) return { lost: name + ' can’t be restored: its catalog entry isn’t on this device' };
+  if (!c.feats.some((f) => f.id === sw.owner)) return { lost: name + ' can’t be restored: the feature it came from is gone' };
+  if (choicesOf(e).length) return { lost: name + ' can’t be restored: it now asks questions of its own' };
+  return { entry: e };
+}
+
 // What undoing the last level removes (the entries it added that are still there, and what goes with them) and the
-// fields it changed that were edited since (left as they are). Null when nothing can be undone.
-export function undoPreview(c: Character): { summary: { goes: string[]; keep: string[] }; unrestored: LevelKey[] } | null {
+// fields it changed that were edited since (left as they are). lost: options a swap replaced that can't come back.
+// Null when nothing can be undone.
+export function undoPreview(c: Character, cat: Catalog | null = null): { summary: { goes: string[]; keep: string[] }; unrestored: LevelKey[]; lost: string[] } | null {
   const rec = undoable(c);
   if (!rec) return null;
   const goes: string[] = [], keep: string[] = [];
@@ -530,14 +624,15 @@ export function undoPreview(c: Character): { summary: { goes: string[]; keep: st
     keep.push(...sum.keep);
     x = removeRef(x, r);
   }
-  return { summary: { goes: [...new Set(goes)], keep: [...new Set(keep)] }, unrestored: rec.set.filter((e) => !same(fieldOf(c, e.key), e.now)).map((e) => e.key) };
+  const lost = swapsOf(rec).map((sw) => canRestore(x, cat, sw)).flatMap((r) => ('lost' in r ? [r.lost] : []));
+  return { summary: { goes: [...new Set(goes)], keep: [...new Set(keep)] }, unrestored: rec.set.filter((e) => !same(fieldOf(c, e.key), e.now)).map((e) => e.key), lost };
 }
 
 // Takes the last level back (spec §2): removes what it added (an entry already gone is skipped), restores each field
 // still holding the level's value, takes off its HP, lowers the class level (a row at 0 goes, and spells tied to it
 // lose the tie), clamps each Hit Dice pool (so the level's die comes back unspent when gained again), drops its
-// Weapon Mastery picks, and pops the record.
-export function undoLevel(c: Character): Character {
+// Weapon Mastery picks, restores the options its swaps replaced (canRestore; with no catalog none), and pops the record.
+export function undoLevel(c: Character, cat: Catalog | null = null): Character {
   const rec = undoable(c);
   if (!rec) return c;
   let x = c;
@@ -550,6 +645,11 @@ export function undoLevel(c: Character): Character {
     x = row.lvl > 1
       ? { ...x, classes: x.classes.map((r) => (r === row ? { ...r, lvl: r.lvl - 1 } : r)) }
       : { ...x, classes: x.classes.filter((r) => r !== row), spells: x.spells.map((sp) => (sp.cls === row.id ? withoutKeys(sp, ['cls']) : sp)) };
+  }
+  // The replaced options come back with their old entry id and source, so the level that first added one still removes it.
+  for (const sw of swapsOf(rec)) {
+    const r = canRestore(x, cat, sw);
+    if ('entry' in r) try { x = addFromCatalog(x, cat!, r.entry, { picks: {}, counted: {}, links: {}, from: 'feature:' + sw.owner }, sw.oldId); } catch { /* lost, as the preview says */ }
   }
   // Current HP falls by the drop in the unfloored maximum, taken now; it stays above 0 when it was (normalize clamps).
   const drop = maxHpRaw(c) - maxHpRaw(x);

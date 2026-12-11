@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { blankCharacter, druidSample } from './defaults';
-import { castFromItem, castFromScroll, maxHpOf, castLevelOf, itemOfSpell, longRest, normalize, scrollNote, setConc, toggleEffect, walkSpeed, MULTICLASS_SLOTS, casterLevel, pactFor, slotsFor, pactLeft, spellForRow, saveDc, castFree, refundFree, castRitual, freeCastsOf, ownFreeCasts, setOwnFreeCast, spellAttackFor, spellSaveDcFor, removeRef, modeSpeed, castSpell, concAfterEdit, preparedCount, setExhaustion, sortSpells, spellAttack, spellAttackParts, spellDcParts, spellSaveDC, toggleCondition } from './logic';
+import { castFromItem, castFromScroll, maxHpOf, castLevelOf, itemOfSpell, longRest, normalize, scrollNote, setConc, toggleEffect, walkSpeed, MULTICLASS_SLOTS, casterLevel, pactFor, slotsFor, pactLeft, spellForRow, saveDc, castFree, refundFree, castRitual, freeCastsOf, ownFreeCasts, setOwnFreeCast, spellAttackFor, spellSaveDcFor, removeRef, modeSpeed, castSpell, concAfterEdit, addGrants, preparedCount, setExhaustion, sortSpells, spellAttack, spellAttackParts, spellDcParts, spellSaveDC, toggleCondition } from './logic';
 import { migrate } from './migrate';
 import { addFromCatalog } from './catalog/copy';
 import { mergeCatalog } from './catalog/merge';
 import srdEntries from './data/srd/index';
-import { effectCanTargetOther } from './links';
+import { dropLinkOnly, effectCanTargetOther, inactiveReason } from './links';
+import { applyLevel, levelPlan, undoLevel } from './levelup';
 import type { Character, Grant, Item, Spell } from './types';
 import { withClass, withClasses, make, sp, hm } from './test-fixtures';
 
@@ -504,5 +505,64 @@ describe('Ritual cast (PHB p.235)', () => {
     const wand: Item = { id: 'w', name: 'Wand', qty: 1, eq: true };
     const isp = sp({ ritual: true, from: 'item:w' });
     expect(castRitual({ ...make(slots), inv: [wand], spells: [isp] }, isp)).toBeNull();
+  });
+});
+
+describe('slot-level gate (AU p.34)', () => {
+  const srd = mergeCatalog(srdEntries, null);
+  type Row = { clsId: string; name: string; lvl: number };
+  const row = (cls: string, lvl: number): Row => ({ clsId: 'class/' + cls, name: cls, lvl });
+  // A character with its slots as the level-up would store them, and a feat that grants spells.
+  const of = (...rows: Row[]): Character => {
+    const c = withClasses(blankCharacter(), rows);
+    const p = pactFor(c, srd);
+    return { ...c, slotMax: slotsFor(c, srd), pactMax: p.max, pactLvl: p.lvl, feats: [{ id: 'f', g: 'feat', name: 'Abjuration Adept', desc: '' }] };
+  };
+  const grant = (c: Character, slotLvl: number, spell = 'Shield') =>
+    addGrants(c, 'feature:f', [{ spec: { id: 'g' + slotLvl, kind: 'spell', name: spell, spell: 'spell/x', always: true, slotLvl }, spell: { name: spell, lvl: slotLvl, time: 'Action', range: 'Self' } }]);
+  const reason = (c: Character, name = 'Shield') => inactiveReason(c, c.spells.find((s) => s.name === name)!);
+  it('full caster', () => {
+    expect(reason(grant(of(row('wizard', 5)), 3))).toBeNull();
+    expect(reason(grant(of(row('wizard', 5)), 4))).toBe('needs level 4 spell slots');
+  });
+  it('half-caster', () => {
+    expect(reason(grant(of(row('paladin', 5)), 2))).toBeNull();
+    expect(reason(grant(of(row('paladin', 5)), 3))).toBe('needs level 3 spell slots');
+  });
+  it('Pact only', () => {
+    const c = of(row('warlock', 5));
+    expect(c.pactLvl).toBe(3);
+    expect(reason(grant(c, 3))).toBeNull();
+    expect(reason(grant(c, 4))).toBe('needs level 4 spell slots');
+  });
+  it('multiclass', () => {
+    const c = of(row('wizard', 3), row('paladin', 2));
+    expect(reason(grant(c, 2))).toBeNull();
+    expect(reason(grant(c, 3))).toBe('needs level 3 spell slots');
+  });
+  it('level undo', () => {
+    const c4 = of(row('wizard', 4));
+    const ans = { flows: {}, spells: {}, hp: { mode: 'fixed' as const, val: 4 }, anyway: true as const };
+    const c5 = grant(applyLevel(c4, levelPlan(c4, { row: 'c1' }, srd, ans)!, ans, srd).c, 3);
+    expect(c5.slotMax[3]).toBeGreaterThan(0);
+    expect(reason(c5)).toBeNull();
+    expect(reason(undoLevel(c5))).toBe('needs level 3 spell slots');
+  });
+  it('hand-lowered slot maximum', () => {
+    const c = grant(of(row('wizard', 5)), 3);
+    const low = { ...c, slotMax: c.slotMax.map((n, i) => (i === 3 ? 0 : n)) };
+    expect(reason(low)).toBe('needs level 3 spell slots');
+    expect(reason({ ...low, slotMax: c.slotMax })).toBeNull();
+  });
+  it('minSlot dropped with the link', () => {
+    expect(dropLinkOnly({ from: 'feature:f', minSlot: 3 } as never)).not.toHaveProperty('minSlot');
+  });
+  it('a linked pre-owned spell gets no minSlot and is always prepared at once', () => {
+    const c = { ...of(row('wizard', 1)), spells: [sp({ id: 'own', name: 'Shield', lvl: 1, prep: true })] };
+    const out = addGrants(c, 'feature:f', [{ spec: { id: 'g', kind: 'spell', name: 'Shield', spell: 'spell/x', always: true, slotLvl: 3 }, link: 'own' }]);
+    const s = out.spells.find((x) => x.id === 'own')!;
+    expect(s).not.toHaveProperty('minSlot');
+    expect(s.always).toBe(true);
+    expect(inactiveReason(out, s)).toBeNull();
   });
 });

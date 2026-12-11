@@ -4,10 +4,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { mergeCatalog } from '../catalog/merge';
 import type { ClassEntry, Entry, FeatureEntry } from '../catalog/schema';
 import { blankCharacter } from '../defaults';
-import { btn as button, mount, tap, type } from '../test-dom';
+import { btn as button, mount, tap, type, unmount } from '../test-dom';
 import { withClass, withClasses } from '../test-fixtures';
 import type { Character } from '../types';
-import { applyLevel, levelPlan, withLevel, type LevelAnswers, type LevelScreenSpec } from '../levelup';
+import { applyLevel, levelPlan, levelScreens, withLevel, type LevelAnswers, type LevelScreenSpec } from '../levelup';
+import { addFromCatalog } from '../catalog/copy';
+import type { CatalogState } from '../catalog/useCatalog';
+
+// The undo prompt loads the catalog itself, only after a swap level: `active` is recorded, the state is the test's.
+const loadState = vi.hoisted(() => ({ current: { status: 'idle' } as unknown, asked: [] as boolean[] }));
+vi.mock('../catalog/useCatalog', () => ({ useCatalog: (active: boolean) => { loadState.asked.push(active); return active ? loadState.current : { status: 'idle' }; } }));
 import { ClassScreen, LevelScreen, LevelUpWizard, UndoLevelPrompt } from './LevelUpWizard';
 
 const cls = (name: string, hd: 6 | 8 | 10 | 12): ClassEntry => ({ id: 'class/' + name.toLowerCase(), kind: 'class', name, src: 'srd', desc: '', hd, saves: 'str,dex',
@@ -217,3 +223,74 @@ describe('AsiScreen groups (spec 2026-11-10 §2.3)', () => {
   });
 });
 
+
+describe('swap a known option (the wizard)', () => {
+  const swapCat = mergeCatalog([...entries.filter((e) => e.id !== 'feature/warlock/eldritch-invocations'),
+    feat('warlock', 'eldritch-invocations', 1, { grants: [{ kind: 'choice', id: 'inv', name: 'Invocations', pick: 1, pickAt: '1:1,2:3', pool: 'feature:of=invocation', swapOn: 'level' }] })], null);
+  const inv = (x: string) => 'feature/warlock/inv-' + x;
+  const warlock2 = () => {
+    const c = withClass({ ...blankCharacter(), maxHp: 10, hp: 10 }, { name: 'Warlock', clsId: 'class/warlock', hd: 8, lvl: 2 });
+    return addFromCatalog(c, swapCat, swapCat.byId.get('feature/warlock/eldritch-invocations')!, { picks: { inv: [inv('a'), inv('b'), inv('c')] }, counted: {}, links: {} });
+  };
+  const KEY = 'swap:feature/warlock/eldritch-invocations/inv@3';
+  const hp = { mode: 'fixed' as const, val: 5 };
+  const swapped = () => {
+    const c = warlock2(), ans: LevelAnswers = { flows: {}, spells: {}, hp, swaps: { [KEY]: { out: inv('a'), in: inv('d') } } };
+    return applyLevel(c, levelPlan(c, { row: c.classes[0].id }, swapCat, ans)!, ans, swapCat).c;
+  };
+  const tile = (name: string) => [...document.querySelectorAll('.tile-pick')].find((b) => b.textContent?.startsWith(name))!;
+  it('swap screen: pick one to replace and one new; Skip leaves it', () => {
+    const c = warlock2(), plan = levelPlan(c, { row: c.classes[0].id }, swapCat, { flows: {}, spells: {} })!;
+    const raised = withLevel(c, { row: c.classes[0].id }, swapCat).c;
+    let seen: LevelAnswers = { flows: {}, spells: {} };
+    function H() {
+      const [a, setA] = useState<LevelAnswers>({ flows: {}, spells: {}, hp });
+      seen = a;
+      const screen = levelScreens(raised, plan, swapCat, a).find((x) => x.key === KEY)!;
+      return <LevelScreen cat={swapCat} c={raised} plan={plan} screen={screen} answers={a} set={setA} />;
+    }
+    mount(<H />);
+    expect(document.body.textContent).toContain('Replace');
+    expect(tile('inv-d')).toBeUndefined();
+    tap(tile('inv-a'));
+    expect(seen.swaps?.[KEY]).toEqual({ out: inv('a'), in: '' });
+    tap(tile('inv-d'));
+    expect(seen.swaps?.[KEY]).toEqual({ out: inv('a'), in: inv('d') });
+    tap(button('Skip'));
+    expect(seen.swaps?.[KEY]).toBeUndefined();
+  });
+  it('undo prompt: after a swap level the button is disabled while the catalog loads, and confirm passes the loaded catalog', () => {
+    const c = swapped();
+    loadState.current = { status: 'loading' } satisfies CatalogState;
+    const onConfirm = vi.fn();
+    mount(<UndoLevelPrompt c={c} onConfirm={onConfirm} onCancel={() => {}} />);
+    expect(button('Undo the level')!.getAttribute('aria-disabled')).toBe('true');
+    expect(document.body.textContent).toContain('Loading the catalog');
+    tap(button('Undo the level'));
+    expect(onConfirm).not.toHaveBeenCalled();
+    unmount();
+    loadState.current = { status: 'ready', cat: swapCat } satisfies CatalogState;
+    mount(<UndoLevelPrompt c={c} onConfirm={onConfirm} onCancel={() => {}} />);
+    expect(button('Undo the level')!.getAttribute('aria-disabled')).toBeNull();
+    tap(button('Undo the level'));
+    expect(onConfirm).toHaveBeenCalledWith(swapCat);
+  });
+  it('undo prompt: after a swap level with the catalog failed, the lost line shows and undo still runs', () => {
+    loadState.current = { status: 'error', retry: () => {} } satisfies CatalogState;
+    const onConfirm = vi.fn();
+    mount(<UndoLevelPrompt c={swapped()} onConfirm={onConfirm} onCancel={() => {}} />);
+    expect(document.body.textContent).toContain('Inv A can’t be restored');
+    tap(button('Undo the level'));
+    expect(onConfirm).toHaveBeenCalledWith(null);
+  });
+  it('undo prompt without a swap never loads the catalog', () => {
+    loadState.asked = [];
+    const c = withClass({ ...blankCharacter(), maxHp: 10, hp: 10 }, { name: 'Ranger', clsId: 'class/ranger', hd: 10, lvl: 1 });
+    const ans = { flows: {}, spells: {}, hp: { mode: 'fixed' as const, val: 6 } };
+    const onConfirm = vi.fn();
+    mount(<UndoLevelPrompt c={applyLevel(c, levelPlan(c, { row: c.classes[0].id }, cat, ans)!, ans, cat).c} onConfirm={onConfirm} onCancel={() => {}} />);
+    expect(loadState.asked.every((a) => !a)).toBe(true);
+    tap(button('Undo the level'));
+    expect(onConfirm).toHaveBeenCalledWith(null);
+  });
+});

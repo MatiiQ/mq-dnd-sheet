@@ -5,7 +5,7 @@ import { hasDice, isValue, valueAt, type ValueCtx } from './catalog/value';
 import type { ProfCat } from './catalog/names';
 import { canLoad, setHands } from './hands';
 import { fixCreatures } from './creatures';
-import { activeGrants, charLevel, classLevel, dropLinkOnly, hasActiveEffect, INCAPACITATING, inactiveReason, isActive, isEquipped, isOn, LINKED_LISTS, srcKindOfLink, type SourceKind, linkOf, parseLink, sourceLabel, sourceOf, SRC_KINDS } from './links';
+import { activeGrants, charLevel, classLevel, dropLinkOnly, hasActiveEffect, highestSlot, INCAPACITATING, inactiveReason, isActive, isEquipped, isOn, LINKED_LISTS, srcKindOfLink, type SourceKind, linkOf, parseLink, sourceLabel, sourceOf, SRC_KINDS } from './links';
 import type { AcEffect, Ability, ArmorKind, CastAbility, Character, ClassRow, Coin, Creature, Die, Concentration, Counter, DefenseKind, Econ, FxState, Grant, HpSnapshot, Item, Linked, Recharge, Resource, Size, Spell, SpeedKind, SpellSort, Tab, Unarmored } from './types';
 
 export const ABILITIES: [Ability, string][] = [
@@ -554,8 +554,7 @@ export function scrollNote(c: Character, sp: Spell): string | null {
   const list = sp.classes.toLowerCase().split(',').map((x) => x.trim());
   const onList = c.classes.filter((r) => list.includes((r.clsId.replace(/^class\//, '') || r.name).toLowerCase()));
   if (!onList.length) return 'Not on your spell list: the scroll is unintelligible';
-  const highest = Math.max(0, ...c.slotMax.map((n, l) => (n > 0 ? l : 0)), c.pactMax > 0 ? c.pactLvl : 0);
-  if (sp.lvl <= highest) return null;
+  if (sp.lvl <= highestSlot(c)) return null;
   const ab = castingRows(c).find((r) => onList.includes(r))?.castAb ?? castAbOf(c, sp);
   const name = ABILITIES.find(([k]) => k === ab)?.[1];
   return 'Above your highest slot: ' + (name ? name + ' check' : 'spellcasting ability check') + ' DC ' + (10 + sp.lvl) + ' to cast';
@@ -1199,7 +1198,8 @@ export function addGrants(c: Character, from: string, inputs: GrantInput[]): Cha
   const srcKind = srcKindOfLink(c, from) ?? undefined;
   const base = { from, ...(srcKind ? { srcKind } : {}) };
   const common = (s: GrantInput['spec']) => ({ ...(s.when ? { when: s.when } : {}), ...(s.needEq ? { needEq: true } : {}), ...(s.needAtt ? { needAtt: true } : {}),
-    ...(s.needHand ? { needHand: true } : {}), ...(s.needAura ? { needAura: s.needAura } : {}), ...(s.lvl ? { minLvl: s.lvl } : {}) });
+    ...(s.needHand ? { needHand: true } : {}), ...(s.needAura ? { needAura: s.needAura } : {}), ...(s.lvl ? { minLvl: s.lvl } : {}),
+    ...(s.slotLvl ? { minSlot: s.slotLvl } : {}) });
   // Ids first, so a resource's casts and an action's res can name entries made later in the batch.
   const ids = new Map<GrantInput, string>(inputs.map((x) => [x, x.link ?? newId()]));
   const spellInputs = inputs.filter((x) => x.spec.kind === 'spell');
@@ -1234,7 +1234,8 @@ export function addGrants(c: Character, from: string, inputs: GrantInput[]): Cha
     } else if (s.kind === 'spell') {
       if (input.link) {
         // A linked spell takes what the grant promises (always prepared, PHB p.235; its own casting ability) and records
-        // it, so removing the link undoes exactly that (unlinkEntry).
+        // it, so removing the link undoes exactly that (unlinkEntry). No minSlot, as no minLvl: simplification (AU p.34),
+        // the gate would switch off a spell the player already had, so a linked spell is always prepared at once.
         const ab = ABILITIES.find(([k]) => k === s.castAb)?.[0];
         out = linkTo('spells', id);
         out.spells = out.spells.map((x) => (x.id !== id ? x : {

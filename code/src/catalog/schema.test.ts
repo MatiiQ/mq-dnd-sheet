@@ -244,3 +244,42 @@ describe('makes and single (companions)', () => {
     expect(validateEntry({ ...feature, makes: 1 } as never)).not.toEqual([]);
   });
 });
+describe('feature of', () => {
+  const feature = { id: 'feature/fighter/x', kind: 'feature', name: 'X', src: 'au', desc: '', cls: 'fighter', lvl: 3, grants: [] };
+  it('feature of accepts arcane-shot and vestige-domain', () => {
+    expect(validateEntry({ ...feature, of: 'arcane-shot' } as never)).toEqual([]);
+    expect(validateEntry({ ...feature, of: 'vestige-domain' } as never)).toEqual([]);
+    expect(validateEntry({ ...feature, of: 'nope' } as never)).toHaveLength(1);
+  });
+});
+describe('swapOn and slotLvl', () => {
+  const feature = (grants: unknown[]) => ({ id: 'feature/fighter/x', kind: 'feature', name: 'X', src: 'srd', desc: '', cls: 'fighter', lvl: 3, grants });
+  const choice = (extra: object) => ({ kind: 'choice', id: 'c', name: 'C', pick: 1, pool: 'feature:of=maneuver', ...extra });
+  it('choice swapOn pick/level valid, other value invalid', () => {
+    expect(validateEntry(feature([choice({ swapOn: 'pick' })]))).toEqual([]);
+    expect(validateEntry(feature([choice({ swapOn: 'level' })]))).toEqual([]);
+    expect(validateEntry(feature([choice({ swapOn: 'never' })]))).toHaveLength(1);
+  });
+  it('swapOn on a spell: or skill: pool, or a choice without pool, invalid', () => {
+    for (const bad of [choice({ swapOn: 'pick', pool: 'spell:list=wizard;lvl=0' }), choice({ swapOn: 'pick', pool: 'skill:any' }),
+      { kind: 'choice', id: 'c', name: 'C', pick: 1, swapOn: 'level', options: [{ id: 'o', kind: 'speed', name: 'S', mode: 'walk', val: '5', opt: 'A' }] }]) {
+      const errs = validateEntry(feature([bad]));
+      expect(errs, JSON.stringify(errs)).toHaveLength(1);
+      expect(errs[0]).toMatch(/swapOn/);
+    }
+  });
+  const sp = (extra: object) => ({ id: 'g', kind: 'spell', name: 'Shield', spell: 'spell/shield', always: true, ...extra });
+  it('slotLvl on a spell grant valid (1..9)', () => {
+    for (const n of [1, 5, 9]) expect(validateEntry(feature([sp({ slotLvl: n })]))).toEqual([]);
+  });
+  it('slotLvl 0 or 10 invalid', () => {
+    for (const n of [0, 10]) expect(validateEntry(feature([sp({ slotLvl: n })]))).toHaveLength(1);
+  });
+  it('slotLvl on an action grant invalid', () => {
+    const errs = validateEntry(feature([{ id: 'g', kind: 'action', name: 'A', econ: 'action', slotLvl: 3 }]));
+    expect(errs.some((e) => /unknown field slotLvl/.test(e))).toBe(true);
+  });
+  it('slotLvl is never accepted on a stored grant', () => {
+    expect(grantErrors({ id: 'g', kind: 'spell', name: 'Shield', spell: 'spell/shield', slotLvl: 3, from: 'feat:f' }, 'feat')).not.toEqual([]);
+  });
+});

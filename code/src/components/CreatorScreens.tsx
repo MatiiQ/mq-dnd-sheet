@@ -27,7 +27,7 @@ export function ClassTiles({ cat, a, set }: ScreenProps) {
       <div className="tile-grid">
         {entriesOf(cat, 'class').map((e) => {
           const t = classTileText(e);
-          return <ChoiceTile key={e.id} title={e.name} meta={t.meta} body={t.body} selected={a.cls === e.id} onSelect={() => set((x) => chooseClass(x, cat, e.id))} />;
+          return <ChoiceTile key={e.id} title={e.name} src={e.src} meta={t.meta} body={t.body} selected={a.cls === e.id} onSelect={() => set((x) => chooseClass(x, cat, e.id))} />;
         })}
       </div>
     </div>
@@ -78,11 +78,11 @@ export function OriginTiles({ cat, a, set, r, kind }: ScreenProps & { kind: 'bac
             const abil = choicesOf(e).find((ch) => ch.id === 'abil');
             const abs = [...new Set((abil?.options ?? []).map((o) => o.ab).filter(Boolean))].map((k) => (k as string).toUpperCase()).join(', ');
             const feat = cat.byId.get(e.feat.split(':')[0]);
-            return <ChoiceTile key={e.id} title={e.name} meta={abs || undefined} body={backgroundBody(cat, e) || undefined} more={[e.desc, feat && feat.name + ': ' + feat.desc].filter(Boolean).join('\n\n') || undefined} selected={id === e.id} onSelect={() => pick(e)} />;
+            return <ChoiceTile key={e.id} title={e.name} src={e.src} meta={abs || undefined} body={backgroundBody(cat, e) || undefined} more={[e.desc, feat && feat.name + ': ' + feat.desc].filter(Boolean).join('\n\n') || undefined} selected={id === e.id} onSelect={() => pick(e)} />;
           }
           const traits = nestedEntries(cat, e, {}).map((n) => n.entry);
           const sp = e as Extract<Entry, { kind: 'species' }>;
-          return <ChoiceTile key={e.id} title={e.name} meta={`${sp.sizes.split(',').map((s) => s[0].toUpperCase() + s.slice(1)).join(' or ')} · Speed ${sp.speed} ft`}
+          return <ChoiceTile key={e.id} title={e.name} src={e.src} meta={`${sp.sizes.split(',').map((s) => s[0].toUpperCase() + s.slice(1)).join(' or ')} · Speed ${sp.speed} ft`}
             body={traits.map((t) => t.name).join(', ') || undefined} more={traits.length ? traits.map((t) => traitMore(cat, r.originFor.species, t)).join('\n\n') : undefined}
             selected={id === e.id} onSelect={() => pick(e)} />;
         })}

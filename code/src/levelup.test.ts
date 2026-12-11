@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mergeCatalog } from './catalog/merge';
 import srdEntries from './data/srd/index';
 import type { ChoiceSpec, ClassEntry, Entry, FeatureEntry, SubclassEntry } from './catalog/schema';
-import { applyLevel, asks, emptyCharacter, fixedHp, heldPicks, hpGain, levelPlan, levelScreens, levelSet, levelSpellOptions, levelStepReady, masteryOptions, owedPicks, prereqCheck, stepEntry, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers } from './levelup';
+import { applyLevel, asks, swapOptions, emptyCharacter, fixedHp, heldPicks, hpGain, levelPlan, levelScreens, levelSet, levelSpellOptions, levelStepReady, masteryOptions, owedPicks, prereqCheck, stepEntry, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers } from './levelup';
 import { abilityMod, hdSpent, longRest, maxHpOf, removeRef } from './logic';
 import { migrate } from './migrate';
 import { addFromCatalog } from './catalog/copy';
@@ -649,5 +649,149 @@ describe('species traits of a later character level', () => {
     const three = upL(two);
     expect(three.feats.filter((f) => f.cid === 'trait/zz/late').map((f) => [f.from, f.minLvl])).toEqual([['feature:' + zz.id, undefined]]);
     expect(undoLevel(three).feats.some((f) => f.cid === 'trait/zz/late')).toBe(false);
+  });
+});
+
+// Replace a known option on level-up (AU p.13; PHB p.93, p.141, p.153). A Battle Master whose maneuvers swap when the
+// count grows, and a Warlock whose invocations swap at every Warlock level.
+describe('swap a known option', () => {
+  const M = (m: string) => 'feature/fighter/battle-master/' + m, I = (m: string) => 'feature/warlock/' + m;
+  const man = (m: string, p: Partial<FeatureEntry> = {}) => feat('fighter', 'battle-master/' + m, 3, { name: m, sub: 'battle-master', of: 'maneuver', ...p });
+  const inv = (m: string, p: Partial<FeatureEntry> = {}) => feat('warlock', m, 1, { name: m, of: 'invocation', ...p });
+  const base = entries.filter((e) => e.id !== 'feature/warlock/eldritch-invocations');
+  const own: Entry[] = [
+    sub('fighter', 'battle-master'),
+    feat('fighter', 'combat-superiority', 3, { sub: 'battle-master', grants: [{ kind: 'choice', id: 'man', name: 'Maneuvers', pick: 3, pickAt: '3:3,7:5', pool: 'feature:of=maneuver', swapOn: 'pick' }] }),
+    ...['ambush', 'bait', 'brace', 'feint', 'lunge', 'parry'].map((m) => man(m)),
+    man('studied', { grants: [{ kind: 'choice', id: 'sk', name: 'Skill', pick: 1, pool: 'skill:any' }] }),
+    feat('warlock', 'eldritch-invocations', 1, { grants: [{ kind: 'choice', id: 'inv', name: 'Invocations', pick: 1, pickAt: '1:1,2:3,7:4', pool: 'feature:of=invocation', swapOn: 'level' }] }),
+    ...['pact-of-the-blade', 'agonizing', 'armor', 'mask'].map((m) => inv(m)),
+    inv('thirsting-blade', { prereq: 'feature=pact-of-the-blade' }),
+    inv('lessons', { grants: [{ kind: 'choice', id: 'sk', name: 'Skill', pick: 1, pool: 'skill:any' }] })
+  ];
+  const sc = mergeCatalog([...base, ...own], null);
+  const go = (c: Character, pick: ClassPick, ans: LevelAnswers, k = sc) => applyLevel(c, levelPlan(c, pick, k, ans)!, ans, k).c;
+  const rowOf = (c: Character, id: string) => c.classes.find((r) => r.clsId === id)!.id;
+  const csKey = 'swap:feature/fighter/combat-superiority/man@7';
+  const f2 = (() => { const c = go(fresh(), { cls: 'class/fighter' }, A({ flows: { 'profs/skills': flow({ skills: ['stealth'] }) } })); return go(c, { row: rowOf(c, 'class/fighter') }, fixed()); })();
+  const f3 = go(f2, { row: rowOf(f2, 'class/fighter') }, fixed({ sub: 'subclass/fighter/battle-master', flows: { 'feature:feature/fighter/combat-superiority@3': flow({ man: [M('ambush'), M('bait'), M('brace')] }) } }));
+  const f6 = [4, 5, 6].reduce((c) => go(c, { row: rowOf(c, 'class/fighter') }, fixed()), f3);
+  const cs = (c: Character) => c.feats.find((f) => f.cid === 'feature/fighter/combat-superiority')!;
+  const known = (c: Character) => c.feats.filter((f) => f.from === 'feature:' + cs(c).id).map((f) => f.cid).sort();
+  const planOf = (c: Character, cls: string, ans: LevelAnswers = A(), k = sc) => levelPlan(c, { row: rowOf(c, cls) }, k, ans)!;
+  const raisedOf = (c: Character, cls: string) => withLevel(c, { row: rowOf(c, cls) }).c;
+  const swapStep = (c: Character, cls: string) => planOf(c, cls).steps.find((s) => s.kind === 'swap')!;
+  const swapAt7 = (out: string, into: string) => go(f6, { row: rowOf(f6, 'class/fighter') }, fixed({ swaps: { [csKey]: { out: M(out), in: M(into) } } }));
+  const warlock = (two: string[]) => {
+    let c = go(fresh({ cha: 16 }), { cls: 'class/warlock' }, A({ flows: { 'profs/skills': flow({ skills: ['stealth'] }), 'feature:feature/warlock/eldritch-invocations@1': flow({ inv: [I('pact-of-the-blade')] }) } }));
+    c = go(c, { row: rowOf(c, 'class/warlock') }, fixed({ flows: { 'grow:feature/warlock/eldritch-invocations/inv@2': flow({ inv: two.map(I) }) } }));
+    for (let i = 3; i <= 5; i++) c = go(c, { row: rowOf(c, 'class/warlock') }, fixed());
+    return c;
+  };
+
+  it('offer', () => {
+    const steps = planOf(f6, 'class/fighter').steps;
+    const i = steps.findIndex((s) => s.kind === 'swap');
+    expect(steps[i - 1].kind).toBe('grow');
+    expect(steps[i].key).toBe(csKey);
+    expect([...steps[i].held!].sort()).toEqual([M('ambush'), M('bait'), M('brace')]);
+    expect(asks(steps[i])).toBe(true);
+  });
+  it('level swap without owed picks', () => {
+    const steps = planOf(warlock(['agonizing', 'armor']), 'class/warlock').steps;
+    expect(steps.some((s) => s.kind === 'grow')).toBe(false);
+    expect(steps.filter((s) => s.kind === 'swap').map((s) => s.key)).toEqual(['swap:feature/warlock/eldritch-invocations/inv@6']);
+  });
+  it('skip', () => {
+    const st = swapStep(f6, 'class/fighter');
+    expect(levelStepReady(sc, raisedOf(f6, 'class/fighter'), st, fixed())).toEqual({ ready: true });
+    const c = go(f6, { row: rowOf(f6, 'class/fighter') }, fixed());
+    expect(known(c)).toEqual([M('ambush'), M('bait'), M('brace')]);
+    expect(Object.keys(c.levels.at(-1)!.picks).some((k) => k.startsWith('swap:'))).toBe(false);
+  });
+  it('replace', () => {
+    const oldId = f6.feats.find((f) => f.cid === M('ambush'))!.id;
+    const c = swapAt7('ambush', 'feint');
+    expect(known(c)).toEqual([M('bait'), M('brace'), M('feint')]);
+    expect(c.levels.at(-1)!.picks['swap:' + cs(c).id + '/man']).toEqual([M('ambush'), M('feint'), oldId]);
+  });
+  it('invocation prerequisite', () => {
+    const c = warlock(['thirsting-blade', 'agonizing']), st = swapStep(c, 'class/warlock');
+    const out = swapOptions(sc, raisedOf(c, 'class/warlock'), st, fixed()).out.map((o) => o.value);
+    expect(out).not.toContain(I('pact-of-the-blade'));
+    expect(out).toContain(I('agonizing'));
+  });
+  it('in never offers the option going out', () => {
+    const st = swapStep(f6, 'class/fighter'), r = raisedOf(f6, 'class/fighter');
+    expect(swapOptions(sc, r, st, fixed({ swaps: { [csKey]: { out: M('ambush'), in: '' } } })).in.map((o) => o.value)).not.toContain(M('ambush'));
+    expect(levelStepReady(sc, r, st, fixed({ swaps: { [csKey]: { out: M('ambush'), in: M('ambush') } } })).ready).toBe(false);
+  });
+  it('options with their own choices are offered neither out nor in', () => {
+    const withStudied = addFromCatalog(f6, sc, sc.byId.get(M('studied'))!, { picks: { sk: ['arcana'] }, counted: {}, links: {}, from: 'feature:' + cs(f6).id });
+    const st = swapStep(withStudied, 'class/fighter');
+    expect(st.held).toContain(M('studied'));
+    const o = swapOptions(sc, raisedOf(withStudied, 'class/fighter'), st, fixed());
+    expect(o.out.map((x) => x.value)).not.toContain(M('studied'));
+    expect(swapOptions(sc, raisedOf(f6, 'class/fighter'), swapStep(f6, 'class/fighter'), fixed({ swaps: { [csKey]: { out: M('ambush'), in: '' } } })).in.map((x) => x.value)).not.toContain(M('studied'));
+  });
+  it('in respects prerequisites without the option going out', () => {
+    const c = warlock(['agonizing', 'armor']), st = swapStep(c, 'class/warlock'), r = raisedOf(c, 'class/warlock');
+    const key = st.key, into = (out: string) => swapOptions(sc, r, st, fixed({ swaps: { [key]: { out: I(out), in: '' } } })).in.map((o) => o.value);
+    expect(into('pact-of-the-blade')).not.toContain(I('thirsting-blade'));
+    expect(into('agonizing')).toContain(I('thirsting-blade'));
+  });
+  it('swap and new pick never take the same option', () => {
+    const growKey = 'grow:feature/fighter/combat-superiority/man@7';
+    const ans = fixed({ flows: { [growKey]: flow({ man: [M('feint'), M('lunge')] }) }, swaps: { [csKey]: { out: M('ambush'), in: M('parry') } } });
+    const plan = planOf(f6, 'class/fighter', ans), r = raisedOf(f6, 'class/fighter'), st = plan.steps.find((s) => s.kind === 'swap')!;
+    const into = swapOptions(sc, r, st, ans).in.map((o) => o.value);
+    expect(into).not.toContain(M('feint'));
+    expect(into).not.toContain(M('lunge'));
+    const growScreen = levelScreens(r, plan, sc, ans).find((x) => x.kind === 'flow' && x.step.key === growKey)!;
+    expect(growScreen.kind === 'flow' && growScreen.step.held).toContain(M('parry'));
+    const clash = fixed({ flows: { [growKey]: flow({ man: [M('feint'), M('lunge')] }) }, swaps: { [csKey]: { out: M('ambush'), in: M('feint') } } });
+    expect(levelStepReady(sc, r, st, clash)).toEqual({ ready: false, missing: 'Already picked on this level: feint' });
+  });
+  it('undo', () => {
+    const before = f6.feats.find((f) => f.cid === M('ambush'))!;
+    const back = undoLevel(swapAt7('ambush', 'feint'), sc);
+    const a = back.feats.find((f) => f.cid === M('ambush'))!;
+    expect(a.id).toBe(before.id);
+    expect(a.from).toBe(before.from);
+    expect(back.feats.some((f) => f.cid === M('feint'))).toBe(false);
+    expect(undoPreview(swapAt7('ambush', 'feint'), sc)!.lost).toEqual([]);
+  });
+  it('undo the swap level, then the level that added the old option', () => {
+    let c = undoLevel(swapAt7('ambush', 'feint'), sc);
+    for (let i = 0; i < 4; i++) c = undoLevel(c, sc);
+    expect(c.feats.some((f) => f.cid === M('ambush'))).toBe(false);
+    expect(noIds(c)).toEqual(noIds(f2));
+  });
+  it('undo with the owner feature removed', () => {
+    const c7 = swapAt7('ambush', 'feint');
+    const c = removeRef(c7, { kind: 'feature', id: cs(c7).id });
+    expect(undoPreview(c, sc)!.lost).toEqual(['ambush can’t be restored: the feature it came from is gone']);
+    const back = undoLevel(c, sc);
+    expect(back.feats.some((f) => f.cid === M('feint') || f.cid === M('ambush'))).toBe(false);
+  });
+  it('undo with a restored option that now has choices', () => {
+    const k = mergeCatalog([...base, ...own.filter((e) => e.id !== M('ambush')), man('ambush', { grants: [{ kind: 'choice', id: 'sk', name: 'Skill', pick: 1, pool: 'skill:any' }] })], null);
+    const c7 = swapAt7('ambush', 'feint');
+    expect(undoPreview(c7, k)!.lost).toEqual(['ambush can’t be restored: it now asks questions of its own']);
+    const back = undoLevel(c7, k);
+    expect(back.feats.some((f) => f.cid === M('ambush') || f.cid === M('feint'))).toBe(false);
+  });
+  it('undo with the old option missing from the catalog', () => {
+    const k = mergeCatalog([...base, ...own.filter((e) => e.id !== M('ambush'))], null);
+    const c7 = swapAt7('ambush', 'feint');
+    expect(undoPreview(c7, k)!.lost).toEqual(['Ambush can’t be restored: its catalog entry isn’t on this device']);
+    expect(undoPreview(c7)!.lost).toEqual(['Ambush can’t be restored: its catalog entry isn’t on this device']);
+    const back = undoLevel(c7, k);
+    expect(back.classes[0].lvl).toBe(6);
+    expect(back.feats.some((f) => f.cid === M('ambush') || f.cid === M('feint'))).toBe(false);
+  });
+  it('replay', () => {
+    expect(swapStep(f6, 'class/fighter').key).toBe(csKey);
+    expect(swapStep(f6, 'class/fighter').key).not.toMatch(/n[0-9a-z]{8,}/);
   });
 });
