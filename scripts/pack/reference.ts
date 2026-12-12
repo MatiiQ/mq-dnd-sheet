@@ -31,11 +31,17 @@ export const PARSED: Src[] = ['srd', 'phb', 'au'];
 // A later book's entry that an earlier book or the SRD has under another name: its id → the id that is kept.
 const REPRINT_OF: Record<string, string> = {};
 
+// The entry that a feature or trait belongs to: its subclass, class or species, as an id.
+const ownerOf = (e: Entry) => (e.kind === 'feature' ? (e.sub ? `subclass/${e.cls}/${e.sub}` : `class/${e.cls}`) : e.kind === 'trait' ? `species/${e.species}` : '');
+const keyOf = (e: Entry) => `${e.src} ${e.id}`;
+
 export interface Reprint { entry: Entry; of?: string }   // of: the kept id, when REPRINT_OF names it
 // The first book in SOURCES that has an entry wins, the SRD and the PHB before all others. Leaves out a later book's
 // reprints, by id or by a REPRINT_OF row, each with what belongs to it in the same book: a subclass's features, a class's
 // own features, a species's traits. They are found by the dropped entry's own slug; under other names than the kept
-// version's, they would otherwise attach to it.
+// version's, they would otherwise attach to it. A kept entry of a later book gets `also`, the other books that print it
+// or the subclass, class or species it belongs to, so that it stays on offer while any of them is shown. The SRD and the
+// PHB are never hidden, so their entries need none.
 export function dropReprints(entries: Entry[], srdIds: Set<string>, renamed: Record<string, string> = REPRINT_OF): { kept: Entry[]; reprints: Reprint[] } {
   const seen = new Set<string>();
   for (const e of entries) {
@@ -58,14 +64,21 @@ export function dropReprints(entries: Entry[], srdIds: Set<string>, renamed: Rec
       }
       const gone = new Set(book.filter((e) => dropped.has(e)).map((e) => e.id));
       for (const e of book) {
-        const owner = e.kind === 'feature' ? (e.sub ? `subclass/${e.cls}/${e.sub}` : `class/${e.cls}`) : e.kind === 'trait' ? `species/${e.species}` : '';
-        if (gone.has(owner) && !dropped.has(e)) dropped.set(e, { entry: e });
+        if (gone.has(ownerOf(e)) && !dropped.has(e)) dropped.set(e, { entry: e });
       }
     }
     for (const e of book) if (!dropped.has(e)) have.add(e.id);
   }
   if (unused.size) throw new Error(`REPRINT_OF: no book has ${[...unused].join(', ')}`);
-  return { kept: entries.filter((e) => !dropped.has(e)), reprints: entries.flatMap((e) => dropped.get(e) ?? []) };
+  const others = new Map<string, Src[]>();
+  for (const { entry, of } of dropped.values()) others.set(of ?? entry.id, [...(others.get(of ?? entry.id) ?? []), entry.src]);
+  const kept = entries.filter((e) => !dropped.has(e)), keys = new Set(kept.map(keyOf));
+  const withAlso = kept.map((e) => {
+    if (!isLaterBook(e.src)) return e;
+    const owner = ownerOf(e), books = [...(others.get(e.id) ?? []), ...(keys.has(`${e.src} ${owner}`) ? others.get(owner) ?? [] : [])];
+    return books.length ? { ...e, also: Object.keys(SOURCES).filter((src) => books.includes(src as Src)).join(',') } : e;
+  });
+  return { kept: withAlso, reprints: entries.flatMap((e) => dropped.get(e) ?? []) };
 }
 
 // What the pack is built from, before its overlays. entries: the parsed files and the whole entries of
@@ -77,9 +90,10 @@ export function buildReference(read: (path: string) => string, list: (dir: strin
   // Only kept entries are validated later: one with another entry's id by mistake would go as its reprint.
   const bad = reprints.flatMap((r) => validateEntry(r.entry));
   if (bad.length) throw new Error(bad.join('\n'));
-  const written = new Set(authored), fromParser = kept.map((e) => !written.has(e)); // bookBases copies items, in the same order
+  // By book and id, not by object: dropReprints and bookBases copy entries.
+  const written = new Set(authored.map(keyOf));
   const entries = bookBases(kept, srd);
-  return { entries, parsed: entries.filter((_, i) => fromParser[i]), reprints };
+  return { entries, parsed: entries.filter((e) => !written.has(keyOf(e))), reprints };
 }
 
 // What an entry names must be in the SRD or the pack: a class's spell list, the spells its grants add or cast, a

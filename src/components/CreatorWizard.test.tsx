@@ -185,3 +185,38 @@ describe('CreatorWizard', () => {
   });
 });
 
+
+describe('Books on the Class screen', () => {
+  const moth: Entry = { ...cls('Mothkin'), src: 'tce' };
+  const fog = { id: 'spell/fog', kind: 'spell', name: 'Fog', src: 'tce', desc: '', lvl: 0, classes: 'wizard' } as Entry;
+  const open = (initial?: Draft) => mount(<CreatorWizard cat={mergeCatalog([...entries, moth, fog], null)} initial={initial} onCreate={() => {}} onClose={() => {}} />);
+  const tasha = () => [...document.querySelectorAll('[aria-label="Books"] label')].find((l) => l.textContent!.startsWith('Tasha'))!.querySelector('input');
+  it('a tick offers the book’s class, and is saved in the draft', () => {
+    open();
+    expect(tile('Mothkin')).toBeUndefined();
+    tap(tasha());
+    tap(tile('Mothkin'));
+    expect(draft().answers).toMatchObject({ cls: 'class/mothkin', books: { tce: true } });
+  });
+  it('hiding the book again drops the class and says so', () => {
+    open(at('class', { ...NEW_ANSWERS(), cls: 'class/mothkin', books: { tce: true } }));
+    tap(tasha());
+    expect(tile('Mothkin')).toBeUndefined();
+    expect(document.body.textContent).toContain('No longer fits, left out: Mothkin (class).');
+    expect(btn('Next')!.getAttribute('aria-disabled')).toBe('true');
+    // The draft follows, so closing here doesn't bring the class and the tick back.
+    expect(draft().answers.cls).toBe('');
+    expect(draft().answers).not.toHaveProperty('books');
+  });
+  it('a draft holding a spell of a hidden book loses it with a notice, which goes on Next', () => {
+    open(at('details', ready({ first: { flows: { x: { '': { picks: { c: ['spell/fog'] }, counted: {}, links: {} } } }, spells: {}, mastery: ['greataxe', 'handaxe'] } })));
+    expect(document.body.textContent).toContain('No longer fits, left out: Fog (level 1).');
+    expect(draft().answers.first.flows.x[''].picks.c).toEqual([]);
+    next();
+    expect(document.body.textContent).not.toContain('No longer fits');
+  });
+  it('is not shown with the SRD alone', () => {
+    render(() => {});
+    expect(label('Books')).toBeNull();
+  });
+});

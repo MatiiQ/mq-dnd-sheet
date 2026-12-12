@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { visibleCatalog } from '../../catalog/books';
 import { classIdOf, featureCandidates, matchId, subclassIdOf, type FeatureType } from '../../catalog/copy';
 import { entriesOf, type Catalog } from '../../catalog/merge';
 import type { Entry, FeatEntry } from '../../catalog/schema';
@@ -16,10 +17,11 @@ const FEAT_CATS: [FeatEntry['cat'], string][] = [['origin', 'Origin'], ['general
 // species), backgrounds; Custom opens the hand form. Adding goes through ChoiceFlow and addFromCatalog.
 export function FeaturePicker({ onClose, onCustom }: { onClose: () => void; onCustom: () => void }) {
   const state = useCatalog(true);
+  const { c } = useSheet();
   const pf = usePickerFlow();
   return (
     <PickerFrame title="Add a feature or trait" state={state} msg={pf.msg} onClose={onClose}>
-      {(cat) => <>
+      {(full) => { const cat = visibleCatalog(full, c); return <>
         {pf.flow && <ChoiceFlow entry={pf.flow.entry} cat={cat} onCancel={pf.cancel} onDone={(ans) => {
           const r = pf.finish(cat, ans);
           if (!r) return;
@@ -29,7 +31,7 @@ export function FeaturePicker({ onClose, onCustom }: { onClose: () => void; onCu
         }} />}
         {/* Kept mounted while a flow is open, so Cancel returns to the same type, category and choices. */}
         <div hidden={!!pf.flow}><FeatureList cat={cat} onAdd={pf.start} onCustom={onCustom} /></div>
-      </>}
+      </>; }}
     </PickerFrame>
   );
 }

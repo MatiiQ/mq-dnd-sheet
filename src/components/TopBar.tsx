@@ -3,6 +3,7 @@ import { resetCatalog } from '../catalog/load';
 import { packSummary, parsePackFile } from '../catalog/pack';
 import { deletePack, getPack, putPack } from '../catalog/pack-db';
 import { SRD_VERSION } from '../catalog/schema';
+import { useCatalog } from '../catalog/useCatalog';
 import { setLayoutMode, useLayoutMode, useWide, type LayoutMode } from '../layout';
 import { classLine, totalLevel, acOnOther, acSpellIdle, activeAuras, CONDITIONS, PILL_STATS, TABS, fmt, hpColor, maxHpOf, pillView, resPill, setConc, setPill, toggleAcSpell, toggleEffect, type PillView, type RestEvent } from '../logic';
 import { effectApplies, sourceOf } from '../links';
@@ -11,6 +12,7 @@ import { useSheet, type FormState } from '../sheet';
 import { charName, importFile, lastBackup, saveBackupFile, type CharacterStore } from '../storage';
 import { undoPreview } from '../levelup';
 import type { Character, Spell, Tab } from '../types';
+import { BooksGroup } from './Books';
 import { CheckIcon, ChevronRight, MenuIcon, PencilIcon, StarIcon, XIcon, useArmed } from './ui';
 
 const SECTION_LINKS = [['sec-hp', 'Hit Points'], ['sec-abilities', 'Abilities'], ['sec-senses', 'Senses'], ['sec-defenses', 'Defenses'], ['sec-conditions', 'Conditions'], ['sec-resources', 'Resources'], ['sec-companions', 'Companions']];
@@ -337,6 +339,7 @@ function Menu({ store, onClose, onSwitched, onRest, onLevelUp, onUndoLevel, onCh
           ))}
         </div>
 
+        <MenuBooks name={name} />
         <span className="label">Backup</span>
         <div className="row gap-8">
           <button type="button" className="btn grow" style={{ padding: '0 10px' }} onClick={() => exportBackup(true)}>Export this</button>
@@ -359,6 +362,13 @@ function Menu({ store, onClose, onSwitched, onRest, onLevelUp, onUndoLevel, onCh
       </div>
     </>
   );
+}
+
+// The open character's books, once the catalog is loaded; an import in the open menu loads it again.
+function MenuBooks({ name }: { name: string }) {
+  const { c, update } = useSheet();
+  const state = useCatalog(true);
+  return state.status === 'ready' ? <BooksGroup title={`Books for ${name}`} cat={state.cat} books={c.books} onChange={(books) => update({ books })} /> : null;
 }
 
 // The PHB pack built with `npm run pack`: status, import from a file, remove. Without it the app uses SRD data only.

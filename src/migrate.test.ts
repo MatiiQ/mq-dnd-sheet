@@ -602,3 +602,13 @@ describe('companions (creatures)', () => {
     expect([c.feats[0].makes, c.feats[1].makes]).toEqual([undefined, 'form']);
   });
 });
+
+describe('books', () => {
+  const load = (books: unknown) => migrate({ ...blankCharacter(), books });
+  it('keeps true and false, also for a book this version does not know, and drops the rest', () => {
+    expect(load({ tce: true, au: false, later: true, xge: 'yes', aag: null }).books).toEqual({ tce: true, au: false, later: true });
+  });
+  it('leaves the key out when nothing is stored', () => {
+    for (const bad of [undefined, null, 'tce', ['tce'], {}, { tce: 1 }]) expect(load(bad)).not.toHaveProperty('books');
+  });
+});

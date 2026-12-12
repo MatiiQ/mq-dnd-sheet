@@ -256,7 +256,7 @@ describe('feature of', () => {
   });
   it('src accepts every book of the table and nothing else', () => {
     for (const src of Object.keys(SOURCES)) expect(validateEntry({ ...feature, src } as never)).toEqual([]);
-    expect(validateEntry({ ...feature, src: 'tce' } as never)).toHaveLength(1);
+    expect(validateEntry({ ...feature, src: 'nope' } as never)).toHaveLength(1);
   });
 });
 describe('swapOn and slotLvl', () => {
@@ -288,5 +288,18 @@ describe('swapOn and slotLvl', () => {
   });
   it('slotLvl is never accepted on a stored grant', () => {
     expect(grantErrors({ id: 'g', kind: 'spell', name: 'Shield', spell: 'spell/shield', slotLvl: 3, from: 'feat:f' }, 'feat')).not.toEqual([]);
+  });
+});
+
+describe('books', () => {
+  it('no 2014 book stands above a 2024 book, so the 2024 version of a reprint wins', () => {
+    const years = Object.values(SOURCES).map((s) => s.rules);
+    expect(years).toEqual([...years].sort((a, b) => b - a));
+    expect(SOURCES.tce).toEqual({ name: 'Tasha’s Cauldron of Everything', tag: 'TCE', cite: 'TCE', rules: 2014 });
+  });
+  it('also takes other later books only', () => {
+    const feature = { id: 'feature/fighter/x', kind: 'feature', name: 'X', src: 'au', desc: '', cls: 'fighter', lvl: 3, grants: [] };
+    expect(validateEntry({ ...feature, also: 'tce' } as never)).toEqual([]);
+    for (const also of ['au', 'au,tce', 'phb', 'srd', 'nope', '', 'tce,', 7]) expect(validateEntry({ ...feature, also } as never)).toHaveLength(1);
   });
 });

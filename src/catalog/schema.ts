@@ -9,11 +9,13 @@ export type Kind = 'spell' | 'item' | 'feat' | 'background' | 'species' | 'trait
 export const KINDS: Kind[] = ['spell', 'item', 'feat', 'background', 'species', 'trait', 'class', 'subclass', 'feature', 'prof', 'rule'];
 
 // Every book the catalog knows, in order of precedence: the first one that has an entry wins. tag: shown after an entry's
-// name; cite: its page citations.
+// name; cite: its page citations; rules: its edition. A 2014 book is hidden until the player turns it on, and stands below
+// every 2024 book.
 export const SOURCES = {
-  srd: { name: 'SRD', tag: '', cite: 'SRD' },
-  phb: { name: 'PHB data', tag: '', cite: 'PHB' },
-  au: { name: 'Arcana Unleashed', tag: 'AU', cite: 'AU' }
+  srd: { name: 'SRD', tag: '', cite: 'SRD', rules: 2024 },
+  phb: { name: 'PHB data', tag: '', cite: 'PHB', rules: 2024 },
+  au: { name: 'Arcana Unleashed', tag: 'AU', cite: 'AU', rules: 2024 },
+  tce: { name: 'Tasha’s Cauldron of Everything', tag: 'TCE', cite: 'TCE', rules: 2014 }
 } as const;
 export type Src = keyof typeof SOURCES;
 // A book after the SRD and the PHB, which are the base the others build on.
@@ -23,7 +25,8 @@ export const isLaterBook = (src: Src) => src !== 'srd' && src !== 'phb';
 export const OPTION_KINDS = ['invocation', 'maneuver', 'metamagic', 'arcane-shot', 'vestige-domain'] as const;
 
 // replace: a pack entry that wins over the SRD entry with its id (merge.ts).
-export interface EntryBase { id: string; kind: Kind; name: string; src: Src; desc: string; replace?: boolean }
+// also: the other later books that print this entry ('tce,…'); it stays on offer while any of its books is shown.
+export interface EntryBase { id: string; kind: Kind; name: string; src: Src; desc: string; replace?: boolean; also?: string }
 export interface SpellEntry extends EntryBase {
   kind: 'spell'; lvl: number; school: string; classes: string; time: string; range: string;
   comp: string; dur: string; conc: boolean; ritual: boolean; atk?: 'melee' | 'ranged'; save?: Ability; fx: 'damage' | 'healing' | 'other';
@@ -366,7 +369,8 @@ export function validateEntry(x: unknown): string[] {
   const at = typeof x.id === 'string' ? x.id : JSON.stringify(x.name);
   if (!KINDS.includes(x.kind as Kind)) return [`${at}: unknown kind ${JSON.stringify(x.kind)}`];
   checkFields(x, { id: [str, true], name: [(v) => typeof v === 'string' && v.trim() !== '', true], src: [(v) => typeof v === 'string' && Object.hasOwn(SOURCES, v), true],
-    desc: [str, true], replace: [bool, false] }, at, errs);
+    desc: [str, true], replace: [bool, false],
+    also: [(v) => typeof v === 'string' && v.split(',').every((b) => Object.hasOwn(SOURCES, b) && isLaterBook(b as Src) && b !== x.src), false] }, at, errs);
   checkFields(x, FIELDS[x.kind as Kind], at, errs);
   if (errs.length) return errs;
   const e = x as unknown as Entry;

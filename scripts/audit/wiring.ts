@@ -94,7 +94,7 @@ function levelClass(cat: Catalog, e: ClassEntry, other: ClassEntry): void {
 // Kinds the add flow refuses, by design.
 const NOT_ADDED: Entry['kind'][] = ['class', 'prof', 'rule'];
 // Fields every list shows or the merge uses; rule entries are read only by the Actions tab (see ruleCatChecks).
-const SHOWN = ['id', 'kind', 'name', 'desc', 'src', 'replace', 'spellList'];
+const SHOWN = ['id', 'kind', 'name', 'desc', 'src', 'replace', 'also', 'spellList'];
 // Fields of catalog entries that nothing reads while each entry is listed, previewed and added. Traced at run time with
 // a proxy around every entry, so a field read under any variable name counts.
 export function unreadFieldChecks(cat: Catalog): Finding[] {

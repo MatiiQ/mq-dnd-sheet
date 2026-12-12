@@ -303,6 +303,11 @@ export function migrate(data: unknown): Character {
   if (raw.castFx !== undefined) d.castFx = raw.castFx;
   // initRoll is optional and absent by default; normalize() keeps only a whole number 1–99.
   if (raw.initRoll !== undefined) d.initRoll = raw.initRoll as number;
+  // books is optional and absent by default. A book this version doesn't know stays: a newer app stored it.
+  if (isObj(raw.books)) {
+    const books = Object.entries(raw.books).filter((x): x is [string, boolean] => typeof x[1] === 'boolean');
+    if (books.length) d.books = Object.fromEntries(books);
+  }
   // creatures is optional and absent by default too; atk and conds are the one list and record a creature may hold.
   if (Array.isArray(raw.creatures)) {
     d.creatures = raw.creatures.filter((x) => isObj(x) && isEntry({ ...x, atk: null, conds: null })).map((x) => cleanCreature(x as Raw))

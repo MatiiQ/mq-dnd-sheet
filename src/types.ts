@@ -212,6 +212,9 @@ export interface Character {
   initRoll?: number;
   /** Companions and forms (optional, absent by default: frozen saves have no such key). */
   creatures?: Creature[];
+  /** Books shown (true) or hidden (false) for this character, only where that differs from the book's default (the
+   *  `rules` of SOURCES). Optional, absent by default. */
+  books?: Record<string, boolean>;
   /** Weapons in hand: item ids, oldest first, one entry per hand (a Two-Handed weapon or a Versatile one in two hands twice). Changed only through setHands (hands.ts). */
   hands: string[];
   /** Weapon kinds (weaponKind slugs) chosen for Weapon Mastery, oldest first; picks past the slot count don't count. */

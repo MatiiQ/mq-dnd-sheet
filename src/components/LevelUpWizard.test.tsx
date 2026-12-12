@@ -171,6 +171,22 @@ describe('LevelUpWizard', () => {
     mount(<LevelScreen cat={null} c={withLevel(c, pick, null).c} plan={plan} screen={screen} answers={{ flows: {}, spells: {} }} set={() => {}} />);
     expect(button('Fixed (6)')).toBeTruthy();
   });
+  it('offers a 2014 book’s subclass only when the character has the book on', () => {
+    const sub = (name: string, src: 'srd' | 'tce') => ({ id: 'subclass/ranger/' + name.toLowerCase(), kind: 'subclass', name, src, desc: '', cls: 'ranger' }) as Entry;
+    const bcat = mergeCatalog([...entries, feat('ranger', 'ranger-subclass', 3, { grants: [{ kind: 'choice', id: 'sub', name: 'Subclass', pick: 1, pool: 'subclass:cls=ranger' }] }), sub('Hunter', 'srd'), sub('Mothkeeper', 'tce')], null);
+    const subclassScreen = (books?: Record<string, boolean>) => {
+      render(withClass({ ...blankCharacter(), maxHp: 20, hp: 20, ...(books ? { books } : {}) }, { name: 'Ranger', clsId: 'class/ranger', hd: 10, lvl: 2 }), () => {}, bcat);
+      next(); next();
+      tap(button('Fixed (6)'));
+      next();
+      return document.body.textContent!;
+    };
+    const off = subclassScreen();
+    expect(off).toContain('Hunter');
+    expect(off).not.toContain('Mothkeeper');
+    unmount();
+    expect(subclassScreen({ tce: true })).toContain('Mothkeeper');
+  });
 });
 
 describe('SpellScreen', () => {

@@ -156,6 +156,9 @@ Appearance, Personality, Backstory and Session notes.
 - **Backup:** *Export this*, *Export all* (a JSON file, shared to Files or iCloud Drive from the iPad, downloaded elsewhere) and
   *Import* (adds the characters next to your own; it never overwrites). The menu shows when all characters were last exported
   from this device.
+- **Books for <name>:** which rules books the character is offered, once the book data has a book after the PHB. The SRD, the
+  PHB and other 2024 books are on; books with 2014 rules are off until you tick them. Hiding a book changes nothing that is
+  already on the sheet. The creator's Class screen has the same group.
 - If the device refuses to store a change, a red banner at the top tells you to export a backup.
 
 ### Offline

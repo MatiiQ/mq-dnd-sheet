@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { visibleCatalog } from '../../catalog/books';
 import { hasItem, itemQuestions, type AddChoices } from '../../catalog/copy';
 import { entriesOf, type Catalog } from '../../catalog/merge';
 import type { ItemEntry } from '../../catalog/schema';
@@ -22,6 +23,7 @@ const CATS: [string, string, ItemEntry['cat'][]][] = [
 // sec: the section the new items go in (a pack can add several), from the section whose "+ Add item" was tapped.
 export function ItemPicker({ onClose, sec }: { onClose: () => void; sec?: string }) {
   const state = useCatalog(true);
+  const { c } = useSheet();
   const pf = usePickerFlow();
   // The ChoiceFlow answers waiting for the item questions, and where ChoiceFlow stood.
   const [asked, setAsked] = useState<{ ans: AddChoices; flow: FlowState } | null>(null);
@@ -41,7 +43,7 @@ export function ItemPicker({ onClose, sec }: { onClose: () => void; sec?: string
   };
   return (
     <PickerFrame title="Add an item" state={state} msg={pf.msg} onClose={onClose}>
-      {(cat) => <>
+      {(full) => { const cat = visibleCatalog(full, c); return <>
         {pf.flow && !asked && <ChoiceFlow entry={pf.flow.entry} cat={cat} initial={back} onCancel={cancel} onDone={(ans, flow) => {
           if (itemQuestions(cat, pf.flow!.entry).length) setAsked({ ans, flow });
           else add(cat, ans);
@@ -50,7 +52,7 @@ export function ItemPicker({ onClose, sec }: { onClose: () => void; sec?: string
           onBack={() => { if (!asked.flow.total) cancel(); else { setBack(asked.flow); setAsked(null); } }} />}
         {/* Kept mounted while a flow is open, so Cancel returns to the same category and search. */}
         <div hidden={!!pf.flow}><ItemList cat={cat} onAdd={start} /></div>
-      </>}
+      </>; }}
     </PickerFrame>
   );
 }

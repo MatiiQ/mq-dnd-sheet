@@ -5,10 +5,11 @@ import type { ChoiceSpec, ClassEntry, Entry, FeatureEntry, SubclassEntry } from 
 import { applyLevel, asks, swapOptions, emptyCharacter, fixedHp, heldPicks, hpGain, levelPlan, levelScreens, levelSet, levelSpellOptions, levelStepReady, masteryOptions, owedPicks, prereqCheck, stepEntry, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers } from './levelup';
 import { abilityMod, hdSpent, longRest, maxHpOf, removeRef } from './logic';
 import { migrate } from './migrate';
-import { addFromCatalog } from './catalog/copy';
+import { visibleCatalog } from './catalog/books';
+import { addFromCatalog, poolOptions } from './catalog/copy';
 import { blankCharacter } from './defaults';
 import type { Character } from './types';
-import { noIds } from './test-fixtures';
+import { noIds, withClass } from './test-fixtures';
 
 // ---- A synthetic catalog (invented names and numbers; only the shapes match the SRD) ----
 const skills = (pick: number, pool = 'skill:stealth|survival|nature|insight'): ChoiceSpec => ({ kind: 'choice', id: 'skills', name: 'Skills', pick, pool });
@@ -813,5 +814,42 @@ describe('swap a known option', () => {
   it('replay', () => {
     expect(swapStep(f6, 'class/fighter').key).toBe(csKey);
     expect(swapStep(f6, 'class/fighter').key).not.toMatch(/n[0-9a-z]{8,}/);
+  });
+});
+
+describe('a level with hidden books', () => {
+  const pool = (c: string) => [{ kind: 'choice' as const, id: 'sub', name: 'Subclass', pick: 1, pool: 'subclass:cls=' + c }];
+  const bolt = entries.find((e) => e.id === 'spell/fire-bolt')!;
+  const bcat = mergeCatalog([...entries,
+    feat('sorcerer', 'echo-spell', 2, { of: 'metamagic', src: 'tce' }), feat('sorcerer', 'hush-spell', 2, { of: 'metamagic', src: 'tce' }),
+    { ...cls('Witch', 6, tables('class/sorcerer')), src: 'au', spellList: 'spell/fire-bolt,spell/moth' },
+    feat('witch', 'witch-subclass', 3, { src: 'au', grants: pool('witch') }), { ...sub('witch', 'coven'), src: 'au' }, feat('witch', 'moon', 3, { src: 'au', sub: 'coven' }),
+    { ...bolt, id: 'spell/moth', name: 'moth', src: 'tce', classes: 'wizard' } as Entry], null);
+  const view = (c: Character, pick: ClassPick) => { const raised = withLevel(c, pick, bcat).c; return { raised, v: visibleCatalog(bcat, raised) }; };
+
+  it('counts a held option of a hidden book, and offers no other of that book', () => {
+    const f = (id: string, n: string, from?: string) => ({ id, g: 'class' as const, name: n, desc: '', cid: 'feature/sorcerer/' + n, ...(from ? { from } : {}) });
+    const c = withClass({ ...blankCharacter(), feats: [f('m', 'metamagic'), f('a', 'careful-spell', 'feature:m'), f('b', 'echo-spell', 'feature:m')] }, { name: 'Sorcerer', clsId: 'class/sorcerer', lvl: 9, hd: 6 });
+    const pick = { row: c.classes[0].id }, { raised, v } = view(c, pick);
+    const step = levelPlan(c, pick, v)!.steps.find((s) => s.choice?.id === 'meta')!;
+    expect([step.owed, [...step.held!].sort()]).toEqual([2, ['feature/sorcerer/careful-spell', 'feature/sorcerer/echo-spell']]);
+    const offered = poolOptions(v, raised, 'feature:of=metamagic', {}).map((o) => o.value);
+    expect(offered).toContain('feature/sorcerer/echo-spell');
+    expect(offered).not.toContain('feature/sorcerer/hush-spell');
+  });
+  it('a hidden book’s class still offers its subclass and that subclass’s features', () => {
+    const c = withClass({ ...blankCharacter(), books: { au: false } }, { name: 'Witch', clsId: 'class/witch', lvl: 2, hd: 6 });
+    const pick = { row: c.classes[0].id }, { raised, v } = view(c, pick);
+    expect(poolOptions(v, raised, 'subclass:cls=witch', {}).map((o) => o.value)).toEqual(['subclass/witch/coven']);
+    expect(levelPlan(c, pick, v, A({ sub: 'subclass/witch/coven' }))!.steps.map((s) => s.title)).toContain('moon');
+  });
+  it('a first Witch level offers a hidden book’s spell of her list; a Wizard gets it only with the book on', () => {
+    const cantrips = (clsId: string, books?: Record<string, boolean>) => {
+      const c: Character = { ...emptyCharacter(), ...(books ? { books } : {}) }, pick = { cls: clsId }, { raised, v } = view(c, pick);
+      return levelSpellOptions(v, raised, levelPlan(c, pick, v)!.steps.find((s) => s.kind === 'cantrips')!).map((e) => e.id);
+    };
+    expect(cantrips('class/witch')).toContain('spell/moth');
+    expect(cantrips('class/wizard')).not.toContain('spell/moth');
+    expect(cantrips('class/wizard', { tce: true })).toContain('spell/moth');
   });
 });
