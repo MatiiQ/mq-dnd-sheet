@@ -3,6 +3,7 @@ import { mergeCatalog } from './catalog/merge';
 import srdEntries from './data/srd/index';
 import type { ChoiceSpec, ClassEntry, Entry, FeatureEntry, SubclassEntry } from './catalog/schema';
 import { applyLevel, asks, swapOptions, emptyCharacter, fixedHp, heldPicks, hpGain, levelPlan, levelScreens, levelSet, levelSpellOptions, levelStepReady, masteryOptions, owedPicks, prereqCheck, stepEntry, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers } from './levelup';
+import { laterLevel } from './links';
 import { abilityMod, hdSpent, longRest, maxHpOf, removeRef } from './logic';
 import { migrate } from './migrate';
 import { visibleCatalog } from './catalog/books';
@@ -872,5 +873,31 @@ describe('a level with hidden books', () => {
     expect(cantrips('class/witch')).toContain('spell/moth');
     expect(cantrips('class/wizard')).not.toContain('spell/moth');
     expect(cantrips('class/wizard', { tce: true })).toContain('spell/moth');
+  });
+});
+
+describe('optional class features', () => {
+  it('come at no level, and change nothing else of it', () => {
+    const extra = [feat('ranger', 'foe', 1, { optional: true }), feat('ranger', 'aware', 3, { optional: true, again: '5' })];
+    const k = mergeCatalog([...entries, ...extra], null);
+    const gained = (x: typeof cat) => {
+      let c = fresh();
+      const out: (string | undefined)[][] = [];
+      for (let lvl = 1; lvl <= 6; lvl++) {
+        const pick: ClassPick = lvl === 1 ? { cls: 'class/ranger' } : { row: c.classes[0].id };
+        const ans = fixed(lvl === 3 ? { sub: 'subclass/ranger/hunter' } : {}), plan = levelPlan(c, pick, x, ans)!;
+        c = applyLevel(c, plan, ans, x).c;
+        out.push(c.feats.map((f) => f.cid));
+      }
+      return out;
+    };
+    expect(gained(k)).toEqual(gained(cat));
+    expect(gained(k)[5]).toContain('feature/ranger/tireless');
+  });
+  it('one added at its level waits again once that level is undone', () => {
+    const trick = feat('ranger', 'trick', 2, { optional: true, grants: [{ id: 'g1', kind: 'sense', name: 'Blindsight', range: '10' }] });
+    const c = addFromCatalog(levelTo(ranger1(), 'class/ranger', 2), cat, trick, { picks: {}, counted: {}, links: {} });
+    const waits = (x: Character) => laterLevel(x, x.feats.find((f) => f.cid === trick.id)!);
+    expect([waits(c), waits(undoLevel(c))]).toEqual([0, 2]);
   });
 });

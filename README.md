@@ -269,10 +269,12 @@ in the pickers and tiles. Its text is kept out of the repo by the same check phr
 entry that the SRD or an earlier book has, the build prints it and leaves it out.
 
 **Tasha's Cauldron of Everything: private and optional, in the same pack.** `npm run pack` also reads the feats, spells,
-magic items and subclasses of `reference/tasha/` (4 feats, 12 spells, 46 magic items and 18 subclasses with 99 features and the
-Rune Knight's 6 runes, all that the SRD and the PHB don't have, with overlays in `reference/authored/tce-*.json`). It is a 2014-rules book, so its entries are off until the player ticks the book in a
-character's Books group; they show a **TCE** tag. The Artificer is left out. With it the pack is about 853 KB. What the
-sheet doesn't do:
+magic items, subclasses and optional class features of `reference/tasha/` (4 feats, 12 spells, 46 magic items, 18 subclasses
+with 99 features and the Rune Knight's 6 runes, and 10 optional class features, all that the SRD and the PHB don't have, with overlays in `reference/authored/tce-*.json`). It is a 2014-rules book, so its entries are off until the player ticks the book in a
+character's Books group; they show a **TCE** tag. The Artificer is left out. With it the pack is about 862 KB.
+To take an optional class feature, turn the book on, then open Add a feature or trait on the Features tab and pick Class: they
+are marked "Optional". Neither the creator nor a level-up offers them. Load the new app version before you import this pack: an
+older version doesn't know the mark and would add these features at a level-up. What the sheet doesn't do:
 
 - Tasha adds Searing Smite to the Ranger's spell list; the app doesn't.
 - Booming Blade's and Green-Flame Blade's extra weapon damage, and the damage Green-Flame Blade deals to a second target, are
@@ -302,6 +304,16 @@ sheet doesn't do:
 - Bladesong's bonus to Concentration saves is text.
 - Training in War and Song lists every weapon, ranged and two-handed ones too: pick a one-handed melee weapon.
 - Form of the Beast's rows show no attack bonus, and Rage Damage is added by hand.
+- Harness Divine Power has two counters. Its row spends Channel Divinity; lower its own counter and give back the spell slot by
+  hand.
+- Quickened Healing costs 2 Focus Points, of which the row takes 1. It rolls the 2024 Martial Arts die, which is larger than the
+  book's. The points of Focused Aim and the Sorcery Point of Magical Guidance are lowered by hand. Ki-Fueled Attack costs
+  nothing itself: it needs Focus Points spent earlier in the turn.
+- Favored Foe replaces Favored Enemy: remove that feature by hand. Its always-prepared Hunter's Mark and free casts go with it,
+  and the 2024 features that improve Hunter's Mark don't improve Favored Foe. Start its Concentration by hand.
+- Primal Awareness replaces a 2014 feature that the 2024 Ranger doesn't have, so it is a pure gain. Its spells are always
+  prepared.
+- Dedicated Weapon is text: the sheet doesn't treat the weapon as a Monk weapon.
 
 `reference/` is not in the repo, so `npm run pack` works only on a machine that has it. Anyone else can use the
 app with the SRD data and type the rest by hand.

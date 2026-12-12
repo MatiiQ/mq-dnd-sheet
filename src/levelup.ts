@@ -64,9 +64,9 @@ export function withLevel(c: Character, pick: ClassPick, cat: Catalog | null = n
 // Features the plan never adds as features: the subclass pick, the Ability Score Improvement and Epic Boon (own steps).
 const OWN_STEP = /(-subclass|\/ability-score-improvement|\/epic-boon)$/;
 const subOf = (r: ClassRow) => r.subId.split('/')[2] ?? '';
-// The class features gained at this class level: those of that level, and those gained again (`again`).
+// The class features gained at this class level: those of that level, and those gained again (`again`). An optional one comes at no level.
 function featuresAt(cat: Catalog, r: ClassRow, short: string): FeatureEntry[] {
-  return entriesOf(cat, 'feature').filter((e) => e.cls === short && !e.of && !OWN_STEP.test(e.id) && (!e.sub || e.sub === subOf(r))
+  return entriesOf(cat, 'feature').filter((e) => e.cls === short && !e.of && !e.optional && !OWN_STEP.test(e.id) && (!e.sub || e.sub === subOf(r))
     && (e.lvl === r.lvl || (e.again ?? '').split(',').map(Number).includes(r.lvl)));
 }
 

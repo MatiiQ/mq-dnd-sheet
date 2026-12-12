@@ -90,7 +90,8 @@ export interface SubclassEntry extends EntryBase { kind: 'subclass'; cls: string
 // again: later levels at which the same feature is gained again, as a comma list ('8,12,16').
 // of: an option a pool offers (Eldritch Invocations, Maneuvers, Metamagic, AU's Arcane Shot options and Vestige domains, Tasha's runes), added as its own feature; prereq and repeat as on a feat.
 // makes: the feature makes a creature (Primal Companion) or a form (Wild Shape) without a spell.
-export interface FeatureEntry extends EntryBase { kind: 'feature'; cls: string; sub?: string; lvl: number; again?: string; of?: (typeof OPTION_KINDS)[number]; prereq?: string; repeat?: boolean; makes?: 'pet' | 'form'; grants: Spec[] }
+// optional: a class's own feature that no level gives; the player adds it from the Add a feature picker (Tasha's optional class features).
+export interface FeatureEntry extends EntryBase { kind: 'feature'; cls: string; sub?: string; lvl: number; again?: string; of?: (typeof OPTION_KINDS)[number]; prereq?: string; repeat?: boolean; makes?: 'pet' | 'form'; optional?: true; grants: Spec[] }
 export interface ProfEntry extends EntryBase { kind: 'prof'; cat: 'armor' | 'weapon' | 'tool' | 'language' }
 export interface RuleEntry extends EntryBase { kind: 'rule'; cat: 'action' | 'sense' | 'condition' | 'property' | 'mastery' }
 export type Entry = SpellEntry | ItemEntry | FeatEntry | BackgroundEntry | SpeciesEntry | TraitEntry | ClassEntry | SubclassEntry | FeatureEntry | ProfEntry | RuleEntry;
@@ -302,7 +303,7 @@ const FIELDS: Record<Kind, Record<string, [Check, boolean]>> = {
     spellList: [(v) => typeof v === 'string' && /^spell\/[a-z0-9-]+(,spell\/[a-z0-9-]+)*$/.test(v), false]
   },
   subclass: { cls: [str, true] },
-  feature: { cls: [str, true], sub: [str, false], lvl: [whole(1, 20), true], again: [str, false], of: [oneOf(...OPTION_KINDS), false], prereq: [str, false], repeat: [bool, false], makes: [oneOf('pet', 'form'), false] },
+  feature: { cls: [str, true], sub: [str, false], lvl: [whole(1, 20), true], again: [str, false], of: [oneOf(...OPTION_KINDS), false], prereq: [str, false], repeat: [bool, false], makes: [oneOf('pet', 'form'), false], optional: [oneOf(true), false] },
   prof: { cat: [oneOf('armor', 'weapon', 'tool', 'language'), true] },
   rule: { cat: [oneOf('action', 'sense', 'condition', 'property', 'mastery'), true] }
 };
@@ -399,6 +400,7 @@ export function validateEntry(x: unknown): string[] {
     const lv = e.again.split(',').map(Number);
     if (!lv.every((l, i) => Number.isInteger(l) && l > (i ? lv[i - 1] : e.lvl) && l <= 20)) errs.push(`${at}: bad again ${JSON.stringify(e.again)}`);
   }
+  if (e.kind === 'feature' && e.optional && (e.sub || e.of)) errs.push(`${at}: only a class's own feature may be optional`);
   if (e.kind === 'background' && e.equipA !== undefined && (e.gpA === undefined || e.gpB === undefined)) errs.push(`${at}: equipA needs gpA and gpB`);
   if (e.kind === 'class') {
     if (e.pact && !e.slots?.length) errs.push(`${at}: pact needs slots`);

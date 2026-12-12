@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { validateEntry } from '../../src/catalog/schema.ts';
-import { parseTceFeatsMd, parseTceItemsMd, parseTceSpellsMd, parseTceSubclassesMd } from './parse-tce.ts';
+import { parseTceFeatsMd, parseTceItemsMd, parseTceOptionalMd, parseTceSpellsMd, parseTceSubclassesMd } from './parse-tce.ts';
 
 // The fixtures are invented text in Tasha's layout, never the book's words.
 const fx = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8');
@@ -158,5 +158,25 @@ describe('Tasha subclasses', () => {
   it('names a feature heading without a level, and a Rune Carver without runes', () => {
     expect(() => parseTceSubclassesMd(md.replace('High Kite (17th level)', 'High Kite (17 level)'), 'fighter')).toThrow('High Kite (17 level): no level');
     expect(() => parseTceSubclassesMd(md.replace(/^- \*\*(Paper|Glue) Rune.*\n/gm, ''), 'fighter')).toThrow('Rune Carver (3rd level): no runes');
+  });
+});
+
+describe('Tasha optional class features', () => {
+  const md = fx('tce-subclasses.md'), parse = (text: string, names?: string[]) => parseTceOptionalMd(text, 'fighter', names);
+  it('reads the named features only, with and without "replaces"', () => {
+    expect(parse(md, ['Kite Bond'])).toEqual([{ id: 'feature/fighter/kite-bond', kind: 'feature', name: 'Kite Bond', src: 'tce', cls: 'fighter', lvl: 2, optional: true,
+      desc: 'Bond with one kite.\nFighter Level — Kite\n5th — red', grants: [] }]);
+    const both = parse(md, ['Kite Versatility', 'Kite Bond']);
+    expect(both.map((e) => [e.name, e.lvl])).toEqual([['Kite Versatility', 4], ['Kite Bond', 2]]);
+    expect(both.flatMap(validateEntry)).toEqual([]);
+  });
+  it('reads the plural heading too', () => {
+    expect(parse(md.replace('## Optional Class Feature ', '## Optional Class Features '), ['Kite Bond'])).toEqual(parse(md, ['Kite Bond']));
+  });
+  it('a class without named features gives none', () => expect(parse(md)).toEqual([]));
+  it('stops at a named feature that is missing, sits in another section or has no level', () => {
+    expect(() => parse(md, ['Kite Bond', 'Kite Song'])).toThrow('no optional feature Kite Song');
+    expect(() => parse(md, ['High Kite'])).toThrow('no optional feature High Kite');
+    expect(() => parse(md.replace('Kite Bond (2nd level;', 'Kite Bond (2 level;'), ['Kite Bond'])).toThrow('Kite Bond (2 level; replaces String Bond and works with Loop): no level');
   });
 });
