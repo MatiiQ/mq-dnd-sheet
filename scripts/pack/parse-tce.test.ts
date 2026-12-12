@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { validateEntry } from '../../src/catalog/schema.ts';
-import { parseTceFeatsMd, parseTceItemsMd, parseTceSpellsMd } from './parse-tce.ts';
+import { parseTceFeatsMd, parseTceItemsMd, parseTceSpellsMd, parseTceSubclassesMd } from './parse-tce.ts';
 
 // The fixtures are invented text in Tasha's layout, never the book's words.
 const fx = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8');
@@ -123,5 +123,40 @@ describe('Tasha magic items', () => {
     expect(() => parseTceItemsMd(md.replace('*Weapon (flail), rare', '*Weapon flail, rare'))).toThrow('Kite Flail: ');
     expect(() => parseTceItemsMd(md.replace('## Sorcerer shards', '## Shards'))).toThrow('Kite Shard: no "Sorcerer shards" paragraph');
     expect(() => parseTceItemsMd(md.replace('Sorcerer shard (focus)', 'A shard'))).toThrow('"Sorcerer shards" paragraph: no item uses it');
+  });
+});
+
+describe('Tasha subclasses', () => {
+  const md = fx('tce-subclasses.md'), [subs, feats] = parseTceSubclassesMd(md, 'fighter');
+  const by = (name: string) => feats.find((e) => e.name === name)!;
+  it('opens a subclass only at a heading that has features with a level', () => {
+    expect(subs.map((e) => [e.id, e.name, e.cls, e.src])).toEqual([['subclass/fighter/kite-guard', 'Kite Guard', 'fighter', 'tce'], ['subclass/fighter/rune-knight', 'Rune Knight', 'fighter', 'tce']]);
+    expect(feats.map((e) => [e.id.slice('feature/fighter/'.length), e.lvl])).toEqual([['kite-guard/kite-spells', 1], ['kite-guard/summon-kite', 2], ['kite-guard/high-kite', 17],
+      ['rune-knight/rune-carver', 3], ['rune-knight/paper-rune', 3], ['rune-knight/glue-rune', 7], ['rune-knight/big-paper', 3]]);
+    for (const e of [...subs, ...feats]) {
+      expect(validateEntry(e), e.id).toEqual([]);
+      expect(e.desc, e.id).not.toMatch(/TCE p\.|\*\*|^\|/m);
+    }
+  });
+  it('skips the optional features under the singular and the plural heading', () => {
+    expect(parseTceSubclassesMd(md.replace('## Optional Class Feature ', '## Optional Class Features '), 'fighter')).toEqual([subs, feats]);
+  });
+  it('describes a subclass by its features, without its prose, deities or runes', () => {
+    expect(subs.map((e) => e.desc)).toEqual(['Features: Kite Spells (level 1), Summon Kite (level 2), High Kite (level 17)', 'Features: Rune Carver (level 3), Big Paper (level 3)']);
+  });
+  it('keeps tables and a stat block in the feature’s text', () => {
+    expect(by('Kite Spells').desc).toBe('Fighter Level — Spells\n1st — kite tug');
+    expect(by('Summon Kite').desc).toBe('You call a kite.\nGuard Kite\nSmall kite\nArmor Class 13');
+  });
+  it('turns the rune bullets into options and keeps the text before them', () => {
+    expect(by('Rune Carver')).toMatchObject({ desc: expect.stringMatching(/^Learn two paper runes\.\nOn this sheet: /) });
+    expect(by('Rune Carver').of).toBeUndefined();
+    expect(by('Paper Rune')).toMatchObject({ of: 'rune', sub: 'rune-knight', lvl: 3, desc: 'It folds. Invoke: it unfolds.' });
+    expect(by('Paper Rune').prereq).toBeUndefined();
+    expect(by('Glue Rune')).toMatchObject({ of: 'rune', lvl: 7, prereq: 'lvl>=7', desc: 'It sticks.' });
+  });
+  it('names a feature heading without a level, and a Rune Carver without runes', () => {
+    expect(() => parseTceSubclassesMd(md.replace('High Kite (17th level)', 'High Kite (17 level)'), 'fighter')).toThrow('High Kite (17 level): no level');
+    expect(() => parseTceSubclassesMd(md.replace(/^- \*\*(Paper|Glue) Rune.*\n/gm, ''), 'fighter')).toThrow('Rune Carver (3rd level): no runes');
   });
 });

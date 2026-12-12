@@ -4,7 +4,7 @@ import { isLaterBook, SOURCES, validateEntry, type Entry, type ItemEntry, type S
 import { copyBase } from '../srd/items.ts';
 import { parseClassMd, parseEquipmentMd, parseFeatsMd, parseOriginsMd, parseSpellsMd } from './parse.ts';
 import { parseAuBackgroundsMd, parseAuFeatsMd, parseAuItemsMd, parseAuSpellsMd, parseAuSubclassesMd } from './parse-au.ts';
-import { parseTceFeatsMd, parseTceItemsMd, parseTceSpellsMd } from './parse-tce.ts';
+import { parseTceFeatsMd, parseTceItemsMd, parseTceSpellsMd, parseTceSubclassesMd } from './parse-tce.ts';
 
 export function parseReference(read: (path: string) => string, list: (dir: string) => string[]): Entry[] {
   return [
@@ -22,10 +22,15 @@ export function parseReference(read: (path: string) => string, list: (dir: strin
     ...parseAuFeatsMd(read('arcana-unleashed/03-feats.md')),
     ...parseAuSpellsMd(read('arcana-unleashed/04-spells.md')),
     ...parseAuItemsMd(read('arcana-unleashed/07-magic-items.md')),
-    // Tasha's Cauldron of Everything (chapters 1 and 3): spells, feats and magic items.
+    // Tasha's Cauldron of Everything (chapters 1 and 3): spells, feats, magic items and the subclasses of the PHB's
+    // classes. The Artificer isn't in the app, and its file is never read.
     ...parseTceSpellsMd(read('tasha/03-spells.md')),
     ...parseTceFeatsMd(read('tasha/01-feats.md')),
-    ...parseTceItemsMd(read('tasha/04-magic-items.md'))
+    ...parseTceItemsMd(read('tasha/04-magic-items.md')),
+    ...list('tasha/classes/').filter((f) => f.endsWith('.md') && f !== 'artificer.md').sort().flatMap((f) => {
+      const path = `tasha/classes/${f}`;
+      try { return parseTceSubclassesMd(read(path), f.slice(0, -'.md'.length)).flat(); } catch (e) { throw new Error(`${path}: ${e instanceof Error ? e.message : e}`); }
+    })
   ];
 }
 
@@ -34,7 +39,12 @@ export function parseReference(read: (path: string) => string, list: (dir: strin
 export const PARSED: Src[] = ['srd', 'phb', 'au', 'tce'];
 
 // A later book's entry that an earlier book or the SRD has under another name: its id → the id that is kept.
-const REPRINT_OF: Record<string, string> = {};
+const REPRINT_OF: Record<string, string> = {
+  'subclass/druid/circle-of-stars': 'subclass/druid/circle-of-the-stars',
+  'subclass/monk/way-of-mercy': 'subclass/monk/warrior-of-mercy',
+  'subclass/sorcerer/aberrant-mind': 'subclass/sorcerer/aberrant-sorcery',
+  'subclass/sorcerer/clockwork-soul': 'subclass/sorcerer/clockwork-sorcery'
+};
 
 // The entry that a feature or trait belongs to: its subclass, class or species, as an id.
 const ownerOf = (e: Entry) => (e.kind === 'feature' ? (e.sub ? `subclass/${e.cls}/${e.sub}` : `class/${e.cls}`) : e.kind === 'trait' ? `species/${e.species}` : '');
@@ -88,10 +98,11 @@ export function dropReprints(entries: Entry[], srdIds: Set<string>, renamed: Rec
 
 // What the pack is built from, before its overlays. entries: the parsed files and the whole entries of
 // authored/entries/, without reprints, each magic item with its base's fields. parsed: the same without the authored
-// entries, for the audit. read and list as for parseReference; list gives [] for a folder that doesn't exist.
-export function buildReference(read: (path: string) => string, list: (dir: string) => string[], srd: Entry[]): { entries: Entry[]; parsed: Entry[]; reprints: Reprint[] } {
+// entries, for the audit. read and list as for parseReference; list gives [] for a folder that doesn't exist. renamed:
+// the rows of REPRINT_OF, a parameter for tests whose files have none of those reprints.
+export function buildReference(read: (path: string) => string, list: (dir: string) => string[], srd: Entry[], renamed: Record<string, string> = REPRINT_OF): { entries: Entry[]; parsed: Entry[]; reprints: Reprint[] } {
   const authored = list('authored/entries/').filter((f) => f.endsWith('.json')).sort().flatMap((f) => JSON.parse(read(`authored/entries/${f}`)) as Entry[]);
-  const { kept, reprints } = dropReprints([...parseReference(read, list), ...authored], new Set(srd.map((e) => e.id)));
+  const { kept, reprints } = dropReprints([...parseReference(read, list), ...authored], new Set(srd.map((e) => e.id)), renamed);
   // Only kept entries are validated later: one with another entry's id by mistake would go as its reprint.
   const bad = reprints.flatMap((r) => validateEntry(r.entry));
   if (bad.length) throw new Error(bad.join('\n'));

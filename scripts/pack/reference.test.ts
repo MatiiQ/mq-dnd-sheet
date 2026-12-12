@@ -13,10 +13,11 @@ const FILES: Record<string, string> = {
   '07-spells-a.md': 'spells.md', '05-feats.md': 'feats.md', '04-origins.md': 'origins.md', '06-equipment.md': 'equipment.md', 'classes/x.md': 'class.md',
   'arcana-unleashed/01-subclasses.md': 'au-subclasses.md', 'arcana-unleashed/02-backgrounds.md': 'au-backgrounds.md', 'arcana-unleashed/03-feats.md': 'au-feats.md',
   'arcana-unleashed/04-spells.md': 'au-spells.md', 'arcana-unleashed/07-magic-items.md': 'au-items.md',
-  'tasha/03-spells.md': 'tce-spells.md', 'tasha/01-feats.md': 'tce-feats.md', 'tasha/04-magic-items.md': 'tce-items.md'
+  'tasha/03-spells.md': 'tce-spells.md', 'tasha/01-feats.md': 'tce-feats.md', 'tasha/04-magic-items.md': 'tce-items.md', 'tasha/classes/fighter.md': 'tce-subclasses.md'
 };
 const read = (p: string) => (p in FILES ? fx(FILES[p]) : p === '07-spells-b.md' ? '' : (() => { throw new Error('unexpected read ' + p); })());
-const list = (dir: string) => (dir === 'classes/' ? ['x.md', '_index.md', 'notes.txt'] : []);
+// read throws on the Artificer's file: it is listed, and must never be read.
+const list = (dir: string) => (dir === 'classes/' ? ['x.md', '_index.md', 'notes.txt'] : dir === 'tasha/classes/' ? ['artificer.md', 'fighter.md'] : []);
 
 describe('parseReference', () => {
   it('parseReference reads the PHB files through the given reader', () => {
@@ -28,10 +29,14 @@ describe('parseReference', () => {
     expect(order).toEqual(['phb', 'au', 'tce']);
     const kinds = (src: string) => new Set(all.filter((e) => e.src === src).map((e) => e.kind));
     expect(kinds('au')).toEqual(new Set(['subclass', 'feature', 'background', 'feat', 'spell', 'item']));
-    expect(kinds('tce')).toEqual(new Set(['spell', 'feat', 'item']));
+    expect(kinds('tce')).toEqual(new Set(['spell', 'feat', 'item', 'subclass', 'feature']));
   });
   it('names the class file a parse error comes from', () => {
     expect(() => parseReference((p) => (p === 'classes/x.md' ? '# broken' : read(p)), list)).toThrow(/^x\.md: /);
+  });
+  it('names the Tasha class file and the heading a parse error comes from', () => {
+    const broken = '## Kite Guard\n### High Kite\n### Low Kite (3rd level)\n';
+    expect(() => parseReference((p) => (p === 'tasha/classes/fighter.md' ? broken : read(p)), list)).toThrow(/^tasha\/classes\/fighter\.md: High Kite: no level/);
   });
 });
 
@@ -105,10 +110,11 @@ describe('dropReprints', () => {
 });
 
 describe('buildReference', () => {
+  // The last argument, {}: the fixtures have none of the renamed reprints, and an unmatched row stops the build.
   it('adds the authored entries, leaves them out of the parsed list, and drops their reprints', () => {
     const before = parseReference(read, list), taken = before.find((e) => e.kind === 'spell' && e.src === 'phb')!;
     const own = { ...taken, id: 'spell/invented-chime', name: 'Invented Chime', src: 'zzz' }, reprint = { ...taken, src: 'zzz' };
-    const out = buildReference((p) => (p === 'authored/entries/one.json' ? JSON.stringify([own, reprint]) : read(p)), (d) => (d === 'authored/entries/' ? ['one.json'] : list(d)), srdEntries);
+    const out = buildReference((p) => (p === 'authored/entries/one.json' ? JSON.stringify([own, reprint]) : read(p)), (d) => (d === 'authored/entries/' ? ['one.json'] : list(d)), srdEntries, {});
     const ids = (es: Entry[]) => es.map((e) => `${e.src} ${e.id}`), all = ids(before);
     expect(ids(out.parsed)).toEqual(all);
     expect(ids(out.entries)).toEqual([...all, 'zzz spell/invented-chime']);
@@ -117,13 +123,13 @@ describe('buildReference', () => {
   it('refuses a new entry that has another entry’s id, instead of dropping it as a reprint', () => {
     const taken = parseReference(read, list).find((e) => e.kind === 'spell' && e.src === 'phb')!;
     const wrong = { ...taken, name: 'Invented Chime', src: 'zzz' };
-    expect(() => buildReference((p) => (p === 'authored/entries/one.json' ? JSON.stringify([wrong]) : read(p)), (d) => (d === 'authored/entries/' ? ['one.json'] : list(d)), srdEntries))
+    expect(() => buildReference((p) => (p === 'authored/entries/one.json' ? JSON.stringify([wrong]) : read(p)), (d) => (d === 'authored/entries/' ? ['one.json'] : list(d)), srdEntries, {}))
       .toThrow(`${taken.id}: id should be spell/invented-chime`);
   });
   it('an authored entry that gets also is still not counted as parsed', () => {
     const before = parseReference(read, list), taken = before.find((x) => x.kind === 'spell' && x.src === 'phb')!;
     const own = { ...taken, id: 'spell/invented-chime', name: 'Invented Chime', src: 'au' }, reprint = { ...own, src: 'zzz' };
-    const out = buildReference((p) => (p === 'authored/entries/one.json' ? JSON.stringify([own, reprint]) : read(p)), (d) => (d === 'authored/entries/' ? ['one.json'] : list(d)), srdEntries);
+    const out = buildReference((p) => (p === 'authored/entries/one.json' ? JSON.stringify([own, reprint]) : read(p)), (d) => (d === 'authored/entries/' ? ['one.json'] : list(d)), srdEntries, {});
     expect(out.entries.find((x) => x.id === own.id)!.also).toBe('zzz');
     expect(out.parsed.map((x) => x.id)).not.toContain(own.id);
   });

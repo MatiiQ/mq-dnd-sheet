@@ -2,7 +2,7 @@
 // pack as the PHB. The files are condensed, and their 2014 text stays as printed; only the fields that code reads (casting
 // time, school, damage type, rarity) take the catalog's spelling. The Artificer isn't in the app, so nothing here names
 // it. Grants come from the reference/authored/tce-*.json overlays.
-import { catalogId, DAMAGE_TYPES, slug, type FeatEntry, type ItemEntry, type SpellEntry } from '../../src/catalog/schema.ts';
+import { catalogId, DAMAGE_TYPES, slug, type FeatEntry, type FeatureEntry, type ItemEntry, type SpellEntry, type SubclassEntry } from '../../src/catalog/schema.ts';
 import { ab, atkOrSave, blocks, clean, DAMAGE, fields, named, none, plain, prereqMd, table, under } from './parse.ts';
 
 const upper = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -129,4 +129,68 @@ export function parseTceItemsMd(md: string): ItemEntry[] {
   const unused = texts.find((t) => !t.used && t.lines.length);
   if (unused) throw new Error(`"${unused.name}" paragraph: no item uses it`);
   return out;
+}
+
+// ---- Subclasses (TCE p.24–78) ----
+
+// What the sheet does differently from the book, in the app's own words: feature id without "feature/" → sentence.
+const FOCUS = 'it spends Focus Points (the 2014 book says ki points).';
+const PREPARED = 'these spells are always prepared, as a 2024 patron’s are. The 2014 book only adds them to your list.';
+const BLESSED = 'not in your numbers, because the 2024 Cleric’s Blessed Strikes covers it.';
+const GIANT = 'Giant’s Might shows the larger die by itself.';
+export const SHEET_NOTES: Record<string, string> = {
+  'cleric/order-domain/divine-strike': BLESSED,
+  'cleric/twilight-domain/divine-strike': BLESSED,
+  'cleric/peace-domain/potent-spellcasting': BLESSED,
+  'fighter/rune-knight/rune-carver': 'every rune you know counts as carried.',
+  'fighter/rune-knight/great-stature': GIANT,
+  'fighter/rune-knight/runic-juggernaut': GIANT,
+  'fighter/rune-knight/master-of-runes': 'each rune’s counter goes to 2 by itself.',
+  'monk/way-of-the-astral-self/arms-of-the-astral-self': FOCUS,
+  'monk/way-of-the-astral-self/visage-of-the-astral-self': FOCUS,
+  'monk/way-of-the-astral-self/awakened-astral-self': FOCUS,
+  'ranger/swarmkeeper/mighty-swarm': 'Gathered Swarm shows the larger die by itself.',
+  'rogue/phantom/tokens-of-the-departed': 'switch the effect on while you carry a trinket, and again after each Long Rest, which switches it off. Count the trinkets by hand.',
+  'warlock/the-fathomless/expanded-spell-list': PREPARED,
+  'warlock/the-genie/expanded-spell-list': `${PREPARED} Your genie’s own column comes with Genie’s Vessel. Wish can be your level 9 Mystic Arcanum: add it by hand.`,
+  'warlock/the-genie/elemental-gift': 'the Resistance comes from the genie picked on Genie’s Vessel.',
+  'wizard/bladesinging/song-of-victory': 'the damage counts while Bladesong is switched on.'
+};
+
+const FEATURE = /^(.+) \((\d+)(?:st|nd|rd|th) level\)$/;
+// Sections whose features have levels, but that are no subclass: options for every member of the class (the Rogue's
+// heading is singular), and the Beast Master's companion (TCE p.61), which the 2024 Beast Master has.
+const NO_SUBCLASS = /^(?:Optional Class Features?|Beast Master Companions)$/;
+const RUNE = /^- \*\*(.+? Rune)(?: \((\d+)th level or higher\))?\.\*\* (.+)$/;
+const RUNE_LVL = 3;
+// One class file; cls is the class's slug, the file's name.
+export function parseTceSubclassesMd(md: string, cls: string): [SubclassEntry[], FeatureEntry[]] {
+  const all = blocks(md), subs: SubclassEntry[] = [], feats: FeatureEntry[] = [];
+  all.forEach((head, at) => {
+    if (head.depth !== 2 || NO_SUBCLASS.test(head.title)) return;
+    const end = all.findIndex((b, i) => i > at && b.depth <= 2), inside = all.slice(at + 1, end < 0 ? all.length : end);
+    if (!inside.some((b) => b.depth === 3 && FEATURE.test(b.title))) return;
+    const own: FeatureEntry[] = [];
+    const feature = (name: string, lvl: number, desc: string): FeatureEntry =>
+      ({ id: catalogId('feature', name, [cls, head.title]), kind: 'feature', name, src: 'tce', cls, sub: slug(head.title), lvl, desc, grants: [] });
+    for (const b of inside) named(b, () => {
+      // A stat block belongs to the feature before it.
+      if (b.depth > 3) { const e = own[own.length - 1]; e.desc = join([e.desc, b.title, ...plain(b.lines)]); return; }
+      const m = FEATURE.exec(b.title);
+      if (!m) throw new Error('no level');
+      const carver = m[1] === 'Rune Carver', runes = carver ? b.lines.map((l) => RUNE.exec(l)).filter((r) => !!r) : [];
+      if (carver && !runes.length) throw new Error('no runes');
+      own.push(feature(m[1], Number(m[2]), join(plain(carver ? b.lines.filter((l) => !RUNE.test(l)) : b.lines))));
+      for (const [, name, lvl, text] of runes) own.push({ ...feature(name, Number(lvl ?? RUNE_LVL), clean(text)), of: 'rune', ...(lvl ? { prereq: `lvl>=${lvl}` } : {}) });
+    });
+    for (const e of own) {
+      const note = SHEET_NOTES[e.id.slice('feature/'.length)];
+      if (note) e.desc = join([e.desc, `On this sheet: ${note}`]);
+    }
+    // The intro and the deities are flavour: the description is the subclass's features.
+    subs.push({ id: catalogId('subclass', head.title, [cls]), kind: 'subclass', name: head.title, src: 'tce', cls,
+      desc: 'Features: ' + own.filter((e) => !e.of).map((e) => `${e.name} (level ${e.lvl})`).join(', ') });
+    feats.push(...own);
+  });
+  return [subs, feats];
 }
