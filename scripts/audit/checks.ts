@@ -1,8 +1,10 @@
 // Finds discrepancies between the catalog and its sources: pure functions over entries and source text, so each can be
 // tested with synthetic input. catalog-audit.test.ts feeds them the real files. A finding's check and id are its key in
-// the known list; its note goes only to gitignored files in reference/, because it can hold PHB values.
+// the known list; its note goes only to files in reference/, outside this public repo, because it can hold PHB values.
 import { createHash } from 'node:crypto';
-import { catalogId, slug, type Entry, type GrantSpec, type Spec } from '../../src/catalog/schema.ts';
+import { catalogId, isLaterBook, slug, SOURCES, type Entry, type GrantSpec, type Spec, type Src } from '../../src/catalog/schema.ts';
+import { CITES } from '../lib/text.ts';
+import { PARSED, type Reprint } from '../pack/reference.ts';
 
 export interface Finding { check: string; id: string; note: string }
 export const keyOf = (f: Pick<Finding, 'check' | 'id'>) => `${f.check}|${f.id}`;
@@ -80,15 +82,18 @@ function comparable(f: string, v: unknown): unknown {
 const diceAndCost = (s: string) => new Set(s.match(/\d+d\d+|[\d,]+\+? GP/g) ?? []);
 // parsed: the PHB parser's output before the pack drops what the SRD has. Each must be in the catalog and agree with it,
 // field by field. A difference on a PHB-only entry means a hand overlay or a stale pack. An SRD spell's dice and costs
-// must not disagree in both directions (one-sided differences are the condensed text leaving things out).
+// must not disagree in both directions (one-sided differences are the condensed text leaving things out). A class with its
+// own spellList joins its spells' classes in the merge only, so those classes don't compare.
 export function referenceChecks(parsed: Entry[], entries: Entry[]): Finding[] {
   const out: Finding[] = [], byId = new Map(entries.map((e) => [e.id, e]));
+  const ownList = new Set(entries.flatMap((e) => (e.kind === 'class' && e.spellList ? [e.id.split('/')[1]] : [])));
+  const value = (f: string, v: unknown) => comparable(f, f === 'classes' ? String(v).split(',').filter((c) => !ownList.has(c)).join() : v);
   for (const p of parsed) {
     const e = byId.get(p.id);
     if (!e) { out.push({ check: 'phb-missing', id: p.id, note: 'parsed from reference/, not in the catalog (run npm run pack?)' }); continue; }
     const check = e.src === 'srd' ? 'srd-phb-field' : 'pack-field', label = e.src === 'srd' ? 'SRD' : 'Pack';
     const ev = e as unknown as Record<string, unknown>, pv = p as unknown as Record<string, unknown>;
-    const differs = (f: string) => !same(comparable(f, ev[f]), comparable(f, pv[f]));
+    const differs = (f: string) => !same(value(f, ev[f]), value(f, pv[f]));
     const report = (f: string) => out.push({ check, id: `${p.id}:${f}`, note: `${label} ${JSON.stringify(ev[f])}, PHB ${JSON.stringify(pv[f])}` });
     for (const f of COMPARED[p.kind] ?? []) if (differs(f)) report(f);
     if (p.kind === 'spell') for (const f of COMPARED_IF_BOTH) if (ev[f] !== undefined && pv[f] !== undefined && differs(f)) report(f);
@@ -101,15 +106,51 @@ export function referenceChecks(parsed: Entry[], entries: Entry[]): Finding[] {
 }
 
 // A parser that gives fewer entries of a kind than the catalog holds: a format change in reference/ turned it off, so
-// nothing of that kind gets compared. The parsers give no rules, proficiencies or magic items.
+// nothing of that kind gets compared. The parsers give no rules, proficiencies or magic items, and only the PARSED books
+// have one.
 export function coverageChecks(parsed: Entry[], entries: Entry[]): Finding[] {
   const count = (list: Entry[]) => {
     const n = new Map<string, number>();
-    for (const e of list) if (e.kind !== 'rule' && e.kind !== 'prof' && !(e.kind === 'item' && e.cat === 'magic')) n.set(e.kind, (n.get(e.kind) ?? 0) + 1);
+    for (const e of list) if (PARSED.includes(e.src) && e.kind !== 'rule' && e.kind !== 'prof' && !(e.kind === 'item' && e.cat === 'magic')) n.set(e.kind, (n.get(e.kind) ?? 0) + 1);
     return n;
   };
   const from = count(parsed);
   return [...count(entries)].filter(([k, n]) => (from.get(k) ?? 0) < n).map(([k, n]) => ({ check: 'parser-short', id: k, note: `parsed ${from.get(k) ?? 0}, catalog holds ${n}` }));
+}
+
+// One finding per book and kind from its notes, sorted and joined.
+const perBookAndKind = (check: string, notes: [of: Entry, note: string][], joiner: string): Finding[] => {
+  const by = new Map<string, Set<string>>();
+  for (const [e, note] of notes) by.set(`${e.src}:${e.kind}`, (by.get(`${e.src}:${e.kind}`) ?? new Set()).add(note));
+  return [...by].map(([id, set]) => ({ check, id, note: [...set].sort().join(joiner) }));
+};
+// What the build left out as a reprint, to see that no two different things share a name.
+export const reprintChecks = (reprints: Reprint[]): Finding[] =>
+  perBookAndKind('reprint', reprints.map((r) => [r.entry, r.entry.id + (r.of ? ` → ${r.of}` : '')]), ', ');
+// A later book's name that shares a rare word with an earlier entry's: a hint at a reprint under another name, which
+// REPRINT_OF then needs. Rare: only one comparable entry of the group has the word. The SRD and the PHB are one group and
+// each later book is its own, so a book that uses a word doesn't hide an older match.
+export function similarNameChecks(entries: Entry[]): Finding[] {
+  const words = (e: Entry) => new Set(slug(e.name).split('-').filter((w) => w.length >= 3 && !['of', 'the', 'and'].includes(w)));
+  const comparable = (e: Entry) => e.kind !== 'feature' && e.kind !== 'trait' && !(e.kind === 'item' && e.cat !== 'magic');
+  const scope = (e: Entry) => (e.kind === 'subclass' ? `subclass ${e.cls}` : e.kind);
+  const pool = entries.filter(comparable), later = (Object.keys(SOURCES) as Src[]).filter(isLaterBook), out: [Entry, string][] = [];
+  // Per group: the entries that have a word, by scope and word.
+  const index = (group: Entry[]) => {
+    const by = new Map<string, Entry[]>();
+    for (const e of group) for (const w of words(e)) by.set(`${scope(e)} ${w}`, [...(by.get(`${scope(e)} ${w}`) ?? []), e]);
+    return by;
+  };
+  const groups = [index(pool.filter((e) => !isLaterBook(e.src)))];
+  for (const src of later) {
+    const book = pool.filter((e) => e.src === src);
+    for (const e of book) for (const g of groups) for (const w of words(e)) {
+      const same = g.get(`${scope(e)} ${w}`);
+      if (same?.length === 1) out.push([e, `${e.name} ~ ${same[0].name}`]);
+    }
+    groups.push(index(book));
+  }
+  return perBookAndKind('reprint-similar', out, '; ');
 }
 
 // A spell's numbers against its own description. Not `save`: the condensed PHB text often leaves it out.
@@ -176,8 +217,8 @@ export function updateKnown(findings: Finding[], known: Known): { next: Known; a
 // Each class's spell list in reference/classes/<class>.md against the spells' `classes`.
 export function spellListChecks(cls: string, md: string, entries: Entry[]): Finding[] {
   const title = cls.charAt(0).toUpperCase() + cls.slice(1), at = md.indexOf(`## ${title} Spell List`);
-  // AU spells name PHB classes but are not on the PHB's class lists (AU p.42): their lists are AU's own.
-  const onList = new Set(entries.filter((e) => e.kind === 'spell' && e.src !== 'au' && e.classes.split(',').includes(cls)).map((e) => e.id));
+  // A later book's spells name PHB classes but are not on the PHB's class lists (AU p.42): their lists are their book's own.
+  const onList = new Set(entries.filter((e) => e.kind === 'spell' && !isLaterBook(e.src) && e.classes.split(',').includes(cls)).map((e) => e.id));
   if (at < 0) return onList.size ? [{ check: 'spell-list-no-heading', id: cls, note: `${onList.size} spells name the class; no "## ${title} Spell List" heading` }] : [];
   const end = md.indexOf('\n## ', at + 3), listed = new Set<string>();
   for (const l of md.slice(at, end < 0 ? undefined : end).split('\n')) {
@@ -188,6 +229,27 @@ export function spellListChecks(cls: string, md: string, entries: Entry[]): Find
     ...[...listed].filter((x) => !onList.has(x)).map((id) => ({ check: 'spell-list-missing', id: `${cls}:${id}`, note: 'on the class list, not marked on the spell' })),
     ...[...onList].filter((x) => !listed.has(x)).map((id) => ({ check: 'spell-list-extra', id: `${cls}:${id}`, note: 'marked on the spell, not on the class list' }))
   ];
+}
+
+// What the level engine finds in a class by id, and what a class of any book must bring: the three step features (levelup.ts
+// OWN_STEP), spells when it casts. A later book's feature with no sub and no `of` goes to every character of its class,
+// so on another book's class it is a finding.
+const CLASS_STEPS: [name: string, ending: string][] = [['subclass', '-subclass'], ['ability-score-improvement', '/ability-score-improvement'], ['epic-boon', '/epic-boon']];
+export function classChecks(entries: Entry[]): Finding[] {
+  const out: Finding[] = [], classes = new Map(entries.flatMap((e) => (e.kind === 'class' ? [[e.id.split('/')[1], e] as const] : [])));
+  const named = new Set(entries.flatMap((e) => (e.kind === 'spell' ? e.classes.split(',') : [])));
+  const own = entries.flatMap((e) => (e.kind === 'feature' && !e.sub ? [e] : []));
+  for (const [cls, e] of classes) {
+    if (e.castAb && !named.has(cls)) out.push({ check: 'class-no-spells', id: e.id, note: `castAb ${e.castAb}, no spell in the catalog names the class` });
+    for (const [name, ending] of CLASS_STEPS) {
+      if (!own.some((f) => f.cls === cls && f.id.endsWith(ending))) out.push({ check: 'class-step-missing', id: `${e.id}:${name}`, note: `no feature whose id ends in ${ending}; the level engine then gives no such step` });
+    }
+  }
+  for (const f of own) {
+    const c = classes.get(f.cls);
+    if (isLaterBook(f.src) && !f.of && c && c.src !== f.src) out.push({ check: 'class-feature-other-book', id: f.id, note: `every ${f.cls} gets it, from a book the class isn't in` });
+  }
+  return out;
 }
 
 // reference/arcana-unleashed/01-subclasses.md cut into one section per subclass ("### Arcane Archer (Fighter)"), with its
@@ -202,10 +264,11 @@ export function auSubclassSections(md: string): [cls: string, section: string][]
   return out;
 }
 
+const LEVEL_HEAD = new RegExp(`^#{3,4} Level ([\\d /]+): (.+?)(?: \\((?:${CITES}).*)?$`, 'gm');
 // Every "Level N: Name" heading of a class file has a feature of that name and class, gained at that level.
 export function featureHeadingChecks(cls: string, md: string, entries: Entry[]): Finding[] {
   const out: Finding[] = [], feats = entries.filter((e) => e.kind === 'feature' && e.cls === cls);
-  for (const m of md.matchAll(/^#{3,4} Level ([\d /]+): (.+?)(?: \((?:PHB|AU).*)?$/gm)) {
+  for (const m of md.matchAll(LEVEL_HEAD)) {
     const name = m[2].replace(/\s*\(.*?\)/g, '').trim();
     if (name === 'Subclass feature') continue;
     const same = feats.filter((e) => e.kind === 'feature' && slug(e.name) === slug(name));
@@ -246,6 +309,7 @@ export function lookupTableChecks(file: string, md: string, entries: Entry[]): F
 }
 
 const NEEDS_TEXT = (e: Entry) => e.kind !== 'prof' && !(e.kind === 'item' && !['magic', 'gear', 'tool', 'pack', 'focus'].includes(e.cat));
+const PAGE_JUNK = new RegExp(`System Reference Document|=====|\\((?:${CITES}) p\\.`);
 const REFERENCED_TABLE = /[Tt]he ((?:[A-Z][\w’'-]* )+)table\b/g;
 // What the descriptions themselves give away. headings: lines that stand alone in the source text (for text that ran
 // on into the next heading); a heading that is also an entry name is a normal last word of a list.
@@ -258,7 +322,7 @@ export function textChecks(entries: Entry[], headings: Set<string> = new Set()):
     if (!d) { if (NEEDS_TEXT(e)) add('text-empty', 'no description'); continue; }
     if (/^#{1,6} /m.test(d) || /^\s*\|/m.test(d) || /\*\*/.test(d) || /(^|\n)-{3,}\s*$/.test(d)) add('text-markdown', 'markdown the app shows as typed');
     if (d.includes('­')) add('text-soft-hyphen', 'soft hyphen breaks searching');
-    if (/System Reference Document|=====|\(PHB p\./.test(d)) add('text-page-junk', 'page header in the text');
+    if (PAGE_JUNK.test(d)) add('text-page-junk', 'page header in the text');
     const last = d.split('\n').pop()!, words = last.split(/\s+/);
     if (/\b(Min\.|Cost|Level|Stage|Condition|Effect|Name)$/.test(last)) add('text-table-header-tail', `ends "${last.slice(-40)}"`);
     if (words.length >= 8 && /[a-z,]$/.test(last) && !/\d/.test(last) && !/^(Craft|Utilize):/.test(last)) add('text-cut-short', `ends "${last.slice(-40)}"`);
@@ -348,7 +412,7 @@ const isGranter = (e: Entry) => e.kind === 'feature' || e.kind === 'feat';
 const has = (...kinds: GrantSpec['kind'][]) => (e: Entry) => flatGrants(e).some((g) => kinds.includes(g.kind));
 const hasPool = (prefix: string) => (e: Entry) => grantsOf(e).some((s) => s.kind === 'choice' && !!s.pool?.startsWith(prefix));
 // Options a pool offers are listed under the feature that offers them, whose row spends them: text is all they need.
-const isPoolOption = (e: Entry) => e.kind === 'feature' && (e.of === 'maneuver' || e.of === 'metamagic' || e.of === 'arcane-shot' || e.of === 'vestige-domain');
+const isPoolOption = (e: Entry) => e.kind === 'feature' && !!e.of && e.of !== 'invocation';
 // What these say belongs to setting up the class (slots, cantrips, prepared counts), a separate piece of work.
 const isClassSetup = (e: Entry) => e.kind === 'feature' && /^(Spellcasting|Pact Magic)$/.test(e.name);
 const nothingHoldsIt = () => false;

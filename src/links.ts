@@ -1,4 +1,4 @@
-// Links between entries (plan 3): what an entry came from, how its source reads, and keeping links free of loops.
+// Links between entries: what an entry came from, how its source reads, and keeping links free of loops.
 // Imports types only, so logic.ts can use it without a cycle.
 import type { GrantKind } from './catalog/schema';
 import type { Character, ClassRow, Feature, FeatureGroup, Grant, Item, Linked, Spell, SrcKind } from './types';
@@ -20,7 +20,7 @@ export const totalLevel = (c: { classes: { lvl: number }[] }): number => c.class
 export const charLevel = (c: { classes: { lvl: number }[] }): number => Math.max(1, totalLevel(c));
 // The level in one class ('monk'): its row's level, else (no row for it) the character level.
 export const levelIn = (c: Character, cls: string): number => c.classes.find((r) => r.clsId === 'class/' + cls)?.lvl ?? charLevel(c);
-// The level a grant or entry reads (spec §1, "Class level"): a class or subclass feature's (its cid, or the cid of the
+// The level a grant or entry reads: a class or subclass feature's (its cid, or the cid of the
 // feature it comes from) reads its class level; a class row's own grant reads that row's; anything else (a feat,
 // species, item, a hand-added feature without cid) the character level. The Proficiency Bonus and cantrip scaling
 // always read the total (PHB p.44, Multiclassing).
@@ -63,7 +63,7 @@ export function srcKindOfLink(c: Character, link: string): SrcKind | null {
 }
 
 // 'Feat · Magic Initiate' for a link, 'Species · Wood Elf' or 'Wood Elf' for a source named by hand, undefined for
-// none. A link to something that no longer exists reads as the hand source, else Other (spec).
+// none. A link to something that no longer exists reads as the hand source, else Other.
 export function sourceLabel(c: Character, x: Linked): string | undefined {
   const src = x.from ? sourceOf(c, x.from) : null;
   if (src) return srcLabel(srcKindOfLink(c, x.from!)!) + ' · ' + src.name;
@@ -84,7 +84,7 @@ export function wouldLoop(c: Character, self: string, candidate: string): boolea
   return false;
 }
 
-// Lists whose entries can carry a `from`. Later steps of plan 3 add theirs.
+// Lists whose entries can carry a `from`.
 export const LINKED_LISTS = ['senses', 'spells', 'feats', 'attacks', 'grants', 'defenses', 'res'] as const;
 type LinkedList = (typeof LINKED_LISTS)[number];
 
@@ -133,7 +133,7 @@ export function isOn(c: Character, link: string): boolean {
   return sp?.c ? c.conc?.id === sp.id && !(sp.acOther && effectCanTargetOther(c, sp)) : c.effectsOn.includes(link);
 }
 
-// Worn or wielded: equipped and not inside a container (plan 6). The one test every rule reads; the row's equip toggle
+// Worn or wielded: equipped and not inside a container. The one test every rule reads; the row's equip toggle
 // still reads and writes `eq`.
 export const isEquipped = (it: Item): boolean => it.eq && !it.in && it.qty >= 1;
 
@@ -159,7 +159,7 @@ function auraReason(c: Character, x: Linked, seen: Set<string>): string | null {
   const on = c.grants.some((g) => g.kind === 'aura' && links.has(g.from) && inactiveReason(c, g, new Set([...seen, key])) === null);
   return on ? null : 'aura not active';
 }
-// The level an entry waits for (its own minLvl above the level it reads), else 0 (spec 2026-11-10 §2.6).
+// The level an entry waits for (its own minLvl above the level it reads), else 0.
 export const laterLevel = (c: Character, x: Linked): number => (x.minLvl && x.minLvl > classLevel(c, x) ? x.minLvl : 0);
 // The highest spell slot level the character has: the stored slot maxima and the Pact slots (they are spell slots too).
 export const highestSlot = (c: Character): number => Math.max(0, ...c.slotMax.map((n, l) => (n > 0 ? l : 0)), c.pactMax > 0 ? c.pactLvl : 0);
@@ -171,7 +171,7 @@ function baseReason(c: Character, x: Linked, seen: Set<string>): string | null {
   const p = parseLink(x.from);
   if (p?.kind === 'item') {
     const item = c.inv.find((i) => i.id === p.id);
-    // Nothing from an item inside a container counts, whatever its item checks (plan 6).
+    // Nothing from an item inside a container counts, whatever its item checks.
     if (item?.in) return 'in ' + (c.inv.find((i) => i.id === item.in)?.name ?? 'a container');
     // A potion's effect outlives the potion: a switched-on grant still counts at quantity 0, and a Long Rest clears effectsOn.
     // So does a spent Spell Scroll's spell row while its effect is on (castFromScroll in logic.ts).
@@ -208,7 +208,7 @@ export const isActive = (c: Character, x: Linked) => inactiveReason(c, x) === nu
 export const activeGrants = (c: Character, kind: GrantKind, withCounted = false): Grant[] =>
   c.grants.filter((g) => g.kind === kind && (withCounted || !g.counted) && isActive(c, g));
 
-// True when some switched effect of this link counts now (spec 2026-11-10 §2.8): a potion's effect while the potion is
+// True when some switched effect of this link counts now: a potion's effect while the potion is
 // in a bag applies to nothing, so it gets no status chip.
 export const effectApplies = (c: Character, link: string) =>
   LINKED_LISTS.some((k) => (c[k] as Linked[]).some((x) => x.from === link && x.when === 'active' && inactiveReason(c, x) === null));

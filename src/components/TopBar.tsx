@@ -8,7 +8,7 @@ import { classLine, totalLevel, acOnOther, acSpellIdle, activeAuras, CONDITIONS,
 import { effectApplies, sourceOf } from '../links';
 import { showCompanions } from '../creatures';
 import { useSheet, type FormState } from '../sheet';
-import { charName, importFile, saveBackupFile, type CharacterStore } from '../storage';
+import { charName, importFile, lastBackup, saveBackupFile, type CharacterStore } from '../storage';
 import { undoPreview } from '../levelup';
 import type { Character, Spell, Tab } from '../types';
 import { CheckIcon, ChevronRight, MenuIcon, PencilIcon, StarIcon, XIcon, useArmed } from './ui';
@@ -284,7 +284,7 @@ function Menu({ store, onClose, onSwitched, onRest, onLevelUp, onUndoLevel, onCh
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
   const layout = useLayoutMode();
   const fileRef = useRef<HTMLInputElement>(null);
-  const name = c.ch.name || 'this character';
+  const name = c.ch.name || 'this character', backedUp = lastBackup();
 
   const exportBackup = async (one: boolean) => {
     const msg = await (one ? saveBackupFile(store.exportOne(), charName(c)) : saveBackupFile(store.exportAll()));
@@ -345,7 +345,7 @@ function Menu({ store, onClose, onSwitched, onRest, onLevelUp, onUndoLevel, onCh
           <input ref={fileRef} type="file" accept="application/json,.json" hidden
             onChange={(e) => { importBackup(e.target.files?.[0]); e.target.value = ''; }} />
         </div>
-        <span className="small">{backupMsg ?? 'Characters live only on this device. Export a backup to Files or iCloud Drive now and then.'}</span>
+        <span className="small">{backupMsg ?? `${backedUp ? `Last full backup: ${backedUp}.` : 'No full backup from this device yet.'} Characters live only on this device. Export a backup to Files or iCloud Drive now and then.`}</span>
 
         <PhbData />
 

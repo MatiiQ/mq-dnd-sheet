@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The status row's chips for switched-on effects and the active form (spec 2026-11-10 §2.8).
+// The status row's chips for switched-on effects and the active form.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
 import { blankCharacter } from '../defaults';

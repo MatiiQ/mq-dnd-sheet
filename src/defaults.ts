@@ -33,7 +33,7 @@ export function sampleCharacter(): Character {
       { id: 'fc9', name: 'Longstrider', note: 'Free cast', count: 1, max: 1, recharge: 'long', casts: 'sp9', from: 'feature:f15', srcKind: 'species', minLvl: 3 },
       { id: 'fc12', name: 'Pass without Trace', note: 'Free cast', count: 1, max: 1, recharge: 'long', casts: 'sp12', from: 'feature:f15', srcKind: 'species', minLvl: 5 }
     ],
-    // Weapons, Unarmed Strike, Hunter's Mark and Colossus Slayer are computed on the Actions tab (plan 5).
+    // Weapons, Unarmed Strike, Hunter's Mark and Colossus Slayer are computed on the Actions tab.
     attacks: [],
     riders: [{ id: 'r3', name: 'Critical hit', dice: 'Roll weapon dice twice' }],
     coins: { cp: 0, sp: 14, ep: 0, gp: 38, pp: 0 },
@@ -147,7 +147,7 @@ export function druidSample(): Character {
       { id: 'reveal', name: 'Celestial Revelation', note: 'Bonus Action · 1 minute · wings, radiance or shroud', count: 0, max: 1, recharge: 'long', from: 'feature:f20', srcKind: 'species' },
       { id: 'fc12', name: 'Shield', note: 'Free cast', count: 0, max: 1, recharge: 'long', casts: 'ds12', from: 'feature:f12', srcKind: 'feat' }
     ],
-    // Quarterstaff, spells, Unarmed Strike and Primal Strike are computed on the Actions tab (plan 5); Starry Form's
+    // Quarterstaff, spells, Unarmed Strike and Primal Strike are computed on the Actions tab; Starry Form's
     // Archer stays typed.
     attacks: [
       { id: 'a1', name: 'Starry Form · Archer', hit: '+9', dmg: '2d8 +5 Radiant', info: 'Bonus Action in Starry Form · ranged spell attack, 60 ft', mastery: '', econ: 'bonus', group: 'other' }

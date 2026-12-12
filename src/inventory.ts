@@ -1,4 +1,4 @@
-// The item list in sections (plan 6): sections the player names and orders, and moving items between them.
+// The item list in sections: sections the player names and orders, and moving items between them.
 // Pure functions (Character → Character), each returning c itself when nothing changes. Imported by components and
 // tests only; logic.ts never imports this file.
 import { itemOf, setHands } from './hands';

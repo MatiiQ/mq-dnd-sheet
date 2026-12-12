@@ -616,7 +616,7 @@ describe('spell attack Advantage (checkAdv target spellAtk)', () => {
   });
 });
 
-describe('permanentScore (spec 2026-11-10 §2.4, PHB p.38)', () => {
+describe('permanentScore (PHB p.38)', () => {
   const g = (id: string, val: string, p: Partial<Grant> = {}): Grant => ({ id, kind: 'abil', name: 'G ' + id, ab: 'dex', val, cap: 20, from: 'feature:bg', ...p });
   const feats: Feature[] = [{ id: 'bg', g: 'background', name: 'Soldier', desc: '' }, { id: 'ft', g: 'feat', name: 'Feat', desc: '' }, { id: 'rage', g: 'class', name: 'Rage', desc: '' }];
   const sheet = (dex: number, grants: Grant[], p: Partial<Character> = {}): Character =>

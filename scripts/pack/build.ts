@@ -3,11 +3,11 @@
 // Nothing here may write under the repo: the pack is PHB data.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Entry } from '../../src/catalog/schema.ts';
-import { applyOverlay, type Overlay } from '../lib/overlay.ts';
+import { applyOverlay, bookOverlays, type Overlay } from '../lib/overlay.ts';
 import { normText } from '../lib/text.ts';
 import { checkEntries } from '../lib/write.ts';
 import { parseClassTablesMd } from './parse.ts';
-import { auBases, checkAuIds, parseReference } from './reference.ts';
+import { buildReference, checkRefs } from './reference.ts';
 
 const app = new URL('../../', import.meta.url);
 const ref = (p: string) => new URL(`../dnd-sheet-resources/reference/${p}`, app);
@@ -16,25 +16,19 @@ const jsonFiles = (dir: URL) => (existsSync(dir) ? readdirSync(dir).filter((f) =
 
 const srdDir = new URL('src/data/srd/', app);
 const srdEntries = jsonFiles(srdDir).flatMap((u) => JSON.parse(read(u)) as Entry[]);
-const parsed: Entry[] = auBases(parseReference((p) => read(ref(p)), (d) => readdirSync(ref(d))), srdEntries);
-// Whole entries the parser can't produce yet, then the overlays (grants, fields, replace: true).
-for (const u of jsonFiles(ref('authored/entries/'))) {
-  for (const e of JSON.parse(read(u)) as Entry[]) {
-    if (parsed.some((p) => p.id === e.id)) throw new Error(`${u.pathname}: ${e.id} is already parsed`);
-    parsed.push(e);
-  }
+const list = (dir: string) => (existsSync(ref(dir)) ? readdirSync(ref(dir)) : []);
+const { entries: all, reprints } = buildReference((p) => read(ref(p)), list, srdEntries);
+for (const src of new Set(reprints.map((r) => r.entry.src))) {
+  const of = reprints.filter((r) => r.entry.src === src);
+  console.log(`reprints ${src}: ${of.length} dropped: ${of.map((r) => r.entry.id + (r.of ? ` → ${r.of}` : '')).join(', ')}`);
 }
-const overlay: Overlay = {};
-for (const u of jsonFiles(ref('authored/'))) {
-  for (const [id, o] of Object.entries(JSON.parse(read(u)) as Overlay)) {
-    if (overlay[id]) throw new Error(`${id} is overlaid twice`);
-    overlay[id] = o;
-  }
-}
-const entries = applyOverlay(parsed, overlay);
-// The Class Overview's likes and complexity and the Standard Array by Class go on each class (the creator's tiles).
+// The overlays: grants, fields, replace: true.
+const overlays = jsonFiles(ref('authored/')).map((u): [string, Overlay] => [u.pathname.split('/').pop()!, JSON.parse(read(u))]);
+const entries = applyOverlay(all, bookOverlays(overlays, all));
+// The Class Overview's likes and complexity and the Standard Array by Class go on each PHB class (the creator's tiles).
+// Another book's class brings its own, if any.
 const classTables = parseClassTablesMd(read(ref('02-character-creation.md')));
-for (const e of entries) if (e.kind === 'class') {
+for (const e of entries) if (e.kind === 'class' && e.src === 'phb') {
   const t = classTables[e.name];
   if (!t) throw new Error(`${e.id}: not in the Class Overview table`);
   Object.assign(e, t);
@@ -45,7 +39,7 @@ for (const e of entries) if (e.kind === 'class') {
 // only likes, complexity and stdArray from the pack's.
 const srdText = jsonFiles(srdDir).map(read).join('\n');
 const srdIds = new Set(srdEntries.map((e) => e.id));
-checkAuIds(entries, srdIds);
+checkRefs(entries, srdIds);
 const written = checkEntries('pack', entries.filter((e) => !srdIds.has(e.id) || e.replace || e.kind === 'class'));
 const kinds = [...new Set(entries.map((e) => e.kind))];
 for (const k of kinds) {
@@ -56,7 +50,8 @@ for (const k of kinds) {
 mkdirSync(ref('build/'), { recursive: true });
 writeFileSync(ref('build/phb-pack.json'), JSON.stringify({ app: 'dnd-character-sheet', kind: 'catalog-pack', version: 1, builtAt: new Date().toISOString(), entries: written }, null, 1) + '\n');
 
-// Check phrases: 8 words from the start of every PHB-only description, and 8 from its middle when it has 24 or more.
+// Check phrases: 8 words from the start of every PHB-only description, and 8 from its middle when it has 24 or more. A
+// dropped reprint's text is book text too.
 // A phrase the committed SRD data or the app's own text also contains is skipped, so shared wording never blocks.
 const appText = (function walk(dir: URL): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(new URL(`${d.name}/`, dir)) : /\.tsx?$/.test(d.name) ? [read(new URL(d.name, dir))] : []));
@@ -64,7 +59,7 @@ const appText = (function walk(dir: URL): string[] {
 const shared = normText(srdText + '\n' + appText);
 const phrases = new Set<string>();
 // Table rows are skipped (their cells are short and generic), and a phrase needs six words of three letters or more.
-for (const e of written) {
+for (const e of [...written, ...reprints.map((r) => r.entry)]) {
   const words = e.desc.split('\n').filter((l) => !l.trim().startsWith('|')).join(' ').split(/\s+/).filter(Boolean);
   const picks = [words.slice(0, 8), ...(words.length >= 24 ? [words.slice(Math.floor(words.length / 2) - 4, Math.floor(words.length / 2) + 4)] : [])];
   for (const w of picks) {

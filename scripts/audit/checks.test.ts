@@ -1,13 +1,19 @@
 // Each audit check against synthetic data: a seeded defect is found, the clean case isn't flagged. No source files needed.
 import { describe, expect, it } from 'vitest';
 import { mergeCatalog } from '../../src/catalog/merge.ts';
-import type { Entry } from '../../src/catalog/schema.ts';
-import { actionCostChecks, auSubclassSections, buffChecks, compareKnown, coverageChecks, effectChecks, featPoolChecks, featureHeadingChecks, grantChecks, grantHashes, itemNumberChecks, keyOf, lookupTableChecks, mechanicChecks, referenceChecks, repeatedSpellChecks, rowChecks, ruleSourceChecks, ruleTextChecks, spellListChecks, spellNumberChecks, srdHeadingChecks, standaloneHeadings, textChecks, updateKnown, type Finding } from './checks.ts';
+import { SOURCES, type Entry } from '../../src/catalog/schema.ts';
+import { CITES } from '../lib/text.ts';
+import { dropReprints } from '../pack/reference.ts';
+import { actionCostChecks, auSubclassSections, buffChecks, classChecks, compareKnown, coverageChecks, effectChecks, featPoolChecks, featureHeadingChecks, grantChecks, grantHashes, itemNumberChecks, keyOf, lookupTableChecks, mechanicChecks, referenceChecks, repeatedSpellChecks, reprintChecks, rowChecks, ruleSourceChecks, ruleTextChecks, similarNameChecks, spellListChecks, spellNumberChecks, srdHeadingChecks, standaloneHeadings, textChecks, updateKnown, type Finding } from './checks.ts';
 import { backgroundEquipChecks, freeCastLinkChecks, grantedSpellChecks, grantSourceChecks, poolChecks, ruleCatChecks, unreadFieldChecks } from './wiring.ts';
+
+// A book after AU, for the checks that go through the books in order. Vitest loads modules per test file, so the row stays here.
+(SOURCES as Record<string, unknown>).zzz = { name: 'Test Book', tag: 'ZZ', cite: 'ZZ' };
 
 const spell = (name: string, extra: object = {}) => ({ id: `spell/${name.toLowerCase().replace(/ /g, '-')}`, kind: 'spell', name, src: 'srd', desc: 'Some text.', lvl: 1, school: 'Evocation', classes: 'wizard', time: 'Action', range: '60 feet', comp: 'V', dur: 'Instantaneous', conc: false, ritual: false, fx: 'other', ...extra }) as unknown as Entry;
 const item = (name: string, extra: object = {}) => ({ id: `item/${name.toLowerCase().replace(/ /g, '-')}`, kind: 'item', name, src: 'srd', desc: 'Some text.', cat: 'magic', ...extra }) as unknown as Entry;
 const feature = (name: string, extra: object = {}) => ({ id: `feature/wizard/${name.toLowerCase().replace(/ /g, '-')}`, kind: 'feature', name, src: 'srd', desc: 'Some text.', cls: 'wizard', lvl: 1, grants: [], ...extra }) as unknown as Entry;
+const klass = (name: string, extra: object = {}) => ({ id: `class/${name.toLowerCase()}`, kind: 'class', name, src: 'srd', desc: 'x', hd: 6, saves: 'int,wis', skills: { kind: 'choice', id: 's', name: 'Skills', pick: 2, pool: 'skill:any' }, armor: '', weapons: '', ...extra }) as unknown as Entry;
 const keys = (fs: Finding[]) => fs.map(keyOf);
 
 describe('source checks', () => {
@@ -22,6 +28,11 @@ describe('source checks', () => {
     const parsed = [spell('Burning Tune', { lvl: 2, desc: 'Deals 2d8.', src: 'phb' }), spell('Pack Only', { src: 'phb' })];
     expect(keys(referenceChecks(parsed, [spell('Burning Tune', { desc: 'Deals 1d8.' })]))).toEqual(['srd-phb-field|spell/burning-tune:lvl', 'srd-phb-dice|spell/burning-tune', 'phb-missing|spell/pack-only']);
     expect(referenceChecks([spell('Burning Tune', { desc: 'Short.', classes: 'bard,wizard' })], [spell('Burning Tune', { desc: 'Deals 1d8.', classes: 'wizard,bard' })])).toEqual([]);
+  });
+  it('leaves the classes that bring their own spell list out of a spell’s classes', () => {
+    const at = (extra: object) => keys(referenceChecks([spell('Tune', { src: 'phb' })], [spell('Tune', { classes: 'wizard,witch' }), klass('Witch', { src: 'au', ...extra })]));
+    expect(at({ spellList: 'spell/tune' })).toEqual([]);
+    expect(at({})).toEqual(['srd-phb-field|spell/tune:classes']);
   });
   it('compares rarities whole, so a word inside another word is no match', () => {
     const text = 'Boots\nWondrous Item, Uncommon\nText.\nGem\nWondrous Item, Very Rare\nText.\n';
@@ -49,6 +60,16 @@ describe('source checks', () => {
     const rule = { id: 'rule/dash', kind: 'rule', name: 'Dash', src: 'srd', desc: 'x', cat: 'action' } as unknown as Entry;
     expect(coverageChecks([], [rule, item('Cloak', { cat: 'magic' })])).toEqual([]);
     expect(keys(coverageChecks([], [item('Rope', { cat: 'gear' })]))).toEqual(['parser-short|item']);
+  });
+  it('reads only the entries that were kept: a dropped reprint is neither missing nor different', () => {
+    const tune = spell('Tune', { src: 'phb' }), stalker = { id: 'subclass/ranger/stalker', kind: 'subclass', name: 'Stalker', src: 'au', desc: 'x', cls: 'ranger' } as unknown as Entry;
+    const old = { ...feature('Old Dread', { src: 'au', cls: 'ranger', sub: 'stalker' }), id: 'feature/ranger/stalker/old-dread' } as Entry;
+    const { kept, reprints } = dropReprints([tune, spell('Tune', { src: 'au', lvl: 5 }), stalker, old], new Set(['subclass/ranger/stalker']), {});
+    expect([kept.length, reprints.length]).toEqual([1, 3]);
+    expect([...referenceChecks(kept, kept), ...coverageChecks(kept, kept)]).toEqual([]);
+  });
+  it('counts only books a parser reads', () => {
+    expect(coverageChecks([], [{ id: 'feat/a', kind: 'feat', name: 'a', src: 'zzz', desc: 'x', cat: 'general' } as unknown as Entry])).toEqual([]);
   });
   it('compares fields of PHB-only entries too', () => {
     const pack = spell('Pack Only', { src: 'phb', lvl: 3 });
@@ -111,6 +132,9 @@ describe('source checks', () => {
     const md = '## Wizard Spell List\n| Spell | School |\n|---|---|\n| Burning Tune | Evocation |\n| Lost Song | Illusion |\n\n## Next\n';
     expect(keys(spellListChecks('wizard', md, [spell('Burning Tune'), spell('Invented Spell')]))).toEqual(['spell-list-missing|wizard:spell/lost-song', 'spell-list-extra|wizard:spell/invented-spell']);
   });
+  it('compares the PHB class lists with SRD and PHB spells only', () => {
+    expect(spellListChecks('wizard', '## Wizard Spell List\n- Tune\n', [spell('Tune'), spell('Later Tune', { src: 'zzz' })])).toEqual([]);
+  });
   it('finds a feature heading with no entry, or at a level the entry does not have', () => {
     const md = '### Level 1: Known (PHB p.1)\n### Level 2 / 6: Again (PHB p.1)\n### Level 3: Lost\n### Level 4: Subclass feature\n';
     expect(keys(featureHeadingChecks('wizard', md, [feature('Known'), feature('Again', { lvl: 2 })]))).toEqual(['feature-level|wizard:again:6', 'feature-missing|wizard:lost']);
@@ -139,6 +163,10 @@ describe('text checks', () => {
     ['text-table-header-tail', 'Rows 1 Cold 2 Freezing Condition'], ['text-cut-short', 'such as manipulating a simple tool and a very long clause,'],
     ['text-heading-tail', 'A list of things and Other Tools'], ['table-missing', 'Roll on the Wild Weather table.'], ['table-cut', 'The Costs table shows it.\nCosts Level Price']
   ])('%s', (check, desc) => expect(one(desc)).toContain(check));
+  it('finds a citation of any book left in a text', () => {
+    // CITES, not SOURCES: it is built on import, so it has no row that this file adds to the table.
+    for (const cite of CITES.split('|')) expect(keys(textChecks([spell('Tune', { desc: `It sings (${cite} p.12).` })]))).toEqual(['text-page-junk|spell/tune']);
+  });
   it('needs text on a rule', () => {
     expect(keys(textChecks([{ id: 'rule/dash', kind: 'rule', name: 'Dash', src: 'srd', desc: '', cat: 'action' } as unknown as Entry]))).toEqual(['text-empty|rule/dash']);
   });
@@ -191,6 +219,9 @@ describe('catalog against the sheet', () => {
       blurb: 'x', likes: 'y', complexity: 'Low', stdArray: { str: 15, dex: 14, con: 13, int: 8, wis: 10, cha: 12 } } as unknown as Entry;
     const found = keys(unreadFieldChecks(mergeCatalog([cls, spell('Burning Tune')], null)));
     expect(found.filter((k) => /class\.(blurb|likes|complexity|stdArray)$/.test(k))).toEqual([]);
+  });
+  it('unreadFieldChecks reports no class spellList: the merge reads it', () => {
+    expect(keys(unreadFieldChecks(mergeCatalog([spell('Tune')], [klass('Witch', { src: 'au', spellList: 'spell/tune' })])))).not.toContain('field-unread|class.spellList');
   });
   it('traces entry fields nothing reads, and doesn’t flag ones the add flow reads', () => {
     const cls = { id: 'class/wizard', kind: 'class', name: 'Wizard', src: 'srd', desc: 'x', hd: 6, saves: 'int,wis', skills: { kind: 'choice', id: 's', name: 'Skills', pick: 2, pool: 'skill:any' }, armor: '', weapons: '', junk: 1 } as unknown as Entry;
@@ -304,6 +335,11 @@ describe('what a feature or feat says against what the sheet gets', () => {
     ]);
     expect(rowChecks([feat('A', { desc: 'As a Reaction, do it.', grants: [action()] }), feat('B', { grants: [{ kind: 'choice', id: 'c', name: 'C', pick: 1, pool: 'skill:any' }] })])).toEqual([]);
   });
+  it('counts an option of any kind but invocation as a pool option', () => {
+    const desc = 'As a Reaction you know two cantrips.';
+    expect(rowChecks([feature('Odd Curse', { of: 'hex', desc })])).toEqual([]);
+    expect(rowChecks([feature('Odd Sight', { of: 'invocation', desc })])).toHaveLength(1);
+  });
   it('finds an action row that says it spends something and has no res', () => {
     expect(keys(actionCostChecks([feature('A', { grants: [action({ note: 'Spend 1 point to run.' })] })]))).toEqual(['action-cost-unlinked|feature/wizard/a:a']);
     expect(actionCostChecks([feature('A', { grants: [action({ note: 'Spend 1 point to run.', uses: 'feature/wizard/b' })] })])).toEqual([]);
@@ -371,6 +407,63 @@ it('accepts state to track held by a resource, or by an action using another fea
   const f = (g: object) => ({ id: 'feature/wizard/a', kind: 'feature', name: 'A', cls: 'wizard', lvl: 1, src: 'srd', desc: 'Your ward has 10 Hit Points.', grants: [g] }) as unknown as Entry;
   expect(mechanicChecks([f({ id: 'g', kind: 'resource', name: 'Ward HP', max: '10', recharge: 'long' })])).toEqual([]);
   expect(mechanicChecks([f({ id: 'g', kind: 'action', name: 'Ward', econ: 'reaction', uses: 'feature/wizard/b' })])).toEqual([]);
+});
+
+describe('reprints', () => {
+  it('gives one finding per book and kind, with every dropped id', () => {
+    const found = reprintChecks([{ entry: spell('B', { src: 'au' }) }, { entry: item('Ball', { src: 'au' }), of: 'item/orb' }, { entry: spell('A', { src: 'au' }) }, { entry: spell('C', { src: 'zzz' }) }]);
+    expect(Object.fromEntries(found.map((f) => [keyOf(f), f.note]))).toEqual({ 'reprint|au:spell': 'spell/a, spell/b', 'reprint|au:item': 'item/ball → item/orb', 'reprint|zzz:spell': 'spell/c' });
+  });
+  const au = { src: 'au' }, zzz = { src: 'zzz' };
+  const similar = (...entries: Entry[]) => Object.fromEntries(similarNameChecks(entries).map((f) => [keyOf(f), f.note]));
+  const base = [item('Dragon Orb'), item('Iron Bands')];
+  it('finds a word only one earlier entry of the kind has, not a common or a short one', () => {
+    expect(similar(...base, item('Orb of Kites', au))).toEqual({ 'reprint-similar|au:item': 'Orb of Kites ~ Dragon Orb' });
+    expect(similar(spell('Wall of Fire'), spell('Wall of Ice'), spell('Wall of Kites', au))).toEqual({});
+    expect(similar(spell('Eye of the Ox'), spell('Song of the Ox', au))).toEqual({});
+  });
+  it('gives one finding per book and kind', () => {
+    expect(similar(...base, item('Orb of Kites', au), item('Bands of Kites', au))).toEqual({ 'reprint-similar|au:item': 'Bands of Kites ~ Iron Bands; Orb of Kites ~ Dragon Orb' });
+  });
+  it('takes the SRD and the PHB as one group, and each later book as its own', () => {
+    const found = similar(item('Dragon Orb'), item('Orb of Kites', au), item('Orb of Bells', zzz))['reprint-similar|zzz:item'];
+    expect(found.split('; ').sort()).toEqual(['Orb of Bells ~ Dragon Orb', 'Orb of Bells ~ Orb of Kites']);
+    expect(similar(item('Dragon Orb'), item('Glass Orb', { src: 'phb' }), item('Orb of Kites', au))).toEqual({});
+  });
+  it('compares subclasses within their class, magic items with magic items, features not at all', () => {
+    const sub = (name: string, cls: string, src: string) => ({ id: `subclass/${cls}/${name}`, kind: 'subclass', name, src, desc: 'x', cls }) as unknown as Entry;
+    expect(similar(sub('Circle of Stars', 'druid', 'srd'), sub('School of Stars', 'wizard', 'au'))).toEqual({});
+    expect(similar(sub('Circle of Stars', 'druid', 'srd'), sub('School of Stars', 'druid', 'au'))).toEqual({ 'reprint-similar|au:subclass': 'School of Stars ~ Circle of Stars' });
+    expect(similar(item('Orb', { cat: 'focus' }), item('Orb of Kites', au))).toEqual({});
+    expect(similar(feature('Kite Step'), feature('Kite Leap', au))).toEqual({});
+    const trait = (name: string, src: string) => ({ id: `trait/elf/${name}`, kind: 'trait', name, src, desc: 'x', species: 'elf', lvl: 1, grants: [] }) as unknown as Entry;
+    expect(similar(trait('Kite Step', 'srd'), trait('Kite Leap', 'au'))).toEqual({});
+  });
+});
+
+describe('classes of any book', () => {
+  // The three features of a class that the level engine finds by their ids.
+  const step = (cls: string, s: string, extra: object = {}) => feature(s, { id: `feature/${cls}/${s}`, cls, ...extra });
+  const own = (cls: string, extra: object = {}) => [`${cls}-subclass`, 'ability-score-improvement', 'epic-boon'].map((s) => step(cls, s, extra));
+  const witch = klass('Witch', { src: 'au', castAb: 'int' }), steps = own('witch', { src: 'au' }), tune = spell('Tune', { classes: 'witch' });
+  it('a complete class gives nothing', () => {
+    expect(classChecks([witch, ...steps, tune])).toEqual([]);
+  });
+  it('finds a caster no spell names, and lets a class that doesn’t cast be', () => {
+    expect(keys(classChecks([witch, ...steps]))).toEqual(['class-no-spells|class/witch']);
+    expect(classChecks([klass('Witch', { src: 'au' }), ...steps])).toEqual([]);
+  });
+  it('finds each missing step feature; a subclass’s feature is no class step', () => {
+    ['subclass', 'ability-score-improvement', 'epic-boon'].forEach((s, i) =>
+      expect(keys(classChecks([witch, tune, ...steps.filter((_, j) => j !== i)]))).toEqual([`class-step-missing|class/witch:${s}`]));
+    expect(keys(classChecks([witch, tune, step('witch', 'witch-subclass', { src: 'au', sub: 'x' }), ...steps.slice(1)]))).toEqual(['class-step-missing|class/witch:subclass']);
+  });
+  it('finds a later book’s feature every character of another book’s class would get', () => {
+    const wizard = [klass('Wizard'), ...own('wizard')], extra = (p: object) => feature('Extra Trick', { src: 'au', ...p });
+    expect(keys(classChecks([...wizard, extra({})]))).toEqual(['class-feature-other-book|feature/wizard/extra-trick']);
+    for (const p of [{ sub: 'x' }, { of: 'maneuver' }]) expect(classChecks([...wizard, extra(p)])).toEqual([]);
+    expect(classChecks([witch, ...steps, tune, step('witch', 'extra-trick', { src: 'au' })])).toEqual([]);
+  });
 });
 
 describe('Arcana Unleashed', () => {

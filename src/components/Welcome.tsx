@@ -1,4 +1,4 @@
-// The welcome screen (spec 2026-11-06 §5): shown when no character is open, and from Menu › Characters. Character cards
+// The welcome screen: shown when no character is open, and from Menu › Characters. Character cards
 // read only the index (name, info, an HP bar), never the sheets. Delete and duplicate stay in the menu, for the open sheet.
 import { useRef, useState, type ReactNode } from 'react';
 import { charInfo, charName, EXAMPLES, importFile, type CharacterStore } from '../storage';

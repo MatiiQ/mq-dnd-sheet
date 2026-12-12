@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 import srdEntries from '../../src/data/srd/index.ts';
 import { mergeCatalog } from '../../src/catalog/merge.ts';
 import { parseBackgroundFields } from './parse.ts';
-import { validateEntry, type Entry } from '../../src/catalog/schema.ts';
+import { isLaterBook, validateEntry, type Entry } from '../../src/catalog/schema.ts';
 import { addFromCatalog, missingPicks } from '../../src/catalog/copy';
 import { blankCharacter } from '../../src/defaults';
 import { withClass } from '../../src/test-fixtures';
@@ -29,7 +29,7 @@ it.skipIf(!existsSync(PACK))('has every PHB-only slice entry in the merged catal
 // and its tool (a fixed proficiency, or a choice from the tool's group). Reads reference/04-origins.md, no PHB data here.
 it.skipIf(!existsSync(PACK))('gives every background the ability, skill and tool grants of the PHB table', () => {
   const cat = mergeCatalog(srdEntries, (JSON.parse(readFileSync(PACK, 'utf8')) as { entries: Entry[] }).entries);
-  const bgs = cat.list.filter((e) => e.kind === 'background' && e.src !== 'au') as (Entry & { grants: Record<string, unknown>[] })[];
+  const bgs = cat.list.filter((e) => e.kind === 'background' && !isLaterBook(e.src)) as (Entry & { grants: Record<string, unknown>[] })[];
   expect(bgs.length).toBe(16);
   const fields = new Map(parseBackgroundFields(readFileSync(new URL('../../../dnd-sheet-resources/reference/04-origins.md', import.meta.url), 'utf8')).map((f) => [f.id, f]));
   for (const b of bgs) {
@@ -164,7 +164,7 @@ it.skipIf(!existsSync(PACK))('gives Blade Ward and Friends no cantrip scaling', 
   for (const id of ['spell/blade-ward', 'spell/friends']) expect([id, (cat.byId.get(id) as { scale?: string }).scale]).toEqual([id, undefined]);
 });
 
-// The audit's multi-damage scan over the pack (plan 7, Task 12): a PHB spell whose effect text names two damage rolls of
+// The audit's multi-damage scan over the pack: a PHB spell whose effect text names two damage rolls of
 // different dice or type has a part, a damage type list, or a place on the allow-list (text by design).
 it.skipIf(!existsSync(PACK))('gives every PHB spell with two damage rolls a part or a type list', () => {
   const cat = mergeCatalog(srdEntries, (JSON.parse(readFileSync(PACK, 'utf8')) as { entries: Entry[] }).entries);

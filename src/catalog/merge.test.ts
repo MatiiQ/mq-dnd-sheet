@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import srdEntries from '../data/srd/index';
-import { mergeCatalog, rekeyPack } from './merge';
-import { catalogId, PHB_TO_SRD, slug, type BackgroundEntry, type ClassEntry, type Entry, type FeatEntry } from './schema';
+import { mergeCatalog, rekeyPack, type Catalog } from './merge';
+import { catalogId, PHB_TO_SRD, slug, type BackgroundEntry, type ClassEntry, type Entry, type FeatEntry, type SpellEntry } from './schema';
 
 // A minimal spell whose name slugs back to the id's last part, as the builders make it.
 const entry = (id: string, src: 'srd' | 'phb'): Entry => ({ id, kind: 'spell', name: id.split('/').pop()!, src, desc: 'x', lvl: 1, school: 'Abjuration',
   classes: 'wizard', time: 'Action', range: 'Self', comp: 'V', dur: 'Instantaneous', conc: false, ritual: false, fx: 'other' });
+const witch = (spellList: string): Entry => ({ id: 'class/witch', kind: 'class', name: 'Witch', src: 'au', desc: 'x', hd: 6, saves: 'int,wis',
+  skills: { kind: 'choice', id: 's', name: 'Skills', pick: 2, pool: 'skill:any' }, armor: '', weapons: '', spellList });
 const spellAlias = () => Object.entries(PHB_TO_SRD).find(([, s]) => srdEntries.some((e) => e.id === catalogId('spell', s)))!;
 
 describe('mergeCatalog', () => {
@@ -55,8 +57,25 @@ describe('mergeCatalog', () => {
   });
   it('maps every alias to an SRD entry and never lists two aliases of one entry', () => {
     const ids = new Set(srdEntries.map((e) => e.id));
-    expect(Object.keys(PHB_TO_SRD).length).toBeGreaterThan(0); // the Task 1 alias test now checks something
+    expect(Object.keys(PHB_TO_SRD).length).toBeGreaterThan(0); // so the alias test checks something
     for (const srdName of Object.values(PHB_TO_SRD)) expect(ids.has(catalogId('spell', srdName)) || ids.has(catalogId('item', srdName)) || ids.has(catalogId('feat', srdName))).toBe(true);
     expect(new Set(Object.values(PHB_TO_SRD)).size).toBe(Object.keys(PHB_TO_SRD).length);
+  });
+});
+describe('a class with its own spell list', () => {
+  const list = (pack: Entry[], srd: Entry[] = [entry('spell/aid', 'srd'), entry('spell/bless', 'srd')]) => mergeCatalog(srd, pack);
+  const classesOf = (cat: Catalog, id: string) => (cat.byId.get(id) as SpellEntry).classes;
+  it('joins the classes of SRD and pack spells, once, and leaves the SRD entry itself alone', () => {
+    const srd = [entry('spell/aid', 'srd'), entry('spell/bless', 'srd'), { ...entry('spell/bare', 'srd'), classes: '' } as Entry, { ...entry('spell/own', 'srd'), classes: 'witch' } as Entry];
+    const cat = list([witch('spell/aid,spell/glow,spell/bare,spell/own,spell/nowhere'), entry('spell/glow', 'phb')], srd);
+    expect(['aid', 'glow', 'bless', 'bare', 'own'].map((s) => classesOf(cat, 'spell/' + s))).toEqual(['wizard,witch', 'wizard,witch', 'wizard', 'witch', 'witch']);
+    expect((srd[0] as SpellEntry).classes).toBe('wizard');
+    expect(cat.list).toContain(cat.byId.get('spell/aid'));
+    expect(cat.byId.has('spell/nowhere')).toBe(false);
+  });
+  it('follows a re-keyed spell', () => {
+    const [phb, srdName] = spellAlias(), id = catalogId('spell', srdName);
+    const cat = list([witch('spell/' + slug(phb))], [{ ...entry(id, 'srd'), name: srdName }]);
+    expect(classesOf(cat, id)).toBe('wizard,witch');
   });
 });

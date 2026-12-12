@@ -44,7 +44,7 @@ describe('addChoicePicks', () => {
   });
 });
 
-// ---- Choice steps (creator fixes, Task 8): a synthetic catalog ----
+// ---- Choice steps: a synthetic catalog ----
 const opt = (id: string): GrantSpec => ({ id, kind: 'prof', name: id.toUpperCase(), cat: 'language', target: id.toUpperCase() });
 const sf = (id: string, p: Partial<FeatEntry> = {}): FeatEntry => ({ id: 'feat/' + id, kind: 'feat', name: id[0].toUpperCase() + id.slice(1), src: 'srd', desc: '', cat: 'general', grants: [], ...p });
 const choice2: ChoiceSpec = { kind: 'choice', id: 'x', name: 'X', pick: 2, options: [opt('a'), opt('b'), opt('c')] };

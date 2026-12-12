@@ -121,7 +121,7 @@ export function ActionsTab() {
       </div>
     );
   };
-  // The ammunition a weapon with the Ammunition property shoots (plan 7): the items in inv it can load, outside any
+  // The ammunition a weapon with the Ammunition property shoots: the items in inv it can load, outside any
   // container, or None. Its magic adds to the ranged attack.
   const ammoPicker = (it: Item) => {
     const fits = c.inv.filter((x) => !x.in && canLoad(it, x));
@@ -264,7 +264,7 @@ export function ActionsTab() {
           {x.dice && <span className="act-dmg">{x.dice}{dtypeText(x) ? ' ' + dtypeText(x) : ''}</span>}
           {x.part === undefined && <CastButtons sp={sp} effect={!!x.effect} />}
         </div>}
-        // A part's row shows numbers only: one casting, from the spell's own row, spends one slot (plan 7).
+        // A part's row shows numbers only: one casting, from the spell's own row, spends one slot.
         body={<>
           {x.part === undefined && <>
             {sp.desc && <span className="entry-desc">{sp.desc}</span>}

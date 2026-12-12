@@ -60,7 +60,7 @@ export const mod = (score: number) => Math.floor((score - 10) / 2);
 export const profBonus = (level: number) => 2 + Math.floor((level - 1) / 4);
 export { charLevel, classLevel, levelIn, totalLevel } from './links';
 // Context for grant values: level, Proficiency Bonus and ability modifiers, and with a grant, the magic (+N) of the item
-// it comes from (Wand of the War Mage's spell attack; 0 from no item or an item without magic, plan 7).
+// it comes from (Wand of the War Mage's spell attack; 0 from no item or an item without magic).
 // The level is the class level of what the value belongs to (classLevel), so pass the grant or entry; pb is always the total's.
 export const valueCtx = (c: Character, g?: { from?: string; cid?: string }): ValueCtx => {
   const p = parseLink(g?.from), magic = p?.kind === 'item' ? c.inv.find((i) => i.id === p.id)?.magic : undefined;
@@ -75,7 +75,7 @@ export const num = (c: Character, v: string | undefined, g?: { from?: string; ci
 // Ability grant values are constants: read with modifiers of 0, so a score never depends on itself.
 const constCtx = (c: Character): ValueCtx => ({ level: charLevel(c), pb: profBonus(charLevel(c)), mod: () => 0 });
 
-// A score and the parts it is made of. Fixed order (spec): the typed base; each active grant capped at 20 adds, never
+// A score and the parts it is made of. Fixed order: the typed base; each active grant capped at 20 adds, never
 // past the cap and never lowering (no increase can raise a score above 20, PHB p.38); then cap-25 grants (Primal
 // Champion, PHB p.53) and cap-30 grants the same way; a set score raises to the highest set value; the temporary
 // adjustment last; 1–30. Counted grants are already in the typed base and add nothing. keep: only the grants it passes
@@ -106,7 +106,7 @@ export function abilityParts(c: Character, k: Ability, keep?: (g: Grant) => bool
 export const effScore = (c: Character, k: Ability) =>
   clamp(abilityParts(c, k).reduce((t, p) => t + (p.note === 'counted' ? 0 : p.value), 0), 1, 30);
 export const abilityMod = (c: Character, k: Ability) => mod(effScore(c, k));
-// A permanent ability grant (spec 2026-11-10 §2.4; ability scores PHB p.38): no `when`, not counted, and no source up
+// A permanent ability grant (ability scores, PHB p.38): no `when`, not counted, and no source up
 // its `from` chain is an item or has a `when` (a feature nested under a switched one is temporary too). A class row
 // ends the walk.
 export function isPermanentGrant(c: Character, g: Grant): boolean {
@@ -611,12 +611,12 @@ export function carryCapacity(c: Character): { carry: number; push: number; size
   return { carry, push: carry * 2, size };
 }
 // Items count weight × quantity; fifty coins weigh a pound (PHB p.213). Items inside an extradimensional container and
-// its coins don't count: only the container's own weight does (plan 6).
+// its coins don't count: only the container's own weight does.
 export function carriedWeight(c: Character): number {
   return c.inv.reduce((t, i) => t + (i.in ? 0 : (i.wt || 0) * i.qty), 0) + coinWeight(c.coins);
 }
 
-// Containers (plan 6). Only an extradimensional container (Bag of Holding, Handy Haversack, Portable Hole) holds items
+// Containers. Only an extradimensional container (Bag of Holding, Handy Haversack, Portable Hole) holds items
 // and coins; a plain one such as a Backpack is an ordinary item.
 export const isContainer = (it: Item) => !!it.xdim;
 export const COINS: Coin[] = ['cp', 'sp', 'ep', 'gp', 'pp'];
@@ -909,7 +909,7 @@ export const rechargeOf = (r: Partial<Counter>) => r.recharge || 'none';
 export const regainEvent = (rc: Recharge | undefined): Counter['regainOn'] => (rc === 'long' ? 'short' : rc === 'dawn' ? 'dawn' : undefined);
 
 // A counter's maximum now: a formula (maxV, never below 0), else a fixed max of at least 1, else none (null). It
-// ignores whether the counter's source is active, so an inactive resource keeps its count (spec).
+// ignores whether the counter's source is active, so an inactive resource keeps its count.
 export function maxOf(c: Character, x: Partial<Counter> & { from?: string }): number | null {
   if (x.maxV !== undefined) return Math.max(0, num(c, x.maxV, x));
   return x.max && x.max >= 1 ? x.max : null;
@@ -951,7 +951,7 @@ export function maxFields(kind: MaxKind, text: string): Pick<Counter, 'max' | 'm
   return isMaxFormula(t) ? { maxV: t } : null;
 }
 
-// A weapon's loaded ammunition (plan 7) stays only while it names an item in inv, outside any container, with quantity
+// A weapon's loaded ammunition stays only while it names an item in inv, outside any container, with quantity
 // 1 or more, that canLoad accepts: so it clears when the ammunition goes, runs out, is packed away or doesn't fit, or an edit changes the weapon. Run
 // after fixContainers, which may change `in`. Returns c when nothing changes.
 function fixLoads(c: Character): Character {
@@ -967,10 +967,10 @@ function fixLoads(c: Character): Character {
 }
 
 // The single clamp, run by update() and migrate() after every change: resource counts at most their maximum, HP at
-// most max HP. Uses lost while a maximum is lower are not given back when it rises (spec). Returns c when nothing moves.
+// most max HP. Uses lost while a maximum is lower are not given back when it rises. Returns c when nothing moves.
 export function normalize(c0: Character): Character {
-  // The container rules first (plan 6), then weapons in hand (plan 5): a quantity or equip change, or an item moved
-  // into a container, may take one out of hand, through setHands. Then loaded ammunition (plan 7).
+  // The container rules first, then weapons in hand: a quantity or equip change, or an item moved
+  // into a container, may take one out of hand, through setHands. Then loaded ammunition.
   const f = fixLoads(fixContainers(c0));
   const h = setHands(f, f.hands);
   // Weapon Mastery picks: strings, once each. The player may change them at any time; the rule says on a Long Rest
@@ -1134,7 +1134,7 @@ function merged<T extends Linked & { id: string; name: string }>(c: Character, l
 }
 const sourcesOf = (c: Character, all: Linked[]) => [...new Set(all.map((x) => sourceLabel(c, x)).filter((s): s is string => !!s))];
 // One row per sense name. Ranges compare by their leading number and the longest wins; when any range has no number,
-// the distinct ranges show together rather than guess (spec).
+// the distinct ranges show together rather than guess.
 export function mergedSenses(c: Character): { key: string; name: string; range: string; ids: string[]; sources: string[] }[] {
   return merged(c, c.senses).map(({ key, first, all }) => {
     const n = (r: string) => r.match(/^\s*(\d+)/)?.[1];
@@ -1170,7 +1170,7 @@ export const hasProf = (c: Character, cat: ProfCat, name: string) => profList(c)
 // Names match after trimming, ignoring case and treating ’ and ' as the same character.
 export const normName = (s: string) => s.trim().toLowerCase().replace(/’/g, "'");
 
-// ---------- adding grants and removing sources (plan 3) ----------
+// ---------- adding grants and removing sources ----------
 
 export type RefKind = 'feature' | 'item' | 'spell' | 'sense' | 'defense' | 'res' | 'grant' | 'attack';
 export interface Ref { kind: RefKind; id: string }
@@ -1309,8 +1309,8 @@ export function removeRef(c0: Character, ref: Ref): Character {
     const ids = gone(kind);
     (out as Record<string, unknown>)[list] = (c[list] as Entry[]).filter((x) => !ids.includes(x.id)).map(unlinkIt);
   }
-  // A removed container's contents come out (to their section, or the default list) and its coins go to the purse
-  // (plan 6). Only a root item can be removed (items are never in a removal chain), so only its contents need this.
+  // A removed container's contents come out (to their section, or the default list) and its coins go to the purse.
+  // Only a root item can be removed (items are never in a removal chain), so only its contents need this.
   out.inv = c.inv.filter((i) => !items.includes(i.id)).map((i) => (i.in && items.includes(i.in) ? withoutKeys(i, ['in', 'sec']) : i));
   // A removed bag's sections go with it.
   if (c.sections.some((s) => s.in && items.includes(s.in))) out.sections = c.sections.filter((s) => !s.in || !items.includes(s.in));
@@ -1375,7 +1375,7 @@ export interface Chip { label: string; ref: Ref; target: PillTarget; active: boo
 const DEF_NAMES: Record<DefenseKind, string> = { res: 'Resistance', vul: 'Vulnerability', imm: 'Immunity', adv: 'Advantage' };
 const RECHARGE_LABEL: Record<Recharge, string> = { none: '', short: 'Short Rest', long: 'Long Rest', dawn: 'Dawn' };
 export const ECON_LABEL: Record<Econ, string> = { action: 'Action', bonus: 'Bonus Action', reaction: 'Reaction', free: 'Free', other: 'Other' };
-// A damage bonus's chip (spec 2026-11-10 §2.5): "+2 damage" and the first qualifier that applies, so two bonuses of one
+// A damage bonus's chip: "+2 damage" and the first qualifier that applies, so two bonuses of one
 // source tell apart (Rage: Strength attacks, Unarmed Strike). Dice ("1d6") read as typed: num() gives 0 for them.
 // A name that already gives the amount ("+2 damage with a one-handed Melee weapon") stays.
 function dmgBonusLabel(c: Character, g: Grant, v: number): string {
@@ -1521,7 +1521,8 @@ export const MULTICLASS_SLOTS: number[][] = [
 // A Spellcasting class's share of the caster level (PHB p.45): all levels, or half rounded up. A casting grant (Eldritch
 // Knight, Arcane Trickster) counts a third, rounded down. Rounding is per class: the PHB doesn't say whether Paladin and
 // Ranger levels are halved together, and the sheet halves each (Ranger 1 / Paladin 1 counts 2).
-export const CASTER_SHARE: Record<string, 1 | 0.5> = { bard: 1, cleric: 1, druid: 1, sorcerer: 1, wizard: 1, paladin: 0.5, ranger: 0.5 };
+// Paladin and Ranger (PHB p.45) stop at level 5 slots; so does the Artificer (TCE p.10), which also rounds up.
+const halfCaster = (e: ClassEntry) => !e.slots![19][5];
 const classOf = (cat: Catalog, r: ClassRow) => { const e = cat.byId.get(r.clsId); return e?.kind === 'class' ? (e as ClassEntry) : undefined; };
 // A row that has Spellcasting at its level: a non-pact class whose table gives it a slot there.
 const castsAt = (e: ClassEntry | undefined, lvl: number) => !!e && !e.pact && !!e.slots?.[lvl - 1]?.some((n) => n > 0);
@@ -1534,7 +1535,7 @@ export function casterLevel(c: Character, cat: Catalog): { level: number; caster
     const e = classOf(cat, r);
     if (!castsAt(e, r.lvl)) continue;
     casters++;
-    level += CASTER_SHARE[r.clsId.split('/')[1]] === 0.5 ? Math.ceil(r.lvl / 2) : r.lvl;
+    level += halfCaster(e!) ? Math.ceil(r.lvl / 2) : r.lvl;
   }
   for (const g of activeGrants(c, 'casting')) { casters++; level += Math.floor(classLevel(c, g) / 3); }
   return { level, casters };

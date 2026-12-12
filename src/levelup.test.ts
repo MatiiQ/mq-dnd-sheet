@@ -70,6 +70,13 @@ const rogue1 = () => up(fresh(), { cls: 'class/rogue' }, A({ flows: { 'profs/ski
 const levelTo = (c: Character, clsId: string, n: number) => { while (row(c, clsId).lvl < n) c = up(c, { row: row(c, clsId).id }, fixed()); return c; };
 
 describe('level engine core [11a]', () => {
+  it('a class with a spellList is offered those spells at level 1', () => {
+    const witch = { ...cls('Witch', 6, tables('class/sorcerer')), src: 'au', spellList: 'spell/fire-bolt,spell/hex' } as ClassEntry;
+    const wcat = mergeCatalog(entries, [witch]), c = emptyCharacter(), pick = { cls: 'class/witch' };
+    const steps = levelPlan(c, pick, wcat, A())!.steps, raised = withLevel(c, pick, wcat).c;
+    const offered = (kind: string) => levelSpellOptions(wcat, raised, steps.find((s) => s.kind === kind)!).map((e) => e.id);
+    expect([offered('cantrips'), offered('prepare')]).toEqual([['spell/fire-bolt'], ['spell/hex']]);
+  });
   it('level 1 stores hp.mode max', () => {
     const c = ranger1({ con: 14 });
     const r = c.classes[0];
@@ -503,7 +510,7 @@ describe('Ability Score Improvement and spellcasting [13]', () => {
 });
 const effScoreOf = (c: Character, a: 'str') => c.abil[a] + c.grants.filter((g) => g.kind === 'abil' && g.ab === a).reduce((t, g) => t + Number(g.val), 0);
 
-// ---- Level screens as data (creator fixes, Task 11) ----
+// ---- Level screens as data ----
 describe('levelScreens and levelStepReady', () => {
   const FIXED = { mode: 'fixed' as const, val: 6 };
   const weapon = (n: string): Entry => ({ id: 'item/' + n, kind: 'item', name: n, src: 'srd', desc: '', cat: 'weapon', mastery: 'Sap' } as Entry);
@@ -598,7 +605,7 @@ describe('levelScreens and levelStepReady', () => {
   });
 });
 
-describe('applyLevel noLinks (creator fixes, Task 14)', () => {
+describe('applyLevel noLinks', () => {
   it('a level feature granting a spell the sheet already has links it with noLinks, and adds a second row without', () => {
     const gift = feat('ranger', 'gift', 2, { grants: [{ id: 'g1', kind: 'spell', name: 'Light', spell: 'Light' }] });
     const k = mergeCatalog([...entries, gift], null);
@@ -610,7 +617,7 @@ describe('applyLevel noLinks (creator fixes, Task 14)', () => {
   });
 });
 
-describe('spell steps name their class (spec 2026-11-10 §2.1)', () => {
+describe('spell steps name their class', () => {
   it('a class with its own tables: titles and source name the class row, keys unchanged', () => {
     const r = ranger1({ dex: 13, wis: 13, cha: 13 });
     const plan = levelPlan(r, { cls: 'class/sorcerer' }, cat, A())!;

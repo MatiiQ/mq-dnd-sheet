@@ -10,7 +10,7 @@ Interactive D&D 2024 (Player's Handbook 2024) character sheet for iPad. It's a s
 
 The git repo is `mq-dnd-sheet/`: the app sits at its root, and all npm commands run here. The project tree is in `../CLAUDE.md`; `README.md` is the user-facing overview and setup.
 
-In this file and the README, `reference/` and `resources/` mean `../dnd-sheet-resources/reference/` and `../dnd-sheet-resources/resources/`; `docs/` means `../docs/` (local plans and audits, not in git; the "plan N" references point there). `reference/` and `resources/` are copyrighted book material and must never be committed, because the repo is public. `.gitignore` still lists them, in case one is copied into the repo. What `reference/` holds and how it is built: `../dnd-sheet-resources/CLAUDE.md`.
+In this file and the README, `reference/` and `resources/` mean `../dnd-sheet-resources/reference/` and `../dnd-sheet-resources/resources/`; `docs/` means `../docs/` (in the private outer repo). `reference/` and `resources/` are copyrighted book material and must never be committed here, because this repo is public. `.gitignore` still lists them, in case one is copied into the repo. What `reference/` holds and how it is built: `../dnd-sheet-resources/CLAUDE.md`.
 
 ## Commands (from the repo root)
 
@@ -33,7 +33,9 @@ npm run hooks    # once per clone: install the pre-push hook that runs audit-cat
 - After `npm run srd` or `npm run pack`, run `npm run audit-catalog`, then read `reference/build/audit-report.txt`.
 - `AUDIT_UPDATE=1 npm run audit-catalog` accepts the current findings and grant hashes: it prints keys added, removed and changed, backs up the old list to `audit-known.json.bak`, and puts new keys in `todo`.
 - The known list `reference/audit-known.json` holds `accepted` (fine as they are), `todo` (real defects still to fix), each key with its note and a reason, and `grants` (a hash per entry). A green audit means nothing new, not a clean catalog: read `todo`.
-- The list is gitignored with the rest of `reference/` (it can quote PHB content), so it is not on GitHub or in CI.
+- The list is in the private outer repo with the rest of `reference/` (it can quote PHB content), so it is not in the app repo or in CI.
+- `class-no-spells`, `class-step-missing`, `class-feature-other-book`: a class that casts but no spell names, one without a step feature, and a later book's feature that every character of another book's class would get.
+- `reprint|<src>:<kind>` lists the entries the build dropped, `reprint-similar|<src>:<kind>` the names that share a rare word with an earlier entry's. The second is a hint, not a proof: a renamed reprint among them needs a `REPRINT_OF` row.
 - The README's "The catalog audit" and "How `npm run check-phb` works" sections describe both checks for the user.
 
 ### `scripts/`
@@ -41,16 +43,40 @@ npm run hooks    # once per clone: install the pre-push hook that runs audit-cat
 | Path | Role |
 |---|---|
 | `srd/` | `npm run srd`: SRD 5.2.1 text → `src/data/srd/`, `src/catalog/names.ts` |
-| `pack/` | `npm run pack`: `reference/` → `reference/build/phb-pack.json`. `reference.ts` is the one parser list (`parseReference`, used by the pack and the audit) |
+| `pack/` | `npm run pack`: `reference/` → `reference/build/phb-pack.json`. `reference.ts` holds `buildReference`, which the pack and the audit both use |
 | `audit/` | the catalog audit above |
 | `lib/` | helpers shared by `srd/` and `pack/` (overlays, text, writers) |
 | `check-phb.ts`, `hooks/pre-push` | the book-text leak check and the push hook |
 | `sw-source.ts` | service worker source, written to `dist/sw.js` by `vite.config.ts` |
 | `local/` | gitignored PHB-side tests that need `reference/`; they don't exist in CI or on a clone without it, so a green CI says nothing about them |
 
-### Arcana Unleashed in the pack
+### Books in the pack
 
-Arcana Unleashed (AU) goes into the same pack: `scripts/pack/parse-au.ts` reads `reference/arcana-unleashed/` (entries `src: 'au'`), overlays are `reference/authored/au-*.json`, and the four Vestige domains are whole entries in `reference/authored/entries/au-vestige-domains.json` (ids `feature/warlock/vestige-patron/<domain>-domain`, so they gate on the Warlock level). `scripts/pack/reference.ts` also holds `auBases` (AU weapons and armor copy their SRD base) and `checkAuIds` (an AU id the SRD has is a build error). AU text is under the same rule as PHB text: never in git or `dist/`; parser fixtures use invented text.
+All books go into one pack. `SOURCES` in `src/catalog/schema.ts` is the one table of books, in order of precedence: the first book that has an entry wins, the SRD and the PHB before all others. Only the PHB may set `replace: true`, which beats the SRD entry.
+
+`scripts/pack/reference.ts`:
+- `buildReference` parses the files (`parseReference`), adds the whole entries from `reference/authored/entries/`, then runs `dropReprints` and `bookBases`. The pack build and the audit both call it.
+- `dropReprints` leaves out a later book's entry whose id the SRD or an earlier book has, with its features or traits. `REPRINT_OF` names the reprints that have another name (its id → the id that is kept); a row that matches nothing stops the build.
+- `bookBases` gives a later book's weapons and armor the fields of their SRD base.
+- `PARSED` lists the books that have a parser. The audit's `parser-short` counts only these.
+- `checkRefs` stops the build on an id that no book has in a class's `spellList`, a grant's `spell` or `casts`, or a background's `feat`.
+
+Overlays are `reference/authored/*.json`. The file name says the book: `<src>-*.json`, or the PHB without a prefix. A file can't change another book's entry (`bookOverlays`).
+
+Arcana Unleashed (AU): `scripts/pack/parse-au.ts` reads `reference/arcana-unleashed/`. The four Vestige domains are whole entries in `reference/authored/entries/au-vestige-domains.json` (ids `feature/warlock/vestige-patron/<domain>-domain`, so they gate on the Warlock level).
+
+Every later book's text is under the same rule as PHB text: never in this repo or `dist/`. Parser fixtures use invented text.
+
+A class needs three features that the level engine finds by id: ids ending in `-subclass`, `/ability-score-improvement` and `/epic-boon`. A subclass pick with a name of its own ("Coven") is therefore still named `<Class> Subclass`, and its description says the book's word.
+
+Adding a book:
+1. A `SOURCES` row, placed by precedence.
+2. Its entries: a parser in `parseReference` (then add the book to `PARSED`), or whole entries in `reference/authored/entries/`.
+3. A word in `OPTION_KINDS` for a new kind of pick.
+4. Overlays in `reference/authored/<src>-*.json`.
+5. `npm run pack`.
+6. `npm run audit-catalog`: read `reprint` and `reprint-similar`, and add `REPRINT_OF` rows for renamed reprints.
+7. `npm run audit-catalog` again, until only findings to accept are left.
 
 Toolchain: Node 22+ (CI uses 22), React 19, Vite 8, TypeScript 7, Vitest 5. The app has no other runtime dependencies besides `@fontsource` (Fraunces and Figtree, latin subsets, bundled so they work offline).
 
@@ -81,7 +107,7 @@ Every push to `main` runs `.github/workflows/deploy.yml` (test → build → dep
 | `components/tabs/` | `ActionsTab`, `SpellsTab`, `InventoryTab`, `FeaturesTab` (features waiting for a later level sit in a folded "Later levels" group), `NotesTab` |
 | `components/ui.tsx` | Shared bits: icons, `RemoveButton` (tap twice to confirm), `ChoiceTile` (select button plus a sibling More button, both 44 px; `held` struck through, tapped out never in), `Stepper`, `applyCast`, form fields |
 | `styles.css` | Colour tokens on `:root` (Tabletop tokens, Midnight & candlelight), layout utilities, component classes |
-| `catalog/` | Rules catalog: `schema.ts` (entry types, grant vocabulary, id rule, `PHB_TO_SRD`, the one `DAMAGE_TYPES` list), `value.ts` (formulas and level tables), `merge.ts`/`load.ts` (SRD + PHB pack; a pack class whose id the SRD has gives the SRD class only `likes`, `complexity` and `stdArray`), `useCatalog.ts`, `flow.ts` (ChoiceFlow's answers as pure functions; `noCounts`/`noLinks` are the creator's modes), `copy.ts` (catalog entry → character: `addFromCatalog`, `blocksPick`, `resolveChoices`, `prereqMet`), `pack.ts`/`pack-db.ts` (PHB pack import, IndexedDB), generated `names.ts`. Options a pool offers (Eldritch Invocations, Maneuvers, Metamagic, AU Arcane Shots and Vestige domains) are `feature` entries with `of`, offered by `feature:of=<kind>` pools; `swapOn` is only for such pools. `slotLvl` (catalog spell grants only) becomes `Linked.minSlot`: the spell counts once the character has slots of that level (`highestSlot`, AU p.34). Entry `src` is `srd`, `phb` or `au` (AU entries show an AU tag) |
+| `catalog/` | Rules catalog: `schema.ts` (entry types, grant vocabulary, id rule, `PHB_TO_SRD`, the one `DAMAGE_TYPES` list, `SOURCES` and its `Src`, `OPTION_KINDS`), `value.ts` (formulas and level tables), `merge.ts`/`load.ts` (SRD + PHB pack; a pack class whose id the SRD has gives the SRD class only `likes`, `complexity` and `stdArray`; a class's `spellList` adds the class to those spells' `classes`, but a spell already on a sheet keeps the `classes` it had when it was added), `useCatalog.ts`, `flow.ts` (ChoiceFlow's answers as pure functions; `noCounts`/`noLinks` are the creator's modes), `copy.ts` (catalog entry → character: `addFromCatalog`, `blocksPick`, `resolveChoices`, `prereqMet`), `pack.ts`/`pack-db.ts` (PHB pack import, IndexedDB), generated `names.ts`. Options a pool offers (`OPTION_KINDS`: Eldritch Invocations, Maneuvers, Metamagic, AU Arcane Shots and Vestige domains) are `feature` entries with `of`, offered by `feature:of=<kind>` pools; `swapOn` is only for such pools. `slotLvl` (catalog spell grants only) becomes `Linked.minSlot`: the spell counts once the character has slots of that level (`highestSlot`, AU p.34). Entry `src` is a key of `SOURCES`, whose `tag` shows after the name (AU) |
 | `data/srd/` | SRD 5.2.1 data built by `npm run srd` (CC-BY-4.0, see `SRD-ATTRIBUTION.md`); loaded as its own chunk |
 
 Tests: `*.test.ts` sit next to the code (`logic.test.ts`, `logic.hp.test.ts`, `logic.spells.test.ts`, `logic.ac.test.ts`, `logic.grants.test.ts`, `hands.test.ts`, `actions.test.ts`, `inventory.test.ts`, `levelup.test.ts`, `migrate.test.ts`). Add one whenever rules behaviour changes, in the file of its topic. Shared helpers: `test-fixtures.ts` (items, `withClass`, the `make`/`sp`/`ac` shorthands, `noIds`) and `test-dom.ts` (happy-dom: `mount`, `tap`, `btn`, `label`, `type`). `fixtures/save-v<N>-*.json` are frozen saves: never regenerate or edit one.
@@ -92,17 +118,18 @@ Conventions:
 - Styling: CSS classes and tokens in `styles.css`. Inline `style` only for one-off or computed values. Icons are inline stroke SVGs, not emoji.
 - Touch targets are at least 44 px. Use real `<button>`/`<a>`/`<input>` elements, with `aria-label` on icon-only buttons.
 - Numbers show a real minus sign (`fmt()` → `−1`).
+- A comment explains the code on its own. Never point to a plan, spec or task number: those files go away. Book page citations stay.
 
 ## Storage and offline
 
-- localStorage keys: `dnd-index-v3` (`{active, list:[{id,name,info}]}`) and `dnd-sheet-v3:<id>` (one `Character` per key). `dnd-layout` (`auto`/`one`/`two`) is a per-device layout override, not part of a `Character` or the backup. `dnd-draft` (`{ v, step, answers, passed? }`, `DRAFT_VERSION` 1) holds the creator's one unfinished draft; not a `Character`, never in a backup; a draft that doesn't parse or has another `v` is dropped with a notice. `step` is a screen key (`'origin/background'`). `DRAFT_VERSION` stayed 1 for the string step, so an older offline copy discards a new draft as damaged (accepted).
+- localStorage keys: `dnd-index-v3` (`{active, list:[{id,name,info}]}`) and `dnd-sheet-v3:<id>` (one `Character` per key). `dnd-layout` (`auto`/`one`/`two`) is a per-device layout override, not part of a `Character` or the backup. `dnd-backup` (`YYYY-MM-DD`) is the local day of the last export of all characters, shown in the menu; per device, in no backup. `dnd-draft` (`{ v, step, answers, passed? }`, `DRAFT_VERSION` 1) holds the creator's one unfinished draft; not a `Character`, never in a backup; a draft that doesn't parse or has another `v` is dropped with a notice. `step` is a screen key (`'origin/background'`). `DRAFT_VERSION` stayed 1 for the string step, so an older offline copy discards a new draft as damaged (accepted).
 - Existing saves are merged over `blankCharacter()`, so a missing or damaged field reads as blank. Real saves exist, and the app writes `migrate()`'s result back on launch, so anything it drops is gone.
 - Adding a field: a new top-level key every save must have needs `blankCharacter()`, both samples, a type and a version step (the frozen v2 fixture lacks it and must load unchanged). A later key is optional instead: absent by default, copied by `migrate()`, cleaned by `normalize()`, read as `c.castFx ?? {}`; `castFx` and `creatures` are not in `blankCharacter()` or the samples (an older offline copy drops them, accepted). A new optional field needs no version, but add it to its field table (`SPELL_FIELDS`, `ITEM_FIELDS`, `ATTACK_FIELDS`, `FEATURE_FIELDS`, `CREATURE_FIELDS`) so `migrate()` checks it (a bad value goes, never the entry).
 - Version bump: reshaping, renaming or removing a saved field, or changing a value list `migrate()` checks (grant kinds and fields, `PROF_CATS`, defense kinds…), needs: bump `SAVE_VERSION` in `defaults.ts`, add `STEPS[old]` in `migrate.ts` (old save → new, before the repair), add a fixture of the new format in `src/fixtures/`, and keep every old fixture passing. A save without `v` is version 1. Save v2 (`SAVE_VERSION` 2, fixture `save-v2-multiclass.json`) replaced `ch.cls/sub/level/hdDie/prepMax` with `classes` (`ClassRow`; the first row is the starting class, the character level is their sum), `levels` (`LevelRecord` history, oldest first; `base` records cannot be undone; records that don't add up to the rows collapse to one base record with a notice), `conBase` (the CON modifier already inside `maxHp`/`origHp`), `hdUsed` per die size and the Pact pool (`pactMax`/`pactLvl`/`pactUsed`). Grants from a class row use `from: 'class:<row id>'`.
 - `load()` keeps the raw text of a v1 save in `<key>:unreadable` before its first (one-way) upgrade, and does the same for a save with a `v` above `SAVE_VERSION` (a newer app's, opened by an older offline copy), with a notice.
 - Entries that can be granted carry `from` (and `srcKind`/`srcName`, `when`, `minLvl`, `minSlot`, `needEq`/`needAtt`, `linked`); grants that aren't entries of a list live in `c.grants`.
 - Backup file: `{app:'dnd-character-sheet', version:1, exportedAt, characters:[Character…], unreadable?:[{key,text}…]}`. A sheet key holding anything but a character opens blank with a notice, after its raw text is copied once to `dnd-sheet-v3:<id>:unreadable` (never listed as a character, kept when the character is deleted; a backup carries it, import ignores it). `initialStore()` lists every sheet key, so a damaged index loses no character. Launch: with no character of your own the welcome screen opens (`Store.c` null, `EMPTY_STORE`; `persistStore` then writes only the index with `active: ''`, and `update` does nothing); else an open example reopens, else the last character of your own. Import adds characters next to the existing ones (new ids). Export uses the share sheet on iPad, or a download elsewhere.
-- Cast results (spec 2026-11-07): `castSpell`, `castFree`, `castFromItem`, `castRitual` return `null` when the rules refuse the cast and a patch (possibly `{}`) when it happened; `castFromScroll` returns `null` instead of `c`. `refundFree` is the free-cast give-back at 0. A caller that acts on success (the summon step) computes the cast from the render's `c` in the click handler and applies it as a plain patch (`applyCast` in `ui.tsx`), never inside an `update` function.
+- Cast results: `castSpell`, `castFree`, `castFromItem`, `castRitual` return `null` when the rules refuse the cast and a patch (possibly `{}`) when it happened; `castFromScroll` returns `null` instead of `c`. `refundFree` is the free-cast give-back at 0. A caller that acts on success (the summon step) computes the cast from the render's `c` in the click handler and applies it as a plain patch (`applyCast` in `ui.tsx`), never inside an `update` function.
 - An inline plugin in `vite.config.ts` writes `dist/sw.js` from `scripts/sw-source.ts` (tested in `sw-source.test.ts`). That service worker precaches every built file plus `public/` files (listed in `PUBLIC_FILES`). Pages load network-first, and an error page or a failed fetch falls back to the cached page; only a worker's install writes the offline copy, so it always matches its files. Hashed assets are served cache-first. Add new `public/` files to `PUBLIC_FILES`.
 
 ## Rules reference

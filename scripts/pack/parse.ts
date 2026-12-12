@@ -1,11 +1,12 @@
 // reference/ markdown (PHB 2024, condensed) → catalog entries with src 'phb'. Descriptions are the condensed
-// reference/ text, never the OCR file. Grants come from reference/authored/ (gitignored), applied by build.ts.
+// reference/ text, never the OCR file. Grants come from reference/authored/ (outside this public repo), applied by build.ts.
 import {
   catalogId, SCHEMA_STANDARD_ARRAY, slug, type BackgroundEntry, type ChoiceSpec, type ClassEntry, type Entry, type FeatEntry, type FeatureEntry, type ItemEntry,
   type SpeciesEntry, type SpellEntry, type SubclassEntry, type TraitEntry
 } from '../../src/catalog/schema.ts';
 import type { Ability, ArmorKind } from '../../src/types.ts';
 import { skillKey } from '../lib/skills.ts';
+import { CITES } from '../lib/text.ts';
 import { optionPrereq, profList, toolsOf } from '../srd/classes.ts';
 import { playName, pounds, weaponProps } from '../srd/items.ts';
 import { ABIL_ALT, DAMAGE_ALT } from '../srd/spells.ts';
@@ -13,14 +14,15 @@ import { ABIL_ALT, DAMAGE_ALT } from '../srd/spells.ts';
 const ABILITY: Record<string, Ability> = { str: 'str', dex: 'dex', con: 'con', int: 'int', wis: 'wis', cha: 'cha' };
 export const ab = (name: string) => ABILITY[name.trim().slice(0, 3).toLowerCase()];
 // Markdown markup and page citations out: bullets, bold, italics and "(PHB p.97)" or "(AU p.13)".
-export const clean = (l: string) => l.replace(/^\s*- /, '').replace(/^#+\s*/, '').replace(/\*\*/g, '').replace(/\*/g, '').replace(/\s*\((?:PHB|AU) p\.[^)]*\)/g, '').trim();
+const CITE = new RegExp(`\\s*\\((?:${CITES}) p\\.[^)]*\\)`, 'g');
+export const clean = (l: string) => l.replace(/^\s*- /, '').replace(/^#+\s*/, '').replace(/\*\*/g, '').replace(/\*/g, '').replace(CITE, '').trim();
 
 // A block's lines as plain text lines: a table row's cells joined, its rule row dropped. The app shows text as typed.
 export const plain = (lines: string[]) => lines.filter((l) => l.trim() && !/^\s*\|[\s|:-]+\|\s*$/.test(l) && l.trim() !== '---')
   .map((l) => (l.trim().startsWith('|') ? l.trim().slice(1, -1).split('|').map((c) => clean(c)).join(' — ') : clean(l)));
 
 export interface Block { title: string; depth: number; lines: string[] }
-const HEAD = /^(#{1,4}) (.+?)(?: \((?:PHB|AU) p\.\d+[^)]*\))?\s*$/;
+const HEAD = new RegExp(`^(#{1,4}) (.+?)(?: \\((?:${CITES}) p\\.\\d+[^)]*\\))?\\s*$`);
 // The document split at every heading; each block holds the lines up to the next heading of any depth.
 export function blocks(md: string): Block[] {
   const out: Block[] = [];

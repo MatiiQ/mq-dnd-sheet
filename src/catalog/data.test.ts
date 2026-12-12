@@ -161,7 +161,7 @@ describe('SRD classes', () => {
   });
 });
 
-// The audit's pattern checks (plan 7, Task 12): a rebuild can't bring a fixed problem back. Each allow-list names the
+// The audit's pattern checks: a rebuild can't bring a fixed problem back. Each allow-list names the
 // entries that are right by design, with the reason.
 describe('SRD data patterns', () => {
   const sps = spells as SpellEntry[], its = items as ItemEntry[];
@@ -225,8 +225,8 @@ describe('SRD data patterns', () => {
   });
 });
 
-// The examples are rebuilt from defaults.ts on every open, so their copied catalog fields don't follow a rebuild
-// (plan 7, Task 13). The entry's dice is the spell's dmg; an item's charges are its max (or maxV). The spell's `dice`
+// The examples are rebuilt from defaults.ts on every open, so their copied catalog fields don't follow a rebuild.
+// The entry's dice is the spell's dmg; an item's charges are its max (or maxV). The spell's `dice`
 // is a hand-written row summary in the examples, left out.
 describe('the examples match the catalog’s copied fields', () => {
   const byId = new Map(all.map((e) => [e.id, e]));

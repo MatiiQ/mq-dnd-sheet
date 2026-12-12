@@ -192,8 +192,24 @@ export function rawBackup() {
   return backup([...new Set([...ids, ...sheetIds()])].map((id) => readJSON(sheetKey(String(id)))).filter(isObj), unreadableSheets());
 }
 
+// The local day all characters were last exported from this device (YYYY-MM-DD). Per device, in no backup. It says the
+// file was handed over, not that it was kept.
+const BACKUP_KEY = 'dnd-backup';
+function markBackup() {
+  const d = new Date(), two = (n: number) => String(n).padStart(2, '0');
+  try { localStorage.setItem(BACKUP_KEY, `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`); } catch { /* storage full or blocked: the backup itself went through */ }
+}
+// That day as the menu shows it (12 Dec 2026), or null without a readable one.
+export function lastBackup(): string | null {
+  let day: string | null;
+  try { day = localStorage.getItem(BACKUP_KEY); } catch { return null; }
+  const d = new Date(day && /^\d{4}-\d\d-\d\d$/.test(day) ? day : NaN);
+  // A date without a time is UTC midnight, so it is shown in UTC: west of it, local time would be the day before.
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
 // Offers a backup file: the share sheet on a touch device that can share it (iPad: Save to Files / iCloud Drive), a download elsewhere.
-// With a character's name, the file is named after it. Resolves to what happened, or null if the user cancelled the share sheet.
+// With a character's name, the file is named after it; without one it holds them all, and the day is kept (lastBackup). Resolves to what happened, or null if the user cancelled the share sheet.
 export async function saveBackupFile(data: unknown, name?: string): Promise<string | null> {
   const json = JSON.stringify(data, null, 2);
   const label = name === undefined ? 'backup' : slug(name) || 'character';
@@ -201,7 +217,7 @@ export async function saveBackupFile(data: unknown, name?: string): Promise<stri
   const file = new File([json], fileName, { type: 'application/json' });
   // Touch screens only: on a Mac, Safari's share menu offers no way to save the file.
   if (globalThis.matchMedia?.('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); return 'Backup shared.'; } catch (e) {
+    try { await navigator.share({ files: [file] }); if (name === undefined) markBackup(); return 'Backup shared.'; } catch (e) {
       if ((e as DOMException)?.name === 'AbortError') return null;
       // Any other failure falls through to the download below.
     }
@@ -210,6 +226,7 @@ export async function saveBackupFile(data: unknown, name?: string): Promise<stri
   const a = document.createElement('a');
   a.href = url; a.download = fileName; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  if (name === undefined) markBackup();
   return 'Backup downloaded.';
 }
 

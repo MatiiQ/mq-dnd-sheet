@@ -280,7 +280,7 @@ describe('a spent Spell Scroll', () => {
   });
 });
 
-describe('effectApplies (spec 2026-11-10 §2.8)', () => {
+describe('effectApplies', () => {
   it('Rage switched on applies', () => {
     const c: Character = { ...blankCharacter(), feats: [feat('rage')], effectsOn: ['feature:rage'],
       grants: [{ id: 'g', kind: 'dmgBonus', name: 'Rage', val: '2', when: 'active', from: 'feature:rage' }] };
@@ -295,7 +295,7 @@ describe('effectApplies (spec 2026-11-10 §2.8)', () => {
   });
 });
 
-describe('laterLevel (spec 2026-11-10 §2.6)', () => {
+describe('laterLevel', () => {
   it('a feature from level 5 waits at level 1, not at level 5', () => {
     const x: Feature = { ...feat('lf'), minLvl: 5 };
     expect(laterLevel(withClass({ ...blankCharacter(), feats: [x] }, { lvl: 1 }), x)).toBe(5);

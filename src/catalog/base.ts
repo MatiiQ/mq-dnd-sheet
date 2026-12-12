@@ -1,5 +1,5 @@
 // The base copy rule for a magic weapon or armor, shared by the SRD builder (a fixed base, copyBase) and the add flow (a
-// base the player chooses, plan 7). Node runs this file from the builder, so it imports types only.
+// base the player chooses). Node runs this file from the builder, so it imports types only.
 import type { ItemEntry } from './schema.ts';
 
 export const WEAPON_FIELDS = ['wcat', 'wrange', 'dmg', 'dtype', 'props', 'thrown', 'vers', 'ammo', 'mastery'] as const;

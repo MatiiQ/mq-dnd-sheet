@@ -1,25 +1,29 @@
-// The PHB (and Arcana Unleashed) pack file built by `npm run pack` and imported from the menu: checked before anything is stored.
+// The pack file (the PHB and later books) built by `npm run pack` and imported from the menu: checked before anything is stored.
 import { rekeyPack } from './merge';
-import { KINDS, validateEntry, type Entry, type Kind } from './schema';
+import { isObj, KINDS, SOURCES, validateEntry, type Entry, type Kind } from './schema';
 
 export type PackResult = { ok: true; entries: Entry[] } | { ok: false; error: string };
 
-// Header first, then re-keying with today's aliases, then every entry; two entries re-keyed onto one id reject the file.
+const UPDATE = 'If the app is older than the data, update the app first.';
+
+// Header first, then the books, then re-keying with today's aliases, then every entry; two entries re-keyed onto one id reject the file.
 export function parsePackFile(text: string): PackResult {
   let data: unknown;
   try { data = JSON.parse(text); } catch { return { ok: false, error: 'This file isn’t valid JSON. It may be incomplete; send it again.' }; }
   const d = (typeof data === 'object' && data !== null ? data : {}) as Record<string, unknown>;
   if (d.app !== 'dnd-character-sheet' || d.kind !== 'catalog-pack') {
-    return { ok: false, error: Array.isArray(d.characters) ? 'This is a character backup, not PHB or Arcana Unleashed data. Import it under Backup.' : 'This file isn’t PHB or Arcana Unleashed data for this app.' };
+    return { ok: false, error: Array.isArray(d.characters) ? 'This is a character backup, not book data. Import it under Backup.' : 'This file isn’t book data for this app.' };
   }
   if (d.version !== 1) return { ok: false, error: `This data is version ${String(d.version)}; this app reads version 1. Build it again with npm run pack.` };
   if (!Array.isArray(d.entries)) return { ok: false, error: 'This data file has no entries.' };
+  const unknown = d.entries.map((e) => (isObj(e) ? e.src : undefined)).find((src) => typeof src === 'string' && !Object.hasOwn(SOURCES, src));
+  if (unknown !== undefined) return { ok: false, error: `This data has a book this version of the app doesn’t know (${unknown}). Open the app online to update it, then import again.` };
   let entries: Entry[];
-  try { entries = rekeyPack(d.entries as Entry[]); } catch { return { ok: false, error: 'The data has a broken entry.' }; }
+  try { entries = rekeyPack(d.entries as Entry[]); } catch { return { ok: false, error: `The data has a broken entry. ${UPDATE}` }; }
   for (const e of entries) {
     const errs = validateEntry(e);
-    if (errs.length) return { ok: false, error: `The data has a broken entry: ${errs[0]}` };
-    if (e.src !== 'phb' && e.src !== 'au') return { ok: false, error: `${e.id} isn’t PHB or Arcana Unleashed data.` };
+    if (errs.length) return { ok: false, error: `The data has a broken entry: ${errs[0]}. ${UPDATE}` };
+    if (e.src === 'srd') return { ok: false, error: `${e.id} isn’t book data.` };
   }
   const ids = entries.map((e) => e.id);
   const dup = ids.find((id, i) => ids.indexOf(id) !== i);
@@ -36,6 +40,6 @@ const PLURAL: Record<Kind, [string, string]> = {
 export function packSummary(entries: Entry[]): string {
   const kinds = (list: Entry[]) => KINDS.map((k) => [k, list.filter((e) => e.kind === k).length] as const).filter(([, n]) => n)
     .map(([k, n]) => `${n} ${PLURAL[k][n === 1 ? 0 : 1]}`).join(', ');
-  const phb = kinds(entries.filter((e) => e.src === 'phb')), au = kinds(entries.filter((e) => e.src === 'au'));
-  return [phb && `PHB data: ${phb}`, au && `Arcana Unleashed: ${au}`].filter(Boolean).join(' · ') + ' loaded';
+  return Object.entries(SOURCES).map(([src, { name }]) => [name, kinds(entries.filter((e) => e.src === src))]).filter(([, text]) => text)
+    .map(([name, text]) => `${name}: ${text}`).join(' · ') + ' loaded';
 }

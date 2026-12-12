@@ -105,7 +105,7 @@ describe('uncontrolled ChoiceFlow', () => {
   });
 });
 
-// ---- Controlled mode (creator fixes, Task 10) ----
+// ---- Controlled mode ----
 const ctxValue = (c: Character = blankCharacter()) => ({ c, update: () => {}, edit: false, form: null, setForm: () => {}, focus: null, reveal: () => {}, markFocusUsed: () => {} });
 const Ctx = ({ children }: { children: ReactNode }) => <Sheet.Provider value={ctxValue()}>{children}</Sheet.Provider>;
 const two: Entry = { id: 'feat/two-choices', kind: 'feat', name: 'Two Choices', src: 'srd', desc: '', cat: 'general', grants: [
@@ -184,7 +184,7 @@ describe('spellAbilityDefault', () => {
   });
 });
 
-describe('ChoiceFlow controlled heading and order options (spec 2026-11-10 §1.5, §1.6)', () => {
+describe('ChoiceFlow controlled heading and order options', () => {
   const show = (id: string, at: string) => mount(<Ctx><ChoiceFlow entry={cat.byId.get(id)!} cat={cat} at={at} answers={{}} onAnswers={() => {}} onDone={() => {}} onCancel={() => {}} /></Ctx>);
   const heading = () => [document.querySelector('.choice-flow h4')!.textContent, document.querySelector('.choice-flow')!.getAttribute('aria-label')];
   it('a choice named like its entry shows the name once', () => {

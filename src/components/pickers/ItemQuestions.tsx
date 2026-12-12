@@ -3,7 +3,7 @@ import { itemQuestions, type ItemAnswers, type ItemQuestion } from '../../catalo
 import type { Catalog } from '../../catalog/merge';
 import type { Entry } from '../../catalog/schema';
 
-// The item questions of the add flow (plan 7), after ChoiceFlow's steps, one step per question in the order base,
+// The item questions of the add flow, after ChoiceFlow's steps, one step per question in the order base,
 // bonus, charges, with ChoiceFlow's Back/Next/Add frame. Back on the first question goes back to ChoiceFlow (onBack).
 export function ItemQuestions({ entry, cat, onDone, onBack, onCancel }: {
   entry: Entry; cat: Catalog; onDone: (item: ItemAnswers) => void; onBack: () => void; onCancel: () => void;

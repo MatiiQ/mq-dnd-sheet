@@ -3,7 +3,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sampleCharacter } from './defaults';
 import { mount } from './test-dom';
-import { initialStore, saveBackupFile, useCharacters, type CharacterStore } from './storage';
+import { initialStore, lastBackup, saveBackupFile, useCharacters, type CharacterStore } from './storage';
 
 let store: CharacterStore;
 function Probe() { store = useCharacters(); return null; }
@@ -83,6 +83,7 @@ describe('saveBackupFile', () => {
   let coarse = true;
   beforeEach(() => {
     coarse = true;
+    localStorage.removeItem('dnd-backup');
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(pointer: coarse)' && coarse }));
     click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     URL.createObjectURL = vi.fn(() => 'blob:x');
@@ -90,6 +91,33 @@ describe('saveBackupFile', () => {
   });
   afterEach(() => { delete nav.canShare; delete nav.share; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+  describe('the date of the last full backup', () => {
+    beforeEach(() => { vi.stubEnv('TZ', 'America/Los_Angeles'); vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-13T02:00:00Z')); });
+    afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
+    it('is the local day of a full export, downloaded or shared', async () => {
+      expect(lastBackup()).toBeNull();
+      await saveBackupFile({});
+      expect([localStorage.getItem('dnd-backup'), lastBackup()]).toEqual(['2026-12-12', '12 Dec 2026']);
+      localStorage.removeItem('dnd-backup');
+      nav.canShare = () => true; nav.share = async () => {};
+      await saveBackupFile({});
+      expect(lastBackup()).toBe('12 Dec 2026');
+    });
+    it('is not written by a single export or a cancelled share', async () => {
+      await saveBackupFile({}, 'Ilyra');
+      nav.canShare = () => true; nav.share = async () => { throw new DOMException('cancelled', 'AbortError'); };
+      await saveBackupFile({});
+      expect(localStorage.getItem('dnd-backup')).toBeNull();
+    });
+    it('reads a damaged value or blocked storage as none, and a failed write is ignored', async () => {
+      for (const bad of ['yesterday', '', '2026-99-99']) { localStorage.setItem('dnd-backup', bad); expect(lastBackup()).toBeNull(); }
+      // happy-dom's localStorage doesn't call Storage.prototype, so the whole object is swapped.
+      const blocked = () => { throw new Error('blocked'); };
+      vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked });
+      expect(lastBackup()).toBeNull();
+      expect(await saveBackupFile({})).toBe('Backup downloaded.');
+    });
+  });
   it('shares a backup on iPad', async () => {
     nav.canShare = () => true;
     nav.share = vi.fn(async () => {});

@@ -292,7 +292,7 @@ describe('answers and draft', () => {
   });
 });
 
-// ---- The screen list (creator fixes, Task 14) ----
+// ---- The screen list ----
 // base() with both languages chosen, so every Origin screen is ready.
 const full = (p: Partial<CreatorAnswers> = {}): CreatorAnswers => base({ languages: ['Elvish', 'Dwarvish'], ...p });
 const opt = (id: string, name: string, ab: 'str' | 'dex' | 'con'): GrantSpec => ({ id, kind: 'abil', name, ab, val: '1', cap: 20 });
@@ -542,7 +542,7 @@ describe('navigation', () => {
   });
 });
 
-describe('no-class notice and Stepper ticks (spec 2026-11-10 §1.1, §1.2)', () => {
+describe('no-class notice and Stepper ticks', () => {
   const keysOf = (r: ReturnType<typeof creatorScreens>, stage: string) => r.screens.filter((x) => x.stage === stage).map((x) => x.key);
   it('an empty class adds no notice; an unknown one does', () => {
     expect(replayOrigin(cat, { ...full(), cls: '' }).dropped.some((d) => d.includes('Class:'))).toBe(false);
@@ -607,7 +607,7 @@ describe('no-class notice and Stepper ticks (spec 2026-11-10 §1.1, §1.2)', () 
   });
 });
 
-describe('origin screens sharing a title (spec 2026-11-10 §1.5)', () => {
+describe('origin screens sharing a title', () => {
   const srd = mergeCatalog(srdEntries, null);
   const titles = (bg: string, lineage: string) => {
     const a: CreatorAnswers = { cls: 'class/fighter', start: 1, background: bg, bgFlow: {}, species: 'species/elf',

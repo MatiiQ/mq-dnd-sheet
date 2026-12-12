@@ -31,8 +31,8 @@ it('accepts au entries', () => {
   const feat = { id: 'feat/a', kind: 'feat', name: 'a', src: 'au', desc: 'x', cat: 'general', grants: [] } as Entry;
   expect(parsePackFile(file([validEntry, feat]))).toMatchObject({ ok: true, entries: [validEntry, feat] });
 });
-it('rejects srd, names PHB and Arcana Unleashed', () => {
-  expect(parsePackFile(file([{ ...validEntry, src: 'srd' }]))).toEqual({ ok: false, error: `${validEntry.id} isn’t PHB or Arcana Unleashed data.` });
+it('rejects srd', () => {
+  expect(parsePackFile(file([{ ...validEntry, src: 'srd' }]))).toEqual({ ok: false, error: `${validEntry.id} isn’t book data.` });
 });
 it('packSummary counts AU apart', () => {
   const au = { ...validEntry, id: 'spell/c', name: 'c', src: 'au' } as Entry;
@@ -41,4 +41,23 @@ it('packSummary counts AU apart', () => {
   expect(packSummary([validEntry, phb2, au, auFeat])).toBe('PHB data: 2 spells · Arcana Unleashed: 1 spell, 1 feat loaded');
   expect(packSummary([validEntry, phb2])).toBe('PHB data: 2 spells loaded');
   expect(packSummary([au])).toBe('Arcana Unleashed: 1 spell loaded');
+});
+const UPDATE = 'If the app is older than the data, update the app first.';
+it('an unknown book asks for an app update, before the entry is checked', () => {
+  // The second entry is broken too: the book is what the player needs to hear about.
+  expect(parsePackFile(file([validEntry, { id: 'x', src: 'tce' }]))).toEqual({ ok: false,
+    error: 'This data has a book this version of the app doesn’t know (tce). Open the app online to update it, then import again.' });
+  expect(parsePackFile(file([{ ...validEntry, src: 'toString' }]))).toMatchObject({ ok: false, error: expect.stringContaining('(toString)') });
+});
+it('any other broken entry says to update an older app', () => {
+  const { src: _, ...noSrc } = validEntry;
+  for (const bad of [noSrc, { ...validEntry, lvl: 99 }, null]) {
+    const r = parsePackFile(file([bad]));
+    expect(r.ok).toBe(false);
+    if (!r.ok) { expect(r.error).toMatch(/^The data has a broken entry/); expect(r.error.endsWith(' ' + UPDATE)).toBe(true); }
+  }
+});
+it('names book data when the file is something else', () => {
+  expect(parsePackFile('{"app":"dnd-character-sheet","version":1,"characters":[]}')).toEqual({ ok: false, error: 'This is a character backup, not book data. Import it under Backup.' });
+  expect(parsePackFile('{}')).toEqual({ ok: false, error: 'This file isn’t book data for this app.' });
 });

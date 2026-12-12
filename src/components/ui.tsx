@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type ReactNode } from 'react';
-import { DAMAGE_TYPES } from '../catalog/schema';
+import { DAMAGE_TYPES, SOURCES, type Src } from '../catalog/schema';
 import { effectCanTargetOther, inactiveReason } from '../links';
 import { acCanTargetOther, castFree, castFromItem, castFromScroll, refundFree, castLevelOf, clamp, fmt, freeCastsOf, itemOfSpell, ORDINAL, scrollOf, toggleAcTarget, toggleEffect, type AcPart } from '../logic';
 import { useSheet } from '../sheet';
@@ -347,9 +347,11 @@ export function TextField({ label, value, onChange, placeholder, style, list }: 
 // The start of a text (lives in catalog/copy.ts, which may not import components).
 export { firstSentence } from '../catalog/copy';
 
-// "AU" after a catalog entry's name when it comes from Arcana Unleashed; nothing otherwise. Text, so no aria-label.
+// The book's tag ("AU") after a catalog entry's name; nothing for a book without one. A stored pack isn't checked again
+// when it loads, so src can be a book the table lacks. Text, so no aria-label.
 export function SrcTag({ src }: { src?: string }) {
-  return src === 'au' ? <span className="src-tag">AU</span> : null;
+  const tag = SOURCES[src as Src]?.tag;
+  return tag ? <span className="src-tag">{tag}</span> : null;
 }
 
 // One option as a tile: a select button (aria-pressed) and, beside it, a More button that opens the long text. No

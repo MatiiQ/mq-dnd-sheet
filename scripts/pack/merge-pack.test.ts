@@ -1,4 +1,4 @@
-// Reads the local PHB pack (reference/build/phb-pack.json, gitignored), so it runs only where the pack was built.
+// Reads the local PHB pack (reference/build/phb-pack.json, outside this public repo), so it runs only where the pack was built.
 import { existsSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import srdEntries from '../../src/data/srd/index.ts';

@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { auBases, checkAuIds, parseReference } from './reference.ts';
-import type { Entry } from '../../src/catalog/schema.ts';
+import { bookBases, buildReference, checkRefs, dropReprints, parseReference } from './reference.ts';
+import { SOURCES, type Entry } from '../../src/catalog/schema.ts';
+import srdEntries from '../../src/data/srd/index.ts';
+
+// A book after AU, for the order of books. Vitest loads modules per test file, so the row stays in this file.
+(SOURCES as Record<string, unknown>).zzz = { name: 'Test Book', tag: 'ZZ', cite: 'ZZ' };
 
 const fx = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8');
 // The reference/ paths the parsers read, mapped to the committed fixtures (invented text in the same layouts).
@@ -29,22 +33,101 @@ describe('parseReference', () => {
   });
 });
 
-describe('checkAuIds', () => {
-  const e = (id: string, src: 'phb' | 'au') => ({ id, src }) as Entry;
-  it('throws on an Arcana Unleashed id the SRD has, never on a PHB one', () => {
-    expect(() => checkAuIds([e('spell/a', 'phb'), e('spell/b', 'au')], new Set(['spell/a']))).not.toThrow();
-    expect(() => checkAuIds([e('spell/a', 'au'), e('feat/c', 'au')], new Set(['spell/a', 'feat/c']))).toThrow('Arcana Unleashed ids the SRD has: spell/a, feat/c');
+describe('dropReprints', () => {
+  const e = (id: string, src: string, extra: object = {}) => ({ id, kind: id.split('/')[0], name: id, src, ...extra }) as unknown as Entry;
+  const run = (entries: Entry[], srd: string[] = [], renamed: Record<string, string> = {}) => {
+    const r = dropReprints(entries, new Set(srd), renamed);
+    return { kept: r.kept.map((x) => `${x.src} ${x.id}`), dropped: r.reprints.map((x) => `${x.entry.src} ${x.entry.id}` + (x.of ? ` → ${x.of}` : '')) };
+  };
+  it('drops a later book’s entry whose id the SRD or an earlier book has', () => {
+    expect(run([e('spell/a', 'au'), e('spell/b', 'phb'), e('spell/b', 'au'), e('spell/c', 'au')], ['spell/a']))
+      .toEqual({ kept: ['phb spell/b', 'au spell/c'], dropped: ['au spell/a', 'au spell/b'] });
+  });
+  it('keeps a PHB entry with an SRD id', () => {
+    expect(run([e('spell/a', 'phb')], ['spell/a'])).toEqual({ kept: ['phb spell/a'], dropped: [] });
+  });
+  it('lets the first book in the table win, whatever the order of the list', () => {
+    expect(run([e('spell/a', 'zzz'), e('spell/a', 'au')])).toEqual({ kept: ['au spell/a'], dropped: ['zzz spell/a'] });
+  });
+  it('a dropped subclass takes its features, of its own book only', () => {
+    const f = (name: string, src: string) => e(`feature/ranger/stalker/${name}`, src, { cls: 'ranger', sub: 'stalker' }), s = (src: string) => e('subclass/ranger/stalker', src, { cls: 'ranger' });
+    expect(run([s('phb'), f('new', 'phb'), s('zzz'), f('old', 'zzz'), f('extra', 'au')])).toEqual({
+      kept: ['phb subclass/ranger/stalker', 'phb feature/ranger/stalker/new', 'au feature/ranger/stalker/extra'],
+      dropped: ['zzz subclass/ranger/stalker', 'zzz feature/ranger/stalker/old'] });
+  });
+  it('a dropped class takes only its features without a subclass', () => {
+    expect(run([e('class/tinker', 'zzz'), e('feature/tinker/own', 'zzz', { cls: 'tinker' }), e('feature/tinker/smith/deep', 'zzz', { cls: 'tinker', sub: 'smith' }), e('class/tinker', 'au')]))
+      .toEqual({ kept: ['zzz feature/tinker/smith/deep', 'au class/tinker'], dropped: ['zzz class/tinker', 'zzz feature/tinker/own'] });
+  });
+  it('a dropped species takes its traits', () => {
+    expect(run([e('species/elf', 'zzz'), e('trait/elf/keen', 'zzz', { species: 'elf' })], ['species/elf'])).toEqual({ kept: [], dropped: ['zzz species/elf', 'zzz trait/elf/keen'] });
+  });
+  it('a renamed subclass goes with its features, found by its own slug', () => {
+    const kept = 'subclass/druid/circle-of-the-stars', old = 'subclass/druid/circle-of-stars';
+    expect(run([e(kept, 'phb', { cls: 'druid' }), e(old, 'zzz', { cls: 'druid' }), e('feature/druid/circle-of-stars/map', 'zzz', { cls: 'druid', sub: 'circle-of-stars' })], [], { [old]: kept }))
+      .toEqual({ kept: [`phb ${kept}`], dropped: [`zzz ${old} → ${kept}`, 'zzz feature/druid/circle-of-stars/map'] });
+  });
+  it('refuses the same id twice in one book', () => {
+    for (const src of ['zzz', 'phb']) expect(() => run([e('spell/a', src), e('spell/a', src)])).toThrow(`${src} has spell/a twice`);
+  });
+  it('refuses replace in a later book', () => {
+    expect(() => run([e('spell/a', 'au', { replace: true })])).toThrow('spell/a: only the PHB may use replace');
+  });
+  it('names an entry whose source is missing, misspelled or the SRD, never drops it', () => {
+    expect(() => run([e('spell/a', 'tcee')])).toThrow('spell/a: unknown source tcee');
+    expect(() => run([e('spell/a', undefined as unknown as string)])).toThrow('spell/a: unknown source undefined');
+    for (const srd of [['spell/a'], []]) expect(() => run([e('spell/a', 'srd')], srd)).toThrow('spell/a: SRD entries don\'t belong in the pack');
+  });
+  it('refuses a rename row whose left id no later book has, or whose right id no earlier book has', () => {
+    expect(() => run([e('spell/a', 'phb'), e('spell/x', 'phb')], [], { 'spell/x': 'spell/a' })).toThrow('REPRINT_OF: no book has spell/x');
+    expect(() => run([e('spell/b', 'zzz')], [], { 'spell/b': 'spell/y' })).toThrow('REPRINT_OF: spell/b → spell/y, which no earlier book has');
+    expect(() => run([e('spell/b', 'au'), e('spell/y', 'zzz')], [], { 'spell/b': 'spell/y' })).toThrow('REPRINT_OF: spell/b → spell/y, which no earlier book has');
   });
 });
 
-describe('auBases', () => {
+describe('buildReference', () => {
+  it('adds the authored entries, leaves them out of the parsed list, and drops their reprints', () => {
+    const before = parseReference(read, list), taken = before.find((e) => e.kind === 'spell' && e.src === 'phb')!;
+    const own = { ...taken, id: 'spell/invented-chime', name: 'Invented Chime', src: 'zzz' }, reprint = { ...taken, src: 'zzz' };
+    const out = buildReference((p) => (p === 'authored/entries/one.json' ? JSON.stringify([own, reprint]) : read(p)), (d) => (d === 'authored/entries/' ? ['one.json'] : list(d)), srdEntries);
+    const ids = (es: Entry[]) => es.map((e) => `${e.src} ${e.id}`), all = ids(before);
+    expect(ids(out.parsed)).toEqual(all);
+    expect(ids(out.entries)).toEqual([...all, 'zzz spell/invented-chime']);
+    expect(ids(out.reprints.map((r) => r.entry))).toEqual([`zzz ${taken.id}`]);
+  });
+  it('refuses a new entry that has another entry’s id, instead of dropping it as a reprint', () => {
+    const taken = parseReference(read, list).find((e) => e.kind === 'spell' && e.src === 'phb')!;
+    const wrong = { ...taken, name: 'Invented Chime', src: 'zzz' };
+    expect(() => buildReference((p) => (p === 'authored/entries/one.json' ? JSON.stringify([wrong]) : read(p)), (d) => (d === 'authored/entries/' ? ['one.json'] : list(d)), srdEntries))
+      .toThrow(`${taken.id}: id should be spell/invented-chime`);
+  });
+});
+
+describe('bookBases', () => {
   const dagger = { id: 'item/dagger', kind: 'item', name: 'Dagger', src: 'srd', desc: '', cat: 'weapon', dmg: '1d4', dtype: 'Piercing' } as unknown as Entry;
-  it('gives an AU item the fields of the SRD item it names, and leaves the rest alone', () => {
+  it('gives a later book’s item the fields of the SRD item it names, and leaves the rest alone', () => {
     const knife = { id: 'item/tin-knife', kind: 'item', name: 'Tin Knife', src: 'au', desc: '', cat: 'magic', base: 'item/dagger' } as unknown as Entry;
+    const later = { ...knife, id: 'item/tin-dirk', name: 'Tin Dirk', src: 'zzz' } as unknown as Entry;
     const spellE = { id: 'spell/x', kind: 'spell', name: 'X', src: 'au' } as unknown as Entry;
-    const out = auBases([spellE, knife], [dagger]);
+    const out = bookBases([spellE, knife, later], [dagger]);
     expect(out[0]).toBe(spellE);
     expect(out[1]).toMatchObject({ id: 'item/tin-knife', src: 'au', cat: 'magic', dmg: '1d4', dtype: 'Piercing' });
+    expect(out[2]).toMatchObject({ id: 'item/tin-dirk', src: 'zzz', dmg: '1d4' });
   });
 });
-
+describe('checkRefs', () => {
+  const witch = (spellList: string) => ({ id: 'class/witch', kind: 'class', name: 'Witch', src: 'au', spellList }) as unknown as Entry;
+  const b = { id: 'spell/b', kind: 'spell', name: 'B', src: 'phb' } as unknown as Entry;
+  it('names every listed spell that is in no book', () => {
+    expect(() => checkRefs([witch('spell/a,spell/b,spell/c,spell/d'), b], new Set(['spell/a']))).toThrow('class/witch: spellList ids in no book: spell/c, spell/d');
+    expect(() => checkRefs([witch('spell/a,spell/b'), b], new Set(['spell/a']))).not.toThrow();
+  });
+  it('names a granted or cast spell, also in a choice’s options, and a background’s feat that are in no book', () => {
+    const feat = (...grants: object[]) => ({ id: 'feat/gift', kind: 'feat', name: 'Gift', src: 'au', grants }) as unknown as Entry;
+    const bg = (f: string) => ({ id: 'background/hermit', kind: 'background', name: 'Hermit', src: 'au', feat: f, grants: [] }) as unknown as Entry;
+    const option = (spell: string) => ({ kind: 'choice', id: 'c', options: [{ kind: 'spell', id: 'o', spell }] });
+    expect(() => checkRefs([feat({ kind: 'spell', spell: 'spell/x' }, { kind: 'resource', casts: 'spell/y' }, option('spell/z'))], new Set())).toThrow('feat/gift: grant ids in no book: spell/x, spell/y, spell/z');
+    expect(() => checkRefs([bg('feat/lost:one')], new Set())).toThrow('background/hermit: feat ids in no book: feat/lost');
+    expect(() => checkRefs([feat({ kind: 'spell', spell: 'spell/b' }, { kind: 'spell', spell: '$c' }, option('spell/b')), bg('feat/gift:one'), b], new Set())).not.toThrow();
+  });
+});

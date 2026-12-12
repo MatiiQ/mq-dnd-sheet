@@ -13,6 +13,12 @@ describe('ChoiceTile', () => {
     mount(<ChoiceTile title="Alert" selected={false} src="phb" />);
     expect(document.querySelector('.src-tag')).toBeNull();
   });
+  it('nor for srd, or a book the table lacks', () => {
+    for (const src of ['srd', 'nope']) {
+      mount(<ChoiceTile title="Alert" selected={false} src={src} />);
+      expect(document.querySelector('.src-tag')).toBeNull();
+    }
+  });
   it('More toggles without selecting; no button inside a button; both ≥ 44 px', () => {
     const onSelect = vi.fn();
     mount(<ChoiceTile title="Alert" body="Short" more="Long text" selected={false} onSelect={onSelect} />);

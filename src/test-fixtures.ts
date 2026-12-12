@@ -14,7 +14,7 @@ export function withClass(c: Character, row: Partial<ClassRow> = {}): Character 
   return { ...c, classes: [r], levels: [{ base: true, n: r.lvl, cls: r.id, added: [], picks: {}, set: [] }] };
 }
 
-// Weapons as plan 4's itemFromEntry builds them from the catalog (PHB pp.213–215), for the hands and actions tests.
+// Weapons as itemFromEntry builds them from the catalog (PHB pp.213–215), for the hands and actions tests.
 type W = Partial<Item> & { id: string };
 const weapon = (base: Omit<Item, 'id' | 'qty' | 'eq'>) => (p: W): Item => ({ qty: 1, eq: true, cat: 'weapon', ...base, ...p });
 export const dagger = weapon({ name: 'Dagger', cid: 'item/dagger', wcat: 'simple', wrange: 'melee', dmg: '1d4', dtype: 'Piercing', props: 'finesse,light,thrown', thrown: '20/60', mastery: 'nick' });

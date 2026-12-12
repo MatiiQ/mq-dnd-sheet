@@ -408,7 +408,7 @@ describe('reading a manual (SRD 5.2.1, Manual of Gainful Exercise)', () => {
   });
 });
 
-describe('grant chip labels (spec 2026-11-10 §2.5)', () => {
+describe('grant chip labels', () => {
   const srd = mergeCatalog(srdEntries, null);
   const labels = (c: Character, link: string) => grantChips(c, link).map((x) => x.label);
   it('Rage’s chips are all distinct', () => {

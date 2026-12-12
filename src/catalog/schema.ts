@@ -8,8 +8,22 @@ export const SRD_VERSION: string = '5.2.1';
 export type Kind = 'spell' | 'item' | 'feat' | 'background' | 'species' | 'trait' | 'class' | 'subclass' | 'feature' | 'prof' | 'rule';
 export const KINDS: Kind[] = ['spell', 'item', 'feat', 'background', 'species', 'trait', 'class', 'subclass', 'feature', 'prof', 'rule'];
 
+// Every book the catalog knows, in order of precedence: the first one that has an entry wins. tag: shown after an entry's
+// name; cite: its page citations.
+export const SOURCES = {
+  srd: { name: 'SRD', tag: '', cite: 'SRD' },
+  phb: { name: 'PHB data', tag: '', cite: 'PHB' },
+  au: { name: 'Arcana Unleashed', tag: 'AU', cite: 'AU' }
+} as const;
+export type Src = keyof typeof SOURCES;
+// A book after the SRD and the PHB, which are the base the others build on.
+export const isLaterBook = (src: Src) => src !== 'srd' && src !== 'phb';
+
+// The kinds of option a pool offers (feature:of=<kind>). A book with a new kind of pick adds its word here.
+export const OPTION_KINDS = ['invocation', 'maneuver', 'metamagic', 'arcane-shot', 'vestige-domain'] as const;
+
 // replace: a pack entry that wins over the SRD entry with its id (merge.ts).
-export interface EntryBase { id: string; kind: Kind; name: string; src: 'srd' | 'phb' | 'au'; desc: string; replace?: boolean }
+export interface EntryBase { id: string; kind: Kind; name: string; src: Src; desc: string; replace?: boolean }
 export interface SpellEntry extends EntryBase {
   kind: 'spell'; lvl: number; school: string; classes: string; time: string; range: string;
   comp: string; dur: string; conc: boolean; ritual: boolean; atk?: 'melee' | 'ranged'; save?: Ability; fx: 'damage' | 'healing' | 'other';
@@ -65,12 +79,15 @@ export interface ClassEntry extends EntryBase {
   // The creator's class tile (the app's own words; the Class Overview's likes and complexity from the pack, PHB p.33)
   // and the class's suggested Standard Array (PHB p.38): a permutation of 15, 14, 13, 12, 10, 8.
   blurb?: string; likes?: string; complexity?: string; stdArray?: Record<Ability, number>;
+  // The class's spell list when its book brings one: a comma list of spell ids. mergeCatalog adds the class to each
+  // spell's `classes`.
+  spellList?: string;
 }
 export interface SubclassEntry extends EntryBase { kind: 'subclass'; cls: string }
 // again: later levels at which the same feature is gained again, as a comma list ('8,12,16').
 // of: an option a pool offers (Eldritch Invocations, Maneuvers, Metamagic, AU's Arcane Shot options and Vestige domains), added as its own feature; prereq and repeat as on a feat.
 // makes: the feature makes a creature (Primal Companion) or a form (Wild Shape) without a spell.
-export interface FeatureEntry extends EntryBase { kind: 'feature'; cls: string; sub?: string; lvl: number; again?: string; of?: 'invocation' | 'maneuver' | 'metamagic' | 'arcane-shot' | 'vestige-domain'; prereq?: string; repeat?: boolean; makes?: 'pet' | 'form'; grants: Spec[] }
+export interface FeatureEntry extends EntryBase { kind: 'feature'; cls: string; sub?: string; lvl: number; again?: string; of?: (typeof OPTION_KINDS)[number]; prereq?: string; repeat?: boolean; makes?: 'pet' | 'form'; grants: Spec[] }
 export interface ProfEntry extends EntryBase { kind: 'prof'; cat: 'armor' | 'weapon' | 'tool' | 'language' }
 export interface RuleEntry extends EntryBase { kind: 'rule'; cat: 'action' | 'sense' | 'condition' | 'property' | 'mastery' }
 export type Entry = SpellEntry | ItemEntry | FeatEntry | BackgroundEntry | SpeciesEntry | TraitEntry | ClassEntry | SubclassEntry | FeatureEntry | ProfEntry | RuleEntry;
@@ -278,10 +295,11 @@ const FIELDS: Record<Kind, Record<string, [Check, boolean]>> = {
     castAb: [ability, false], slots: [slotRows, false], pact: [bool, false], cantrips: [value, false], prepared: [value, false],
     primary: [(v) => typeof v === 'string' && /^(str|dex|con|int|wis|cha)([,|](str|dex|con|int|wis|cha))*$/.test(v) && !(v.includes(',') && v.includes('|')), false],
     multi: [(v) => typeof v === 'object' && v !== null && !Array.isArray(v), false], equipA: [str, false], gpA: [whole(0, 99999), false], gpB: [whole(0, 99999), false],
-    blurb: [str, false], likes: [str, false], complexity: [str, false], stdArray: [stdArray, false]
+    blurb: [str, false], likes: [str, false], complexity: [str, false], stdArray: [stdArray, false],
+    spellList: [(v) => typeof v === 'string' && /^spell\/[a-z0-9-]+(,spell\/[a-z0-9-]+)*$/.test(v), false]
   },
   subclass: { cls: [str, true] },
-  feature: { cls: [str, true], sub: [str, false], lvl: [whole(1, 20), true], again: [str, false], of: [oneOf('invocation', 'maneuver', 'metamagic', 'arcane-shot', 'vestige-domain'), false], prereq: [str, false], repeat: [bool, false], makes: [oneOf('pet', 'form'), false] },
+  feature: { cls: [str, true], sub: [str, false], lvl: [whole(1, 20), true], again: [str, false], of: [oneOf(...OPTION_KINDS), false], prereq: [str, false], repeat: [bool, false], makes: [oneOf('pet', 'form'), false] },
   prof: { cat: [oneOf('armor', 'weapon', 'tool', 'language'), true] },
   rule: { cat: [oneOf('action', 'sense', 'condition', 'property', 'mastery'), true] }
 };
@@ -347,7 +365,7 @@ export function validateEntry(x: unknown): string[] {
   const errs: string[] = [];
   const at = typeof x.id === 'string' ? x.id : JSON.stringify(x.name);
   if (!KINDS.includes(x.kind as Kind)) return [`${at}: unknown kind ${JSON.stringify(x.kind)}`];
-  checkFields(x, { id: [str, true], name: [(v) => typeof v === 'string' && v.trim() !== '', true], src: [oneOf('srd', 'phb', 'au'), true],
+  checkFields(x, { id: [str, true], name: [(v) => typeof v === 'string' && v.trim() !== '', true], src: [(v) => typeof v === 'string' && Object.hasOwn(SOURCES, v), true],
     desc: [str, true], replace: [bool, false] }, at, errs);
   checkFields(x, FIELDS[x.kind as Kind], at, errs);
   if (errs.length) return errs;

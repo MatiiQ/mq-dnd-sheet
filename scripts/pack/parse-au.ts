@@ -1,6 +1,6 @@
 // Arcana Unleashed (AU) markdown in reference/arcana-unleashed/ → catalog entries with src 'au', built into the same
 // pack as the PHB. The AU files are the book's full text, so descriptions keep the rules and drop flavour: blockquotes,
-// a subclass's tagline and intro, a background's faction prose (spec 2026-12-09 §3a). Grants come from the
+// a subclass's tagline and intro, a background's faction prose. Grants come from the
 // reference/authored/au-*.json overlays. (AU p.N) is the PDF page of resources/Arcana Unleashed.pdf, with no −1.
 import { catalogId, slug, type BackgroundEntry, type FeatEntry, type FeatureEntry, type ItemEntry, type SpellEntry, type SubclassEntry } from '../../src/catalog/schema.ts';
 import { ab, blocks, clean, DAMAGE, named, plain, prereqMd, saveOf, table, type Block } from './parse.ts';
@@ -160,7 +160,7 @@ export function parseAuSpellsMd(md: string): SpellEntry[] {
 
 // "Wondrous Item, Rare (Requires Attunement by a Wizard)", in four items followed on the same line by the first sentence
 // (split after the attunement group, or after the rarity without one). A ### without it is no item: the group and
-// evolution rule headings, and the four Complex Evolution examples (spec §3).
+// evolution rule headings, and the four Complex Evolution examples.
 const TYPE = /^(Armor|Weapon|Wondrous Item|Potion|Ring|Rod|Scroll|Staff|Wand)(?: \(([^)]*)\))?, (Very Rare|Uncommon|Common|Rare|Legendary|Artifact|Rarity Varies)(?: \((Requires Attunement[^)]*)\))?\s*(.*)$/;
 // An evolving item's stage: "**Budding (Uncommon).**" (AU p.137).
 const STAGE = /^\*\*(.+?) \((Very Rare|Uncommon|Common|Rare|Legendary)\)\.\*\*/;
