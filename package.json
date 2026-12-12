@@ -13,7 +13,7 @@
     "pack": "node scripts/pack/build.ts",
     "audit-catalog": "npm run pack && AUDIT_REQUIRED=1 vitest run scripts/audit/catalog-audit.test.ts",
     "check-phb": "node scripts/check-phb.ts",
-    "hooks": "git config core.hooksPath code/scripts/hooks"
+    "hooks": "git config core.hooksPath scripts/hooks"
   },
   "dependencies": {
     "@fontsource/figtree": "^5.3.0",

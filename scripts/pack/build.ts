@@ -1,6 +1,6 @@
-// Builds the local PHB pack from reference/ (gitignored): reference/build/phb-pack.json, imported on the device
-// from the menu, and reference/build/check-phrases.json for the pre-push PHB check. Run from code/: npm run pack.
-// Nothing here may write under code/: the pack is PHB data.
+// Builds the local PHB pack from reference/ (../dnd-sheet-resources/reference/, outside the repo): reference/build/phb-pack.json, imported on the
+// device from the menu, and reference/build/check-phrases.json for the pre-push PHB check. Run from the repo root: npm run pack.
+// Nothing here may write under the repo: the pack is PHB data.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Entry } from '../../src/catalog/schema.ts';
 import { applyOverlay, type Overlay } from '../lib/overlay.ts';
@@ -9,12 +9,12 @@ import { checkEntries } from '../lib/write.ts';
 import { parseClassTablesMd } from './parse.ts';
 import { auBases, checkAuIds, parseReference } from './reference.ts';
 
-const root = new URL('../../../', import.meta.url);
-const ref = (p: string) => new URL(`reference/${p}`, root);
+const app = new URL('../../', import.meta.url);
+const ref = (p: string) => new URL(`../dnd-sheet-resources/reference/${p}`, app);
 const read = (u: URL) => readFileSync(u, 'utf8');
 const jsonFiles = (dir: URL) => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.json')).sort().map((f) => new URL(f, dir)) : []);
 
-const srdDir = new URL('code/src/data/srd/', root);
+const srdDir = new URL('src/data/srd/', app);
 const srdEntries = jsonFiles(srdDir).flatMap((u) => JSON.parse(read(u)) as Entry[]);
 const parsed: Entry[] = auBases(parseReference((p) => read(ref(p)), (d) => readdirSync(ref(d))), srdEntries);
 // Whole entries the parser can't produce yet, then the overlays (grants, fields, replace: true).
@@ -60,7 +60,7 @@ writeFileSync(ref('build/phb-pack.json'), JSON.stringify({ app: 'dnd-character-s
 // A phrase the committed SRD data or the app's own text also contains is skipped, so shared wording never blocks.
 const appText = (function walk(dir: URL): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(new URL(`${d.name}/`, dir)) : /\.tsx?$/.test(d.name) ? [read(new URL(d.name, dir))] : []));
-})(new URL('code/src/', root)).join('\n');
+})(new URL('src/', app)).join('\n');
 const shared = normText(srdText + '\n' + appText);
 const phrases = new Set<string>();
 // Table rows are skipped (their cells are short and generic), and a phrase needs six words of three letters or more.

@@ -1,10 +1,10 @@
 #!/bin/sh
-# Extracts the SRD 5.2.1 PDF into text, into resources/srd/ (gitignored). Needs poppler's pdftotext.
+# Extracts the SRD 5.2.1 PDF into text, into ../dnd-sheet-resources/resources/srd/. Needs poppler's pdftotext.
 # srd.txt: prose in reading order. pdftotext's own reading order mixes the two columns on some pages, so each page
 #   is cropped into its left and right half and read top to bottom; a form feed separates pages.
 # srd-layout.txt: pdftotext -layout, for tables that span both columns.
 set -e
-cd "$(git rev-parse --show-toplevel)/resources/srd"
+cd "$(git rev-parse --show-toplevel)/../dnd-sheet-resources/resources/srd"
 pdf=SRD_CC_v5.2.1.pdf
 pages=$(pdfinfo "$pdf" | awk '/^Pages:/ {print $2}')
 : > srd.txt

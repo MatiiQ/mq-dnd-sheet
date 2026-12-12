@@ -5,7 +5,7 @@ import srdEntries from '../../src/data/srd/index.ts';
 import { mergeCatalog } from '../../src/catalog/merge.ts';
 import { PHB_TO_SRD, type Entry } from '../../src/catalog/schema.ts';
 
-const PACK = new URL('../../../reference/build/phb-pack.json', import.meta.url);
+const PACK = new URL('../../../dnd-sheet-resources/reference/build/phb-pack.json', import.meta.url);
 const readPack = (p: URL): Entry[] => JSON.parse(readFileSync(p, 'utf8')).entries;
 
 it.skipIf(!existsSync(PACK))('merged with the pack, no entry is listed under its PHB alias', () => {

@@ -189,10 +189,9 @@ On a wide screen (from about 1060 × 700 points) the sheet shows two columns; Me
 
 ## Development
 
-Needs Node 22 or newer. Run every command from `code/`.
+Needs Node 22 or newer. Run every command from the repo root.
 
 ```sh
-cd code
 npm install
 npm run dev
 ```
@@ -207,21 +206,21 @@ npm run dev
 | `npm run build` | Type-checks the app (`tsc --noEmit`) and the scripts (`tsc -p scripts`), then builds the production app into `dist/`, including the service worker `dist/sw.js`. |
 | `npm run preview` | Serves `dist/` with the service worker active, to test the offline behaviour and installing as a Home Screen app. Run `npm run build` first. |
 | `npm run icons` | Redraws the app icons into `public/icons/*.png` (a gold d20 on a dark ground). A new file in `public/` must also be added to `PUBLIC_FILES` in `vite.config.ts`, or the service worker won't cache it. |
-| `npm run srd` | Rebuilds the SRD rules data (`src/data/srd/*.json`) and `src/catalog/names.ts` from the SRD 5.2.1 text. Needs the SRD PDF, see [code/scripts/srd/README.md](code/scripts/srd/README.md). |
+| `npm run srd` | Rebuilds the SRD rules data (`src/data/srd/*.json`) and `src/catalog/names.ts` from the SRD 5.2.1 text. Needs the SRD PDF, see [scripts/srd/README.md](scripts/srd/README.md). |
 | `npm run pack` | Builds the private PHB data pack from `reference/`. See below. |
 | `npm run audit-catalog` | Rebuilds the PHB pack, then checks the catalog against the SRD text, `reference/` and the app's code. Needs `reference/` and `resources/srd/srd.txt`, and fails without them. |
 | `npm run check-phb` | Builds the app, then fails if `dist/` or any tracked file contains Player's Handbook text. See below. |
-| `npm run hooks` | Once per clone: points git at `code/scripts/hooks/`, so the pre-push hook runs `audit-catalog` (when `reference/` exists) and `check-phb` before every push. |
+| `npm run hooks` | Once per clone: points git at `scripts/hooks/`, so the pre-push hook runs `audit-catalog` (when `reference/` exists) and `check-phb` before every push. |
 
 Stack: React 19, Vite 8, TypeScript 7, Vitest 5. The only other runtime dependency is `@fontsource`
 (Fraunces and Figtree, bundled so they work offline).
 
 ### How the code is organised
 
-- `code/src/logic.ts` and its neighbours (`hands.ts`, `inventory.ts`, `actions.ts`, `links.ts`, `migrate.ts`) are
+- `src/logic.ts` and its neighbours (`hands.ts`, `inventory.ts`, `actions.ts`, `links.ts`, `migrate.ts`) are
   the rules: pure functions from a character to a character. Components call them through `update()`.
-- `code/src/components/` is the UI: the top bar, the core blocks, the tabs and the catalog pickers.
-- `code/src/catalog/` is the rules catalog (spells, items, features and so on) and how an entry becomes part of
+- `src/components/` is the UI: the top bar, the core blocks, the tabs and the catalog pickers.
+- `src/catalog/` is the rules catalog (spells, items, features and so on) and how an entry becomes part of
   a character.
 - Characters are saved in `localStorage`; a service worker (`dist/sw.js`, generated at build time) caches the app
   for offline use.
@@ -236,13 +235,14 @@ One-time setup: in the GitHub repo, Settings › Pages › Source: **GitHub Acti
 
 The app has two sources of rules data (spells, items, feats, species, class features and so on).
 
-**SRD 5.2.1: built in and public.** `code/src/data/srd/` holds data from the System Reference Document 5.2.1
+**SRD 5.2.1: built in and public.** `src/data/srd/` holds data from the System Reference Document 5.2.1
 (CC-BY-4.0), made by `npm run srd`. It ships in the app, loads as its own chunk the first time a picker opens, and
-is what everyone gets. See [code/SRD-ATTRIBUTION.md](code/SRD-ATTRIBUTION.md) and `code/scripts/srd/README.md`.
+is what everyone gets. See [SRD-ATTRIBUTION.md](SRD-ATTRIBUTION.md) and `scripts/srd/README.md`.
 
 **Player's Handbook 2024: private and optional.** The Handbook is copyrighted, so its text must never reach this
 public repo. `reference/` (a condensed, page-cited copy of the book used to check the rules) and `resources/`
-(the PDF) are in `.gitignore`. The PHB data lives only on the device, as follows:
+(the PDF) live outside the repo, in the sibling folder `../dnd-sheet-resources/` (and are in `.gitignore` too, in case one
+is ever copied in). Every `reference/` and `resources/` path in this README means that folder. The PHB data lives only on the device, as follows:
 
 1. `npm run pack` reads `reference/` (spells, feats, origins, equipment, the twelve classes, and the hand-written
    overlays in `reference/authored/` that add grants and choices the parser can't read). It checks every entry
@@ -275,17 +275,17 @@ app with the SRD data and type the rest by hand.
 - `npm run hooks` (once per clone) installs the pre-push hook. Before a push it runs the same check on `dist/`
   and the tracked files, and also on **every commit being pushed**: its added lines, its message, and its file
   names. Text added and later removed still counts, because it would stay public in the history. It also refuses
-  any file under `reference/`, `resources/` or `code/scripts/local/`, and any binary file other than the app icons.
+  any file under `reference/`, `resources/` or `scripts/local/`, and any binary file other than the app icons.
 - On a clone without `reference/` the hook says the push is **unchecked** and lets it through. Push only from the
   machine that holds `reference/`.
-- Tests that need PHB data live in `code/scripts/local/` (gitignored) and never run in CI.
+- Tests that need PHB data live in `scripts/local/` (gitignored) and never run in CI.
 
 
 ### The catalog audit (`npm run audit-catalog`)
 
 The audit compares the catalog (SRD data plus the PHB pack) with its sources, so a wrong number, a missing entry or
 a description that says something the sheet doesn't do shows up before it reaches a character. It is a Vitest file,
-`code/scripts/audit/catalog-audit.test.ts`; the checks themselves are pure functions in `code/scripts/audit/checks.ts` and
+`scripts/audit/catalog-audit.test.ts`; the checks themselves are pure functions in `scripts/audit/checks.ts` and
 `wiring.ts`.
 
 **What it does.** `npm run audit-catalog` first runs `npm run pack`, then runs the audit with `AUDIT_REQUIRED=1`, so a
@@ -340,7 +340,7 @@ A guard against publishing Player's Handbook text. It runs in three places: by h
    prints `No PHB text found.`
 3. The hook adds `--pre-push`: the same search over **every commit being pushed**: its added lines, its message and its
    file names. Text added and later removed still counts, because it stays public in the history. It also refuses any file
-   under `reference/`, `resources/` or `code/scripts/local/`, and any binary file other than the app icons.
+   under `reference/`, `resources/` or `scripts/local/`, and any binary file other than the app icons.
 4. On a clone without `reference/` it prints that the push is **unchecked** and lets it through.
 
 The hook runs `audit-catalog` first (when `reference/` exists), then `check-phb`. Either one failing blocks the push.
