@@ -47,7 +47,7 @@ export interface Sense extends Linked { id: string; name: string; range: string;
 export interface Counter { count: number; max?: number; maxV?: string; recharge?: Recharge; regain?: string; regainOn?: RegainOn }
 // typeName: a custom group name (else the source kind groups it). casts: the id of the spell this resource casts.
 export interface Resource extends Linked, Counter { id: string; name: string; note?: string; typeName?: string; casts?: string }
-// When an action happens in a turn (plan 5's timing tags): an action, a Bonus Action, a Reaction, free, or other.
+// When an action happens in a turn: an action, a Bonus Action, a Reaction, free, or other.
 export type Econ = 'action' | 'bonus' | 'reaction' | 'free' | 'other';
 // A typed (manual) action: its numbers as typed, never recomputed. econ: its timing tag; group: the Actions section it
 // shows in ('weapon' = Weapon attacks, else Other).
@@ -74,7 +74,7 @@ export interface Item extends Partial<Counter> {
   // in: the id of the extradimensional container it sits in (one level deep; it is then never equipped).
   // cp…pp: the coins inside a container (only on a container; fixContainers moves others to the purse).
   sec?: string; in?: string; cp?: number; sp?: number; ep?: number; gp?: number; pp?: number;
-  // load: on a weapon with the Ammunition property, the id of the ammunition item in inv it shoots (plan 7; canLoad).
+  // load: on a weapon with the Ammunition property, the id of the ammunition item in inv it shoots (see canLoad).
   // Not a form field: an edit keeps it, and normalize() clears it when it no longer fits.
   load?: string;
 }
@@ -102,7 +102,7 @@ export interface Spell extends Linked {
   // healMod: the healing adds the spellcasting ability modifier (Cure Wounds), shown on its Actions row; dmgMod the same
   // for damage (Spiritual Weapon). dtypes: a damage type chosen from a list ('Acid,Cold,Fire'), never with dtype.
   healMod?: boolean; dmgMod?: boolean; dtypes?: string;
-  // parts: more damage or healing rows of the spell, catalog-only (plan 7); a list, cleaned on load by cleanParts.
+  // parts: more damage or healing rows of the spell, catalog-only; a list, cleaned on load by cleanParts.
   parts?: SpellPart[];
   // cls: the ClassRow id of the class that prepared it (prepared spells count per class, PHB p.45).
   cls?: string;
@@ -200,7 +200,7 @@ export interface Character {
   /** Attunement slots: 3 item ids, '' for an empty slot. */
   coins: Record<Coin, number>; attuneIds: string[]; notes: Record<NoteKey, string>;
   inv: Item[]; spells: Spell[]; feats: Feature[];
-  /** Item sections, in display order (plan 6). Items name theirs in `sec`. */
+  /** Item sections, in display order. Items name theirs in `sec`. */
   sections: Section[];
   grants: Grant[]; profs: Prof[];
   /** Effects switched on: 'feature:<id>', 'item:<id>' or a non-Concentration 'spell:<id>' (a Concentration spell's is on through conc). */

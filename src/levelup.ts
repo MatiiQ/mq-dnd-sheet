@@ -1,4 +1,4 @@
-// The level engine (spec §2): what the next level of one class gives (levelPlan), applying it (applyLevel) and taking
+// The level engine: what the next level of one class gives (levelPlan), applying it (applyLevel) and taking
 // the last level back (undoLevel). Pure. The wizards are UI over these functions; the creator replays its stored answers
 // through applyLevel, so its preview and its result are the same function.
 import { addFromCatalog, addChoicePicks, blocksPick, choicesOf, classProfInputs, hasSpell, poolOptions, prereqMet, resolveChoices, titled, type AddChoices, type PoolOption } from './catalog/copy';
@@ -70,7 +70,7 @@ function featuresAt(cat: Catalog, r: ClassRow, short: string): FeatureEntry[] {
     && (e.lvl === r.lvl || (e.again ?? '').split(',').map(Number).includes(r.lvl)));
 }
 
-// ---- Choices counted from the sheet (spec §2, steps 6 and 7) ----
+// ---- Choices counted from the sheet ----
 
 // The picks a choice of a feature already holds on the sheet: the catalog ids (or granted values) of what the feature
 // added, among the choice's pool. Counted from the sheet, not from the level history, so a v1 character's or a
@@ -105,12 +105,12 @@ function narrowed(e: FeatureEntry, clsLvl: number): FeatureEntry {
   return { ...e, grants };
 }
 
-// ---- Spellcasting of one class row (spec §2, step 9) ----
+// ---- Spellcasting of one class row ----
 
 // A row's casting tables: its class's own (cantrips, prepared, slots), or for a class without them the active casting
 // grant from its features (Eldritch Knight, Arcane Trickster). maxLvl: the highest slot level the class prepares on its
 // own (PHB p.45): its slots row, the pact slot level for a pact class, the grant's highest sN with a value.
-// who: whose table it is, for the step titles (spec 2026-11-10 §2.1): the class row, or for a casting grant the row's
+// who: whose table it is, for the step titles: the class row, or for a casting grant the row's
 // subclass (Eldritch Knight), else the grant's name.
 interface CastTables { ab?: Ability; cantrips?: string; prepared?: string; maxLvl: number; who: string }
 function castTables(x: Character, cls: ClassEntry, r: ClassRow): CastTables | null {
@@ -158,7 +158,7 @@ export function prereqCheck(c: Character, cls: ClassEntry | undefined, cat: Cata
   return { ok: !missing.length, missing, unknown };
 }
 
-// The steps of the next level of one class (spec §2). Null at total level 20. With no catalog, or a class missing from
+// The steps of the next level of one class. Null at total level 20. With no catalog, or a class missing from
 // it, the plan is the HP and the class level only.
 export function levelPlan(c: Character, pick: ClassPick, cat: Catalog | null, ans?: LevelAnswers): Plan | null {
   if (totalLevel(c) >= 20) return null;
@@ -174,7 +174,7 @@ export function levelPlan(c: Character, pick: ClassPick, cat: Catalog | null, an
     if (!pre.ok) steps.push({ key: 'prereq', kind: 'prereq', title: 'Multiclass prerequisite', warn: 'Needs ' + pre.missing.join('; ') });
     else steps.push({ key: 'prereq', kind: 'prereq', title: pre.unknown.length ? 'No prerequisite known for ' + pre.unknown.join(', ') : 'Prerequisite met' });
   }
-  // The subclass pick (step 5): with an answer the plan reads the row as having it, so its features are listed.
+  // The subclass pick: with an answer the plan reads the row as having it, so its features are listed.
   const subFeat = cat && cls && !r0.sub.trim() ? entriesOf(cat, 'feature').find((e) => e.cls === cls.id.split('/')[1] && e.lvl === r0.lvl && /-subclass$/.test(e.id)) : undefined;
   const picked = subFeat && ans?.sub && !ans.sub.startsWith('name:') ? cat!.byId.get(ans.sub) : undefined;
   const x = picked?.kind === 'subclass' ? { ...x0, classes: x0.classes.map((y) => (y.id === row ? { ...y, sub: picked.name, subId: picked.id } : y)) } : x0;
@@ -222,13 +222,13 @@ export function levelPlan(c: Character, pick: ClassPick, cat: Catalog | null, an
     for (const e of entriesOf(cat, 'trait').filter((t) => t.species === sp.cid!.split('/')[1] && !t.of && t.lvl === n && !x.feats.some((f) => f.cid === t.id)))
       steps.push({ key: 'feature:' + e.id + '@' + n, kind: 'feature', title: e.name, entry: e, from: 'feature:' + sp.id });
   }
-  // Ability Score Improvement / Epic Boon (step 8): a feat at this class level, on the entry once it is on the sheet.
+  // Ability Score Improvement / Epic Boon: a feat at this class level, on the entry once it is on the sheet.
   for (const e of entriesOf(cat, 'feature').filter((y) => y.cls === short && !y.sub && isAsi(y.id) && (y.lvl === r.lvl || (y.again ?? '').split(',').map(Number).includes(r.lvl)))) {
     const on = x.feats.find((f) => f.cid === e.id);
     const warn = ans?.asi ? asiWarn(x, cat, ans.asi) : undefined;
     steps.push({ key: 'asi@' + r.lvl, kind: 'asi', title: e.name, entry: e, ...(on ? { onSheet: on.id } : {}), ...(warn ? { warn } : {}) });
   }
-  // Casting (step 9): new cantrips and the rise in prepared spells, from the class's tables at its new level.
+  // Casting: new cantrips and the rise in prepared spells, from the class's tables at its new level.
   const ct = castTables(x, cls, r);
   if (ct) {
     const cantrips = tableAt(x, ct.cantrips, r.lvl) - tableAt(x, ct.cantrips, r.lvl - 1);
@@ -240,7 +240,7 @@ export function levelPlan(c: Character, pick: ClassPick, cat: Catalog | null, an
     if (prepared > 0) steps.push({ key: 'prepare:' + cls.id + '@' + r.lvl, kind: 'prepare', title: `${ct.who} spells: prepare ${prepared} more`, owed: prepared, list, maxLvl, source,
       ...(short === 'wizard' ? { warn: 'The whole Wizard list is offered: check your spellbook.' } : {}) });
   }
-  // Growing choices (step 7): entries on the sheet whose count follows the level or PB, not handled above.
+  // Growing choices: entries on the sheet whose count follows the level or PB, not handled above.
   for (const f of x.feats) {
     const e = f.cid ? cat.byId.get(f.cid) : undefined;
     if (!e || handled.has(e.id) || !('grants' in e) || OWN_STEP.test(e.id)) continue;
@@ -437,7 +437,7 @@ const refsOf = (c: Character) => new Set(LISTS.flatMap(([k, kind]) => (c[k] as {
 
 // Applies a plan with its answers: the class level first (so the catalog reads the new class level and attaches no
 // minLvl to what is gained now), the class proficiencies, the features, then the HP; then the record (added, picks,
-// set) and normalize(). kept: fields left as the player edited them (Task 13).
+// set) and normalize(). kept: fields left as the player edited them.
 // opts.noLinks: every entry a flow finds on the sheet already is linked, spells too, without asking (the creator, which
 // asks no link questions); the level-up wizard leaves it off and keeps the player's answers.
 export function applyLevel(c: Character, plan: Plan, ans: LevelAnswers, cat: Catalog | null, opts: { noLinks?: boolean } = {}): { c: Character; kept: { key: LevelKey; table: unknown }[] } {
@@ -629,7 +629,7 @@ export function undoPreview(c: Character, cat: Catalog | null = null): { summary
   return { summary: { goes: [...new Set(goes)], keep: [...new Set(keep)] }, unrestored: rec.set.filter((e) => !same(fieldOf(c, e.key), e.now)).map((e) => e.key), lost };
 }
 
-// Takes the last level back (spec §2): removes what it added (an entry already gone is skipped), restores each field
+// Takes the last level back: removes what it added (an entry already gone is skipped), restores each field
 // still holding the level's value, takes off its HP, lowers the class level (a row at 0 goes, and spells tied to it
 // lose the tie), clamps each Hit Dice pool (so the level's die comes back unspent when gained again), drops its
 // Weapon Mastery picks, restores the options its swaps replaced (canRestore; with no catalog none), and pops the record.

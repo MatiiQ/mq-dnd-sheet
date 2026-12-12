@@ -1,4 +1,4 @@
-// The character creator's answers (spec 2026-11-06 §4) and what they build. The creator stores answers, never a
+// The character creator's answers and what they build. The creator stores answers, never a
 // character: replay builds the character from them with the same applyLevel calls Finish uses, so the preview and the
 // result are the same function. Answers name catalog ids and step keys only, never a generated id, so they replay on a
 // fresh sheet. The draft (the answers and the step) lives in its own key, never in a character or the backup.
@@ -209,7 +209,7 @@ const uncountLevel = (x: LevelAnswers): LevelAnswers => ({ ...x, flows: Object.f
 const abilChoice = (e: Entry | undefined) => (e ? choicesOf(e).find((ch) => ch.id === 'abil') : undefined);
 const ORIGIN_OPTS = { skipChoices: ['abil'], noCounts: true, noLinks: true, noEquip: true };
 
-// The origin, in the spec's order: background, species, languages, the class's starting equipment, the scores.
+// The origin, in this order: background, species, languages, the class's starting equipment, the scores.
 // fill (the creator's preview): an unfinished background bonus replays as "+1 to all three", an unanswered package as
 // none, so the background is on the preview before Abilities and Equipment; the stored answers never change.
 // originFor: the characters the Origin screens read (before the background, before the species, the whole origin).
@@ -360,7 +360,7 @@ const not = (missing: string) => ({ ready: false, missing });
 const READY = { ready: true };
 
 // Every stage, Class to Summary with one stage per level up to the starting level, and the screens listed so far: a
-// level's screens only once every screen before it is ready (spec §2). ready/missing come from the same rules as Next.
+// level's screens only once every screen before it is ready. ready/missing come from the same rules as Next.
 export function creatorScreens(cat: Catalog, a: CreatorAnswers, opts: { fill?: boolean } = {}): { stages: Stage[]; screens: Screen[]; replay: ReplaySteps } {
   const r = replaySteps(cat, a, opts);
   const screens: Screen[] = [];
@@ -472,7 +472,7 @@ export function nextOpen(prev: Screen[], screens: Screen[], at: string): string 
 }
 
 // The Stepper's stages, its line and where each stage jumps. With a starting level above 3 the level stages collapse
-// into one "Levels 1–N" stage (spec §2 "Stepper"). A stage is done once listed, all its screens ready and every one of
+// into one "Levels 1–N" stage. A stage is done once listed, all its screens ready and every one of
 // them moved past with Next (`passed`); Summary never is.
 export function stepperModel(r: { stages: Stage[]; screens: Screen[] }, at: string, start: number, passed: string[] = []): { stages: StepperStage[]; line: string; jump: Record<string, string> } {
   const collapse = start > 3;

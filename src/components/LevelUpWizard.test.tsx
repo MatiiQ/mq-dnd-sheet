@@ -173,7 +173,7 @@ describe('LevelUpWizard', () => {
   });
 });
 
-describe('SpellScreen (spec 2026-11-10 §2.1, §2.2)', () => {
+describe('SpellScreen', () => {
   const spell = (n: string, lvl: number): Entry => ({ id: 'spell/' + n, kind: 'spell', name: n, src: 'srd', desc: '', lvl, school: 'Evocation', time: 'Action', range: 'Self', classes: 'cleric' } as Entry);
   const scat = mergeCatalog([...entries, spell('light', 0), spell('bless', 1), spell('cure', 1)], null);
   const show = (kind: 'cantrips' | 'prepare') => {
@@ -202,7 +202,7 @@ describe('SpellScreen (spec 2026-11-10 §2.1, §2.2)', () => {
   });
 });
 
-describe('AsiScreen groups (spec 2026-11-10 §2.3)', () => {
+describe('AsiScreen groups', () => {
   const ft = (n: string, prereq?: string): Entry => ({ id: 'feat/' + n, kind: 'feat', name: n, src: 'srd', desc: '', cat: 'general', ...(prereq ? { prereq } : {}) } as Entry);
   const asi = feat('ranger', 'asi', 4, { grants: [{ kind: 'choice', id: 'feat', name: 'Feat', pick: 1, pool: 'feat:cat=general' }] });
   const acat = mergeCatalog([cls('Ranger', 10), asi, ft('zeta'), ft('alpha'), ft('strong', 'str>=19'), ft('held'), ft('mighty', 'str>=19')], null);

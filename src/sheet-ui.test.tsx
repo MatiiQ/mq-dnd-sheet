@@ -545,6 +545,17 @@ describe('level-up and undo from the menu', () => {
     expect(document.body.textContent).not.toContain('Example Characters');
     expect(button('+ New character')).toBeFalsy();
   });
+  it('the menu tells when all characters were last exported', async () => {
+    localStorage.removeItem('dnd-backup');
+    renderSheet({});
+    await menu();
+    expect(document.body.textContent).toContain('No full backup from this device yet. Characters live only on this device.');
+    await menu(); // closes it
+    localStorage.setItem('dnd-backup', '2026-12-12');
+    await menu();
+    expect(document.body.textContent).toContain('Last full backup: 12 Dec 2026. Characters live only on this device.');
+    localStorage.removeItem('dnd-backup');
+  });
   it('level-up then undo', async () => {
     renderSheet(withClass({ ...blankCharacter(), maxHp: 10, hp: 10 }, { name: 'Ranger', clsId: 'class/ranger', hd: 10, lvl: 1 }));
     const before = saved().levels.length;
@@ -575,7 +586,7 @@ describe('level-up and undo from the menu', () => {
   });
 });
 
-describe('ability "Was" (spec 2026-11-10 §2.4)', () => {
+describe('ability "Was"', () => {
   const bg: Feature = { id: 'bg', g: 'background', name: 'Soldier', desc: '' };
   const fx: Feature = { id: 'fx', g: 'class', name: 'Surge', desc: '' };
   const plus2 = { id: 'g', kind: 'abil' as const, name: 'STR +2', ab: 'str', val: '2', cap: 20 as const, from: 'feature:bg' };
@@ -597,7 +608,7 @@ describe('ability "Was" (spec 2026-11-10 §2.4)', () => {
 });
 
 // Large Form from character level 5 (PHB p.192); the Elven Lineage spells at levels 3 and 5 (PHB p.190) wait the same way.
-describe('Later levels (spec 2026-11-10 §2.6)', () => {
+describe('Later levels', () => {
   const srd = mergeCatalog(srdEntries, null);
   const goliath = (lvl: number): Character => {
     const c0 = withClass({ ...blankCharacter(), tab: 'features' }, { name: 'Barbarian', lvl, hd: 12 });

@@ -11,7 +11,7 @@ import { atLevel, addPackage, classProfInputs, addFromCatalog, featureCandidates
 
 const cat = mergeCatalog(srdEntries, null);
 const withSkills = (keys: string[], over: Partial<Character> = {}): Character => ({ ...blankCharacter(), skillProf: Object.fromEntries(keys.map((k) => [k, 1])), ...over });
-// ---- Task 4: adding from the catalog ----
+// ---- Adding from the catalog ----
 const A = (picks: Record<string, string[]> = {}, nested?: Record<string, AddChoices>, more: Partial<AddChoices> = {}): AddChoices =>
   ({ picks, counted: {}, links: {}, ...(nested ? { nested } : {}), ...more });
 const E = (id: string) => cat.byId.get(id)!;

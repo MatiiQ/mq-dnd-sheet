@@ -67,7 +67,7 @@ export function InventoryTab() {
   const f = useEntryForm('item', BLANK, 'item', 'Add a custom item');
   const picking = openForm?.kind === 'pick-item';
   const [carryOpen, setCarryOpen] = useState(false);
-  // Sections and containers (plan 6), UI state only: the section a new item goes in (null: the default list), what
+  // Sections and containers, UI state only: the section a new item goes in (null: the default list), what
   // removing each bag does with its contents, the open section menu, a section being renamed, a new section's name.
   const [addSec, setAddSec] = useState<string | null>(null);
   const [bagRemove, setBagRemove] = useState<Record<string, 'out' | 'remove'>>({});
@@ -221,7 +221,7 @@ export function InventoryTab() {
             </span>}
           </>}
           side={<div className="row gap-8" style={{ padding: '6px 0' }}>
-            {/* An item inside a container is never equipped (plan 6): no toggle while it is there. */}
+            {/* An item inside a container is never equipped: no toggle while it is there. */}
             {!it.in && <button type="button" aria-pressed={it.eq} onClick={() => toggleEq(it)} style={{
               fontSize: 13, fontWeight: 600, cursor: 'pointer', minHeight: 44, minWidth: 92, padding: '0 10px', borderRadius: 22,
               border: '1px solid ' + (it.eq ? 'var(--accent)' : 'var(--line-2)'), background: 'transparent', color: it.eq ? 'var(--accent)' : 'var(--muted)'

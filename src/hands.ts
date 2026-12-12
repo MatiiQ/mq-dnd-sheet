@@ -1,4 +1,4 @@
-// What the character holds (plan 5): `hands` lists item ids, oldest first, one entry per hand. Every change goes through
+// What the character holds: `hands` lists item ids, oldest first, one entry per hand. Every change goes through
 // setHands, which keeps the list valid and ends effects that need the weapon held. Imports types, links.ts and the
 // catalog's slug only, so logic.ts can use it without an import cycle.
 import { slug } from './catalog/schema';
@@ -11,7 +11,7 @@ export const isWeapon = (it: Item) => it.cat === 'weapon' || !!it.wcat;
 export const twoHanded = (it: Item) => hasProp(it, 'two-handed');
 export const versatile = (it: Item) => hasProp(it, 'versatile');
 
-// Ammunition types (plan 7). A weapon's is the part of its Ammunition field after ';' ('150/600;arrow'; PHB p.213:
+// Ammunition types. A weapon's is the part of its Ammunition field after ';' ('150/600;arrow'; PHB p.213:
 // the ammunition type is listed with the range). An ammunition item's comes from its catalog id, or from its base for
 // Ammunition +N; ammunition typed by hand has no type. A Musket and a Pistol list "Bullet" but fire Firearm Bullets
 // (PHB p.222), not a Sling's: the rule lives here, not in the data, because saves already hold ';bullet' on them.
@@ -58,7 +58,7 @@ export function weaponsHeld(c: Character, hands: string[] = c.hands): { id: stri
   return out;
 }
 
-// The hands rules (spec, "Equipped and in hand"): only equipped weapons with quantity 1 or more; a Two-Handed weapon
+// The hands rules: only equipped weapons with quantity 1 or more; a Two-Handed weapon
 // exactly twice (once → dropped); the same id twice only for Two-Handed, Versatile (its two-handed use) or a row with
 // quantity 2 or more; a row held as at most as many weapons as its quantity; two hands, one with an equipped Shield.
 // Anything over goes from the front, one whole weapon at a time (a Dagger × 2 row in both hands is two weapons).

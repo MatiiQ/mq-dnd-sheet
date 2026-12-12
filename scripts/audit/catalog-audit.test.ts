@@ -4,16 +4,16 @@
 // reference/audit-known.json, on a known one whose note changed or that is gone, and on grants whose hash changed. Accept
 // the current state with AUDIT_UPDATE=1 npm run audit-catalog (the old list goes to audit-known.json.bak; new keys land
 // in `todo`). Every finding, with its note, goes to reference/build/audit-report.txt. Both files stay in reference/
-// (gitignored), because they name and can quote PHB content.
+// (outside this public repo), because they name and can quote PHB content.
 import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { mergeCatalog } from '../../src/catalog/merge.ts';
 import type { Entry } from '../../src/catalog/schema.ts';
 import srd from '../../src/data/srd/index.ts';
-import { auBases, parseReference } from '../pack/reference.ts';
+import { buildReference } from '../pack/reference.ts';
 import { parseRules, parseWeaponRules } from '../srd/rules.ts';
 import { section } from '../srd/text.ts';
-import { actionCostChecks, auSubclassSections, buffChecks, compareKnown, coverageChecks, effectChecks, featPoolChecks, featureHeadingChecks, grantChecks, grantHashes, itemNumberChecks, keyOf, lookupTableChecks, mechanicChecks, referenceChecks, repeatedSpellChecks, rowChecks, ruleSourceChecks, ruleTextChecks, spellListChecks, spellNumberChecks, srdHeadingChecks, standaloneHeadings, textChecks, updateKnown, type Finding, type Known } from './checks.ts';
+import { actionCostChecks, auSubclassSections, buffChecks, classChecks, compareKnown, coverageChecks, effectChecks, featPoolChecks, featureHeadingChecks, grantChecks, grantHashes, itemNumberChecks, keyOf, lookupTableChecks, mechanicChecks, referenceChecks, repeatedSpellChecks, reprintChecks, rowChecks, ruleSourceChecks, ruleTextChecks, similarNameChecks, spellListChecks, spellNumberChecks, srdHeadingChecks, standaloneHeadings, textChecks, updateKnown, type Finding, type Known } from './checks.ts';
 import { backgroundEquipChecks, freeCastLinkChecks, grantedSpellChecks, grantSourceChecks, poolChecks, ruleCatChecks, unreadFieldChecks } from './wiring.ts';
 
 const root = new URL('../../../dnd-sheet-resources/', import.meta.url);
@@ -39,7 +39,7 @@ describe.skipIf(!ready)('catalog audit', () => {
     const srdText = read(SRD_TEXT), ref = (p: string) => read(at(`reference/${p}`));
     const classFiles = readdirSync(at('reference/classes/')).filter((f) => f.endsWith('.md') && !f.startsWith('_')).sort();
     const classMd = classFiles.map((f) => [f.slice(0, -3), ref(`classes/${f}`)] as const);
-    const parsed: Entry[] = auBases(parseReference(ref, (d) => readdirSync(at(`reference/${d}`))), srd);
+    const { parsed, reprints } = buildReference(ref, (d) => (existsSync(at(`reference/${d}`)) ? readdirSync(at(`reference/${d}`)) : []), srd);
     const code = appCode(new URL('../../src/', import.meta.url)), creation = ref('02-character-creation.md');
     const update = process.env.AUDIT_UPDATE === '1';
     const known: Known = existsSync(KNOWN) ? JSON.parse(read(KNOWN)) : { accepted: {}, todo: {} };
@@ -54,7 +54,8 @@ describe.skipIf(!ready)('catalog audit', () => {
       // Only proficiency entries feed the language picker: a language named in some description doesn't count.
       ...lookupTableChecks('02-character-creation.md', creation.slice(creation.indexOf('#### Standard Languages'), creation.indexOf('## Step 3')), entries.filter((e) => e.kind === 'prof')),
       ...textChecks(entries, standaloneHeadings(srdText)), ...ruleTextChecks(entries), ...effectChecks(entries), ...buffChecks(entries),
-      ...mechanicChecks(entries), ...rowChecks(entries), ...actionCostChecks(entries), ...repeatedSpellChecks(entries), ...featPoolChecks(entries),
+      ...mechanicChecks(entries), ...rowChecks(entries), ...actionCostChecks(entries), ...repeatedSpellChecks(entries), ...featPoolChecks(entries), ...classChecks(entries),
+      ...reprintChecks(reprints), ...similarNameChecks(entries),
       ...freeCastLinkChecks(cat), ...grantedSpellChecks(cat), ...backgroundEquipChecks(cat),
       ...unreadFieldChecks(cat), ...poolChecks(cat), ...grantSourceChecks(entries, code), ...ruleCatChecks(entries, code)
     ].sort((a, b) => keyOf(a).localeCompare(keyOf(b)));

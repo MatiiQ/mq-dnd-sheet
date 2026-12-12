@@ -1,4 +1,4 @@
-// The character creator (spec 2026-11-08 §2): one guided flow, a screen per question, from Class to Summary, with a
+// The character creator: one guided flow, a screen per question, from Class to Summary, with a
 // Stepper. It holds answers only; every screen, its readiness and the preview come from creatorScreens (replay with the
 // creator's temporary answers), and Create replays without them, so the two can't differ. The answers and the screen
 // key are saved as a draft after every change.

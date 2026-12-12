@@ -4,6 +4,7 @@ import { castFromItem, castFromScroll, maxHpOf, castLevelOf, itemOfSpell, longRe
 import { migrate } from './migrate';
 import { addFromCatalog } from './catalog/copy';
 import { mergeCatalog } from './catalog/merge';
+import type { Entry } from './catalog/schema';
 import srdEntries from './data/srd/index';
 import { dropLinkOnly, effectCanTargetOther, inactiveReason } from './links';
 import { applyLevel, levelPlan, undoLevel } from './levelup';
@@ -282,6 +283,16 @@ describe('spell slots from classes (PHB p.45)', () => {
     expect(slotsFor(of(row('ranger', 1), row('paladin', 1)), srd)).toEqual([0, ...MULTICLASS_SLOTS[1]]);
     expect(casterLevel(of(row('wizard', 3), row('cleric', 2)), srd).level).toBe(5);
     expect(slotsFor(of(row('wizard', 3), row('cleric', 2)), srd)).toEqual(pad(4, 3, 2));
+  });
+  it('a class outside the PHB counts half when its table has no level 6 slots', () => {
+    const ranger = srdEntries.find((e) => e.id === 'class/ranger')!, wizard = srdEntries.find((e) => e.id === 'class/wizard')!;
+    const cat = mergeCatalog(srdEntries, [{ ...ranger, id: 'class/tinker', name: 'Tinker', src: 'au' }, { ...wizard, id: 'class/sage', name: 'Sage', src: 'au' }] as Entry[]);
+    expect(casterLevel(of(row('tinker', 3), row('wizard', 1)), cat)).toEqual({ level: 3, casters: 2 });
+    expect(casterLevel(of(row('sage', 3), row('wizard', 1)), cat)).toEqual({ level: 4, casters: 2 });
+  });
+  it('halves only Paladin and Ranger among the SRD casters', () => {
+    const level = (cls: string) => casterLevel(of(row(cls, 4)), srd).level;
+    expect(['bard', 'cleric', 'druid', 'sorcerer', 'wizard', 'paladin', 'ranger'].map(level)).toEqual([4, 4, 4, 4, 4, 2, 2]);
   });
   it('casting grants whose thirds round down to 0 give no slots, not an error', () => {
     const g = (id: string) => ({ id, kind: 'casting' as const, name: 'Spellcasting', ab: 'int', from: 'feature:f' });

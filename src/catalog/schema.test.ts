@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ABILITIES, ARMORS, SIZES } from '../logic';
-import { ABILITY_KEYS, ARMOR_KINDS, catalogId, grantErrors, SIZE_KEYS, slug, validateEntry } from './schema';
+import { ABILITY_KEYS, ARMOR_KINDS, catalogId, grantErrors, OPTION_KINDS, SIZE_KEYS, slug, SOURCES, validateEntry } from './schema';
 
 describe('older packs', () => {
   // Review Focus: a pack already on a device still holds the fields removed from the schema.
@@ -35,6 +35,10 @@ describe('catalog ids', () => {
 describe('validateEntry', () => {
   const wizardFixture = { id: 'class/wizard', kind: 'class', name: 'Wizard', src: 'srd', desc: '', hd: 6, saves: 'int,wis',
     skills: { kind: 'choice', id: 's', name: 'Skills', pick: 2, pool: 'skill:any' }, armor: '', weapons: '' };
+  it('a class accepts a spellList of spell ids, comma-separated without spaces', () => {
+    expect(validateEntry({ ...wizardFixture, spellList: 'spell/bane,spell/hex' })).toEqual([]);
+    for (const spellList of ['', 'bane', 'spell/bane, spell/hex']) expect(validateEntry({ ...wizardFixture, spellList })).toHaveLength(1);
+  });
   it('a class accepts blurb, likes, complexity and a Standard Array permutation, and refuses a bad array', () => {
     const ok = { ...wizardFixture, blurb: 'x', likes: 'y', complexity: 'Low', stdArray: { str: 8, dex: 12, con: 13, int: 15, wis: 14, cha: 10 } };
     expect(validateEntry(ok)).toEqual([]);
@@ -246,10 +250,13 @@ describe('makes and single (companions)', () => {
 });
 describe('feature of', () => {
   const feature = { id: 'feature/fighter/x', kind: 'feature', name: 'X', src: 'au', desc: '', cls: 'fighter', lvl: 3, grants: [] };
-  it('feature of accepts arcane-shot and vestige-domain', () => {
-    expect(validateEntry({ ...feature, of: 'arcane-shot' } as never)).toEqual([]);
-    expect(validateEntry({ ...feature, of: 'vestige-domain' } as never)).toEqual([]);
+  it('feature of accepts every option kind and nothing else', () => {
+    for (const of of OPTION_KINDS) expect(validateEntry({ ...feature, of } as never)).toEqual([]);
     expect(validateEntry({ ...feature, of: 'nope' } as never)).toHaveLength(1);
+  });
+  it('src accepts every book of the table and nothing else', () => {
+    for (const src of Object.keys(SOURCES)) expect(validateEntry({ ...feature, src } as never)).toEqual([]);
+    expect(validateEntry({ ...feature, src: 'tce' } as never)).toHaveLength(1);
   });
 });
 describe('swapOn and slotLvl', () => {

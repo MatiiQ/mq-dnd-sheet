@@ -1,4 +1,4 @@
-// The Actions tab, computed from the sheet (plan 5): weapon attacks, Unarmed Strike, spells, feature actions and extra
+// The Actions tab, computed from the sheet: weapon attacks, Unarmed Strike, spells, feature actions and extra
 // damage. Pure functions of the character; nothing here is stored.
 import { titled } from './catalog/copy';
 import type { Catalog } from './catalog/merge';
@@ -10,7 +10,7 @@ import { ABILITIES, abilityMod, charLevel, abilityName, castAbOf, fmt, normName,
 import type { Ability, Character, Econ, Feature, Grant, Item, Resource, Spell } from './types';
 
 // The "Weapons not held" list: weapons not in hand, equipped first. A weapon inside a container is left out: the player
-// takes it out first to wield it (plan 6).
+// takes it out first to wield it.
 export const otherWeapons = (c: Character): Item[] =>
   c.inv.filter((i) => isWeapon(i) && !i.in && i.qty >= 1 && !c.hands.includes(i.id)).sort((a, b) => Number(b.eq) - Number(a.eq));
 
@@ -149,7 +149,7 @@ function attackFor(c: Character, it: Item, use: Use): { attack: WeaponAttack; di
   const inHand = c.hands.filter((id) => id === it.id).length;
   const pb = profBonus(charLevel(c));
   const ab = weaponAbility(c, it, use), mod = abilityMod(c, ab);
-  // Loaded magic ammunition adds its own bonus on a ranged use, next to the weapon's (plan 7): the two come from different
+  // Loaded magic ammunition adds its own bonus on a ranged use, next to the weapon's: the two come from different
   // items and neither text limits the other (SRD 5.2.1 Ammunition, +1, +2, or +3; Ammunition property, PHB p.213).
   const loaded = use === 'ranged' && it.load ? c.inv.find((x) => x.id === it.load)?.magic : undefined;
   const magic = [...(it.magic ? [{ label: 'Magic', value: it.magic }] : []), ...(loaded ? [{ label: 'Ammunition', value: loaded }] : [])];
@@ -299,7 +299,7 @@ function cantripBonus(c: Character, sp: Spell): number {
 
 // Spells castable now — cantrips always (as in the Spells tab), others when usable (prepared or always prepared) — that
 // count now (isActive: a granted spell's level and item conditions), with an attack, a save, damage, healing, or an
-// On/Off effect (Shillelagh, shown with its switch and no dice), then one row per part (plan 7). A save puts a row under
+// On/Off effect (Shillelagh, shown with its switch and no dice), then one row per part. A save puts a row under
 // save even when it deals damage (Fireball); otherwise an attack or damage puts it under damage, healing under healing.
 export function spellActions(c: Character): SpellAction[] {
   const out: SpellAction[] = [];

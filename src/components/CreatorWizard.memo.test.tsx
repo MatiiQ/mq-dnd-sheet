@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The creator's screen list is memoized on the catalog and the answers without the details (spec §2 "Performance"):
+// The creator's screen list is memoized on the catalog and the answers without the details:
 // its own file, so the creatorScreens spy affects nothing else.
 import { act, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';

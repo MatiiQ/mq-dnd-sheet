@@ -49,7 +49,7 @@ export function flowReview(cat: Catalog, c: Character, nodes: FlowNode[], answer
       const name = spec.kind === 'spell' ? grantSpellName(cat, spec) : spec.name;
       // An item's spell is cast from the item (its charges, its DC), so it is always its own row, never a link.
       const found = kind && !(spec.kind === 'spell' && node.entry.kind === 'item') ? findUnlinked(c, kind, name) : null;
-      // Plan 3's defaults: link a resource or an action of the same name; a spell asks.
+      // The defaults: link a resource or an action of the same name; a spell asks.
       if (found) links.push({ node, spec, name, found, choice: opts.noLinks ? 'link' : own.links[spec.id] ?? (spec.kind === 'spell' ? null : 'link') });
       // noLinks: a spell another source already grants stays that source's one row (Sage's Magic Initiate and a High
       // Elf both give Prestidigitation); this grant is skipped.

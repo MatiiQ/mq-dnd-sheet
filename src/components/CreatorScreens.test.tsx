@@ -119,7 +119,7 @@ describe('creator screens', () => {
   });
 });
 
-describe('origin tiles explain the choice (spec 2026-11-10 §1.3, §1.4)', () => {
+describe('origin tiles explain the choice', () => {
   const srd = mergeCatalog(srdEntries, null);
   const show = (kind: 'background' | 'species') => {
     const a = A({ cls: 'class/fighter', background: undefined });
@@ -158,7 +158,7 @@ describe('origin tiles explain the choice (spec 2026-11-10 §1.3, §1.4)', () =>
   });
 });
 
-describe('creator Summary (spec 2026-11-10 §1.8)', () => {
+describe('creator Summary', () => {
   const srd = mergeCatalog(srdEntries, null);
   it('lists the chosen masteries; none, no line', () => {
     const c = (mastery: string[]) => withClass({ ...blankCharacter(), mastery, feats: [{ id: 'fw', g: 'class', name: 'Weapon Mastery', desc: '' }],

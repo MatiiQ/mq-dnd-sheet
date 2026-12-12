@@ -1,6 +1,6 @@
-// The one list of reference/ files the pack and the catalog audit parse, so they can never parse different sets.
+// What the pack and the catalog audit read from reference/, in one place, so they can never read different sets.
 // read: a file's text by its path under reference/; list: the file names in a directory under reference/.
-import type { Entry, ItemEntry } from '../../src/catalog/schema.ts';
+import { isLaterBook, SOURCES, validateEntry, type Entry, type ItemEntry, type Src } from '../../src/catalog/schema.ts';
 import { copyBase } from '../srd/items.ts';
 import { parseClassMd, parseEquipmentMd, parseFeatsMd, parseOriginsMd, parseSpellsMd } from './parse.ts';
 import { parseAuBackgroundsMd, parseAuFeatsMd, parseAuItemsMd, parseAuSpellsMd, parseAuSubclassesMd } from './parse-au.ts';
@@ -24,18 +24,89 @@ export function parseReference(read: (path: string) => string, list: (dir: strin
   ];
 }
 
-// An AU entry whose id the SRD has would be dropped by the pack's SRD filter without a word: a build error instead.
-export function checkAuIds(entries: Entry[], srdIds: Set<string>): void {
-  const clash = entries.filter((e) => e.src === 'au' && srdIds.has(e.id)).map((e) => e.id);
-  if (clash.length) throw new Error('Arcana Unleashed ids the SRD has: ' + clash.join(', '));
+// Books whose entries parseReference reads. The audit's coverageChecks counts only these: a book that is all authored
+// entries has no parser that could stop working.
+export const PARSED: Src[] = ['srd', 'phb', 'au'];
+
+// A later book's entry that an earlier book or the SRD has under another name: its id → the id that is kept.
+const REPRINT_OF: Record<string, string> = {};
+
+export interface Reprint { entry: Entry; of?: string }   // of: the kept id, when REPRINT_OF names it
+// The first book in SOURCES that has an entry wins, the SRD and the PHB before all others. Leaves out a later book's
+// reprints, by id or by a REPRINT_OF row, each with what belongs to it in the same book: a subclass's features, a class's
+// own features, a species's traits. They are found by the dropped entry's own slug; under other names than the kept
+// version's, they would otherwise attach to it.
+export function dropReprints(entries: Entry[], srdIds: Set<string>, renamed: Record<string, string> = REPRINT_OF): { kept: Entry[]; reprints: Reprint[] } {
+  const seen = new Set<string>();
+  for (const e of entries) {
+    if (!Object.hasOwn(SOURCES, e.src)) throw new Error(`${e.id}: unknown source ${e.src}`);
+    if (e.src === 'srd') throw new Error(`${e.id}: SRD entries don't belong in the pack`);
+    if (e.replace && isLaterBook(e.src)) throw new Error(`${e.id}: only the PHB may use replace`);
+    const key = `${e.src} has ${e.id} twice`;
+    if (seen.has(key)) throw new Error(key);
+    seen.add(key);
+  }
+  const have = new Set(srdIds), dropped = new Map<Entry, Reprint>(), unused = new Set(Object.keys(renamed));
+  for (const src of Object.keys(SOURCES) as Src[]) {
+    const book = entries.filter((e) => e.src === src);
+    if (isLaterBook(src)) {
+      for (const e of book) {
+        const of = Object.hasOwn(renamed, e.id) ? renamed[e.id] : undefined;
+        if (of !== undefined && !have.has(of)) throw new Error(`REPRINT_OF: ${e.id} → ${of}, which no earlier book has`);
+        if (of !== undefined) { unused.delete(e.id); dropped.set(e, { entry: e, of }); }
+        else if (have.has(e.id)) dropped.set(e, { entry: e });
+      }
+      const gone = new Set(book.filter((e) => dropped.has(e)).map((e) => e.id));
+      for (const e of book) {
+        const owner = e.kind === 'feature' ? (e.sub ? `subclass/${e.cls}/${e.sub}` : `class/${e.cls}`) : e.kind === 'trait' ? `species/${e.species}` : '';
+        if (gone.has(owner) && !dropped.has(e)) dropped.set(e, { entry: e });
+      }
+    }
+    for (const e of book) if (!dropped.has(e)) have.add(e.id);
+  }
+  if (unused.size) throw new Error(`REPRINT_OF: no book has ${[...unused].join(', ')}`);
+  return { kept: entries.filter((e) => !dropped.has(e)), reprints: entries.flatMap((e) => dropped.get(e) ?? []) };
 }
 
-// An AU magic weapon or armor that names its base (Weapon (Dagger)) takes the base's fields from the SRD item, as the
-// SRD builder does (copyBase, which also checks every baseOf id). The pack and the audit both run it on the parsed list.
-export function auBases(entries: Entry[], srdItems: Entry[]): Entry[] {
+// What the pack is built from, before its overlays. entries: the parsed files and the whole entries of
+// authored/entries/, without reprints, each magic item with its base's fields. parsed: the same without the authored
+// entries, for the audit. read and list as for parseReference; list gives [] for a folder that doesn't exist.
+export function buildReference(read: (path: string) => string, list: (dir: string) => string[], srd: Entry[]): { entries: Entry[]; parsed: Entry[]; reprints: Reprint[] } {
+  const authored = list('authored/entries/').filter((f) => f.endsWith('.json')).sort().flatMap((f) => JSON.parse(read(`authored/entries/${f}`)) as Entry[]);
+  const { kept, reprints } = dropReprints([...parseReference(read, list), ...authored], new Set(srd.map((e) => e.id)));
+  // Only kept entries are validated later: one with another entry's id by mistake would go as its reprint.
+  const bad = reprints.flatMap((r) => validateEntry(r.entry));
+  if (bad.length) throw new Error(bad.join('\n'));
+  const written = new Set(authored), fromParser = kept.map((e) => !written.has(e)); // bookBases copies items, in the same order
+  const entries = bookBases(kept, srd);
+  return { entries, parsed: entries.filter((_, i) => fromParser[i]), reprints };
+}
+
+// What an entry names must be in the SRD or the pack: a class's spell list, the spells its grants add or cast, a
+// background's feat. The app skips an unknown id, or shows its name only, without an error.
+export function checkRefs(entries: Entry[], srdIds: Set<string>): void {
+  const ids = new Set([...srdIds, ...entries.map((e) => e.id)]);
+  const errs = entries.flatMap((e) => {
+    const grants = 'grants' in e ? (e.grants ?? []).flatMap((s) => (s.kind === 'choice' ? s.options ?? [] : [s])) : [];
+    const named: [field: string, ids: string[]][] = [
+      ['spellList', e.kind === 'class' && e.spellList ? e.spellList.split(',') : []],
+      ['grant', grants.flatMap((g) => [g.spell, g.casts]).filter((id): id is string => !!id?.startsWith('spell/'))],
+      ['feat', e.kind === 'background' ? [e.feat.split(':')[0]] : []]
+    ];
+    return named.flatMap(([field, list]) => {
+      const unknown = list.filter((id) => !ids.has(id));
+      return unknown.length ? [`${e.id}: ${field} ids in no book: ${unknown.join(', ')}`] : [];
+    });
+  });
+  if (errs.length) throw new Error(errs.join('\n'));
+}
+
+// A later book's magic weapon or armor that names its base (Weapon (Dagger)) takes the base's fields from the SRD item, as the
+// SRD builder does (copyBase, which also checks every baseOf id).
+export function bookBases(entries: Entry[], srdItems: Entry[]): Entry[] {
   const isItem = (e: Entry): e is ItemEntry => e.kind === 'item';
-  const au = entries.filter((e): e is ItemEntry => isItem(e) && e.src === 'au');
-  const based = new Map(copyBase([...srdItems.filter(isItem), ...au]).filter((e) => e.src === 'au').map((e) => [e.id, e]));
-  return entries.map((e) => (e.src === 'au' && based.get(e.id)) || e);
+  const later = entries.filter((e): e is ItemEntry => isItem(e) && isLaterBook(e.src));
+  const based = new Map(copyBase([...srdItems.filter(isItem), ...later]).filter((e) => isLaterBook(e.src)).map((e) => [e.id, e]));
+  return entries.map((e) => (isLaterBook(e.src) && based.get(e.id)) || e);
 }
 

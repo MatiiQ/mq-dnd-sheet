@@ -666,7 +666,7 @@ describe('switching a feature effect on from its Actions row', () => {
   });
 });
 
-describe('masteryText (spec 2026-11-10 §1.8, §2.7)', () => {
+describe('masteryText', () => {
   const barb = (mastery: string[]): Character => withClass({
     ...blankCharacter(), mastery, feats: [{ id: 'fw', g: 'class', name: 'Weapon Mastery', desc: '' }],
     grants: [{ id: 'gm', kind: 'prof', name: 'Weapon Mastery', cat: 'mastery', val: '2', from: 'feature:fw' }]

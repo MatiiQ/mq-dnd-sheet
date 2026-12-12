@@ -20,7 +20,7 @@ const BLANK = { g: 'class' as FeatureGroup, name: '', desc: '', makes: undefined
 
 // The tab's groups in display order.
 const GROUP_ORDER: FeatureGroup[] = ['class', 'sub', 'background', 'feat', 'species', 'training', 'other'];
-// c.mastery is one list for the character, so it shows once (spec 2026-11-10 §2.7): on the first feature in tab order with
+// c.mastery is one list for the character, so it shows once: on the first feature in tab order with
 // an active target-less Weapon Mastery grant (a level-gated one gives no slots yet).
 export function firstMasteryFeature(c: Character): string | undefined {
   const marks = (x: Feature) => c.grants.some((g) => g.from === 'feature:' + x.id && g.kind === 'prof' && g.cat === 'mastery' && !g.target && isActive(c, g));

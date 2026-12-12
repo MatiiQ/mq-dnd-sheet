@@ -1,5 +1,5 @@
 // Compares the built SRD class data with the class tables in reference/classes/*.md (PHB 2024). reference/ is
-// gitignored, so this runs only on a machine that has it.
+// outside this public repo, so this runs only on a machine that has it.
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ClassEntry, Entry, FeatureEntry } from '../../src/catalog/schema.ts';

@@ -17,7 +17,7 @@ const CATS: [string, string, ItemEntry['cat'][]][] = [
 ];
 
 // Items by category, or by name across all of them. Adding goes through ChoiceFlow (Armor of Resistance asks its type),
-// then the item questions (plan 7: a rolled charge count); Back from the first question returns to ChoiceFlow's last
+// then the item questions (such as a rolled charge count); Back from the first question returns to ChoiceFlow's last
 // step with its picks, or cancels when it had nothing to ask.
 // sec: the section the new items go in (a pack can add several), from the section whose "+ Add item" was tapped.
 export function ItemPicker({ onClose, sec }: { onClose: () => void; sec?: string }) {

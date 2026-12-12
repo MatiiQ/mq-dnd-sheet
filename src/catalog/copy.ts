@@ -66,7 +66,7 @@ export function itemFromEntry(e: ItemEntry, item?: ItemAnswers, base?: ItemEntry
   return compact(out) as Omit<Item, 'id'>;
 }
 
-// The add flow's answers about an item, next to the picks (plan 7): the base item id the player chose, the +1/+2/+3
+// The add flow's answers about an item, next to the picks: the base item id the player chose, the +1/+2/+3
 // bonus, and the starting charges when they are rolled.
 export interface ItemAnswers { base?: string; bonus?: 1 | 2 | 3; charges?: number }
 
@@ -569,7 +569,7 @@ export function firstSentence(text: string): string {
   const i = line.indexOf('. ');
   return i < 0 ? line : line.slice(0, i + 1);
 }
-// A feat's benefits for a tile (spec 2026-11-10 §1.3): the headings of the lines after "You gain the following
+// A feat's benefits for a tile: the headings of the lines after "You gain the following
 // benefits." (one to four capitalised words, small words between, then ". ", at a line start or after a sentence end),
 // Repeatable left out; else the first sentence of what follows the marker, or of the desc when there is no marker.
 const BENEFITS_MARK = 'You gain the following benefits.';
@@ -582,7 +582,7 @@ export function featBenefits(desc: string): string {
   const heads = [...rest.matchAll(BENEFIT_HEAD)].map((m) => m[1]).filter((h) => h !== 'Repeatable');
   return heads.length ? heads.join(', ') : firstSentence(rest);
 }
-// An `opt` group's tile text (spec 2026-11-10 §1.6): the desc paragraph starting "<opt>. " without that label, else the
+// An `opt` group's tile text: the desc paragraph starting "<opt>. " without that label, else the
 // group's grant names without their "<opt>: " prefix; then any choice only this option asks ("Also: …, chosen next.").
 export function optDesc(entry: Entry, choice: ChoiceSpec, opt: string): string {
   const head = new RegExp('^' + opt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\. ');

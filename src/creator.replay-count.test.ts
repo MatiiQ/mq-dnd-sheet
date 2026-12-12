@@ -1,4 +1,4 @@
-// replaySteps applies each level once (spec §2 "Performance"): its own file, so the applyLevel spy affects nothing else.
+// replaySteps applies each level once: its own file, so the applyLevel spy affects nothing else.
 import { describe, expect, it, vi } from 'vitest';
 import { mergeCatalog } from './catalog/merge';
 import type { ChoiceSpec, ClassEntry, Entry } from './catalog/schema';

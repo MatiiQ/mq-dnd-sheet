@@ -1,4 +1,4 @@
-// The creator's screens, Class to Summary (spec 2026-11-08 §3): each renders one screen of creatorScreens and writes the
+// The creator's screens, Class to Summary: each renders one screen of creatorScreens and writes the
 // answers through the pure writers in creator.ts. The level screens are LevelScreen (LevelUpWizard.tsx).
 import { useState } from 'react';
 import { choicesOf, equipText, featBenefits, firstSentence, nestedEntries, optionGroups, poolOptions } from '../catalog/copy';
@@ -53,7 +53,7 @@ function backgroundBody(cat: Catalog, e: BackgroundEntry): string {
   return [feat && 'Feat: ' + feat.name + ' (' + featBenefits(feat.desc).replace(/\.$/, '') + ')', profs('skill').length && 'Skills: ' + profs('skill').join(', '), tool.length && 'Tool: ' + tool.join(', ')].filter(Boolean).join(' · ');
 }
 
-// A species trait in More: its text, then the options of a choice it asks on a later screen (spec 2026-11-10 §1.4).
+// A species trait in More: its text, then the options of a choice it asks on a later screen.
 function traitMore(cat: Catalog, c: Character, t: Entry): string {
   const lvl = 'lvl' in t && typeof t.lvl === 'number' && t.lvl > 1 ? ` (from level ${t.lvl})` : '';
   const lines = [t.name + lvl + ': ' + t.desc];
@@ -91,7 +91,7 @@ export function OriginTiles({ cat, a, set, r, kind }: ScreenProps & { kind: 'bac
   );
 }
 
-// A background or species choice, one ChoiceFlow step on the character that screen reads (spec §2).
+// A background or species choice, one ChoiceFlow step on the character that screen reads.
 export function OriginChoice({ cat, a, set, source, step, c }: ScreenProps & { source: 'bg' | 'sp'; step: ChoiceStep; c: Character }) {
   const id = source === 'bg' ? a.background : a.species;
   const e = id ? cat.byId.get(id) : undefined;

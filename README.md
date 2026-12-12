@@ -154,7 +154,8 @@ Appearance, Personality, Backstory and Session notes.
 - Several characters; **Characters › + New character** gives the guided creator or a blank sheet, and the two examples
   (Ilyra, Ranger 5, and Seren, Druid 12) open from the Characters screen. **Duplicate** and **Delete** are in the menu.
 - **Backup:** *Export this*, *Export all* (a JSON file, shared to Files or iCloud Drive from the iPad, downloaded elsewhere) and
-  *Import* (adds the characters next to your own; it never overwrites).
+  *Import* (adds the characters next to your own; it never overwrites). The menu shows when all characters were last exported
+  from this device.
 - If the device refuses to store a change, a red banner at the top tells you to export a backup.
 
 ### Offline
@@ -261,7 +262,8 @@ is ever copied in). Every `reference/` and `resources/` path in this README mean
 **Arcana Unleashed: private and optional, in the same pack.** `npm run pack` also reads
 `reference/arcana-unleashed/` (8 subclasses, 10 backgrounds, 29 feats, 33 spells, 66 magic items, with overlays in
 `reference/authored/au-*.json`) into the same `phb-pack.json`, so one import brings both. AU entries show an **AU** tag
-in the pickers and tiles. Its text is kept out of the repo by the same check phrases.
+in the pickers and tiles. Its text is kept out of the repo by the same check phrases. When a later book reprints an
+entry that the SRD or an earlier book has, the build prints it and leaves it out.
 
 `reference/` is not in the repo, so `npm run pack` works only on a machine that has it. Anyone else can use the
 app with the SRD data and type the rest by hand.
@@ -299,11 +301,14 @@ the condensed rules in `reference/`, and the app's own code. The checks:
   feature headings, lookup tables (options, stat blocks, roll tables) against the catalog's text;
 - text that states an effect the sheet has a grant kind for, and features that say they take a Bonus Action or Reaction,
   with no grant or no row in the Actions tab (the "gap" checks);
+- classes that cast but have no spells, or lack a feature the level engine needs, and later books' features that would go to
+  every character of another book's class;
+- reprints the build left out, and similar names that may be a reprint under another name;
 - wiring against the app's code: choice pools, fields no code reads, rule categories, spell links, background equipment;
 - a hash of each entry's grants, because grant values mostly have no source to compare with, so any change needs a look.
 
 **Where the accepted exceptions are kept.** In `reference/audit-known.json`, not in the repo: the file names and can quote
-PHB content, so it is gitignored with the rest of `reference/`. It has three parts:
+PHB content, so it stays outside this public repo with the rest of `reference/`. It has three parts:
 - `accepted`: findings that are fine as they are (a false positive, or text that is text by design);
 - `todo`: real defects still to fix;
 - `grants`: the hash of each entry's grants.

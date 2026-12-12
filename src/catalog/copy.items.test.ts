@@ -122,7 +122,7 @@ describe('a magic weapon or armor of the player’s choice', () => {
     expect(itemFromEntry(item('item/rope')).name).toBe('Rope');
     expect(answeredName(item('item/weapon-1-2-or-3'), item('item/longsword'), 2)).toEqual({ name: 'Longsword +2', rarity: 'Rare' });
   });
-  it('asks Ammunition +N for its ammunition, then its bonus, and copies no fields (Task 9b)', () => {
+  it('asks Ammunition +N for its ammunition, then its bonus, and copies no fields', () => {
     expect(ask('item/ammunition-1-2-or-3').map((q) => [q.key, q.label])).toEqual([['base', 'Which ammunition?'], ['bonus', '+1, +2 or +3']]);
     expect(ask('item/ammunition-1-2-or-3')[0].options!.map((o) => o.value)).toEqual(['item/arrows', 'item/bolts', 'item/firearm-bullets', 'item/needles', 'item/sling-bullets']);
     expect(added('item/ammunition-1-2-or-3', { base: 'item/arrows', bonus: 1 })).toMatchObject({ name: 'Arrows +1', base: 'item/arrows', magic: 1, rarity: 'Uncommon' });
@@ -214,7 +214,7 @@ describe('itemFromForm', () => {
   });
 });
 
-// ---- Task 6: the custom spell form ----
+// ---- The custom spell form ----
 describe('spellFromForm', () => {
   const sd = (p: Partial<SpellDraft>): SpellDraft => ({ ...BLANK_SPELL, ...p });
   const fb = spell('spell/fire-bolt');
@@ -266,7 +266,7 @@ describe('spellFromForm', () => {
   });
 });
 
-// ---- Task 7: the custom item form ----
+// ---- The custom item form ----
 describe('draftFromItem', () => {
   const round = (x: Omit<Item, 'id'>) => itemFromForm(draftFromItem({ id: 'i1', ...x }));
   it('keeps a non-weapon’s magic through an edit (Wand of the War Mage +2)', () => {

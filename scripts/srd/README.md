@@ -23,8 +23,8 @@ The same statement covers the SRD text in the parser fixtures under `scripts/srd
 
 ## Items checked against the SRD
 
-Items the sample characters or later plans name, looked up in `src/data/srd/items.json` (2026-10-30; rechecked
-after plan 7, 2026-11-01):
+Items the sample characters name, looked up in `src/data/srd/items.json` (2026-10-30; rechecked
+2026-11-01):
 
 - In SRD 5.2.1: Studded Leather Armor, Leather Armor, Shield, Longbow, Shortsword, Quarterstaff, Sickle, Arrows,
   Explorer’s Pack, Traveler’s Clothes (the table lists it as "Clothes, Traveler’s"; the builder uses the name players
@@ -167,13 +167,13 @@ options (the same one twice gives `+2`), a background picks three (`+2`/`+1` or 
 
 ## Schema changes found while authoring
 
-- `TraitEntry.of` (Task 6): a lineage or ancestry option (Wood Elf, Forest Gnome, Cloud’s Jaunt) is a trait of its own,
+- `TraitEntry.of`: a lineage or ancestry option (Wood Elf, Forest Gnome, Cloud’s Jaunt) is a trait of its own,
   because one option carries several grants; `of` names the trait that offers it, and that trait holds a choice with
   the pool `trait:of=<its id>`. Adding the option adds its grants.
 
 ## Vocabulary changes found by the slice
 
-Authoring every entry the sample characters use (Task 10) added three optional fields; existing kinds keep their shape.
+Authoring every entry the sample characters use added three optional fields; existing kinds keep their shape.
 The app applies all three.
 
 - `opt` on a grant inside a choice's `options`: grants with the same `opt` are one pick. Primal Order's Warden gives
@@ -187,14 +187,14 @@ The app applies all three.
 
 The app applies all of these; of `casting`, only `ab` and the name.
 
-- `when: 'active'` (Task 14): the grant counts only while the entry's effect is switched on, like an AC spell in
+- `when: 'active'`: the grant counts only while the entry's effect is switched on, like an AC spell in
   `acOn`: Rage's resistances, Frenzy, Rage of the Gods' flight. A new value of the existing condition field.
-- `cap: 25` on `abil` (Task 14): Primal Champion raises STR and CON by 4 to a maximum of 25.
-- New kind `casting` (Task 15): a subclass that casts from a class list with its own table (Eldritch Knight, Arcane
+- `cap: 25` on `abil`: Primal Champion raises STR and CON by 4 to a maximum of 25.
+- New kind `casting`: a subclass that casts from a class list with its own table (Eldritch Knight, Arcane
   Trickster): `ab`, `list`, `cantrips`, `prepared` and the slots of each spell level `s1`…`s5`, each a level-table Value
   by class level. Adding it sets the casting ability when the sheet has none, and its chip says to set slots by hand;
   nothing reads its tables.
-- New kind `crit` (Task 15): Critical Hit on a d20 roll of `val` or higher with weapons and Unarmed Strikes (Champion),
+- New kind `crit`: Critical Hit on a d20 roll of `val` or higher with weapons and Unarmed Strikes (Champion),
   shown on those rows of the Actions tab.
 - `atkAbil.weapons` may name categories as well as weapons: `simple-melee`, `martial-melee-light` (Monk weapons).
 
@@ -205,7 +205,7 @@ Invocations have none either, except Gift of the Depths' swim speed.
 Effects that stay text: changes to another feature's numbers (Foe Slayer's d10 for Hunter's Mark),
 rerolls and minimum rolls (Supreme Healing), damage that adds half a level (Divine Fury's dice carry only the 1d6).
 
-## Vocabulary changes found by the Actions tab (plan 5)
+## Vocabulary changes found by the Actions tab
 
 - `dtype` on `unarmed`: the damage type when it isn't Bludgeoning (Demon Armor's Slashing).
 - `healMod` on spells: the healing adds the spellcasting ability modifier. Both builders set it from the description
@@ -213,7 +213,7 @@ rerolls and minimum rolls (Supreme Healing), damage that adds half a level (Divi
   Wounds, Healing Word, Mass Cure Wounds, Mass Healing Word, and Conjure Celestial's Healing Light part.
 - Hunter's Mark's overlay grant: an `xdmg` of 1d6 Force on the marked target while the spell is on.
 
-## Vocabulary and data changes from the data audit (plan 7)
+## Vocabulary and data changes from the data audit
 
 - An overlay field set to `null` removes the parsed field (both builders).
 - `dmgMod` on spells and parts: "damage equal to NdM plus your spellcasting ability modifier" (Spiritual Weapon, Flame
@@ -256,8 +256,7 @@ rerolls and minimum rolls (Supreme Healing), damage that adds half a level (Divi
   (their spells are already prepared), Blessing of the Trickster and Bastion of Law (no uses per rest). The catalog
   audit's known list says which of these are still to do.
 
-Source text cut short and other notes stay under "Items checked" above. The audit's plan was a local working note
-(`../docs/superpowers/plans/2026-10-31-07-catalog-data-fixes.md`, outside the repo), so it isn't in the repo or on every machine.
+Source text cut short and other notes stay under "Items checked" above.
 
 ## Data changes from the catalog audit (2026-11-05)
 

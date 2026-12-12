@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The Weapon Mastery line on the Features tab (spec 2026-11-10 §2.7): its own file, because it switches the catalog from
+// The Weapon Mastery line on the Features tab: its own file, because it switches the catalog from
 // loading to ready (sheet-ui.test.tsx mocks it as always ready).
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

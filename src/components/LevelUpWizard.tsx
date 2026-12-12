@@ -1,4 +1,4 @@
-// The level-up wizard (spec 2026-11-06 §3): which class gets the level, the level's steps from levelPlan, then a
+// The level-up wizard: which class gets the level, the level's steps from levelPlan, then a
 // summary that is a dry run of applyLevel (pure), and Finish. Full screen. The steps read the sheet with the class level
 // already raised (withLevel), so ChoiceFlow and the lists ask the counts of the new level; answers never touch the sheet
 // until Finish.
@@ -280,7 +280,7 @@ function AsiScreen({ cat, raised, step, value, onChange }: { cat: Catalog; raise
   const ch = step.entry ? choicesOf(step.entry)[0] as ChoiceSpec | undefined : undefined;
   const opts = ch?.pool ? poolOptions(cat, raised, ch.pool, {}) : [];
   const cur = value ? [value.feat] : [];
-  // Three groups (spec 2026-11-10 §2.3), names sorted: held first decides (held and unmet goes last), then unmet.
+  // Three groups, names sorted: held first decides (held and unmet goes last), then unmet.
   const sorted = [...opts].sort((x, y) => x.label.localeCompare(y.label));
   const isHeld = (o: PoolOption) => blocksPick(o.value, { option: o });
   const groups: [string, PoolOption[]][] = [['Available', sorted.filter((o) => !isHeld(o) && !o.unmet)], ['Needs a prerequisite', sorted.filter((o) => !isHeld(o) && o.unmet)],

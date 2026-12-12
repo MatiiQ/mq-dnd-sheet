@@ -1,3 +1,8 @@
+import { SOURCES } from '../../src/catalog/schema.ts';
+
+// The books' citation names as a regex part: SRD|PHB|AU.
+export const CITES = Object.values(SOURCES).map((s) => s.cite).join('|');
+
 // Text normalisation for the PHB check: phrases, tracked files and pushed patches are all compared in this form.
 // JSON escapes decoded, curly quotes made straight (as normName does for names), lower case, whitespace collapsed.
 export function normText(text: string): string {

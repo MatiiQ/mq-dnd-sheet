@@ -9,7 +9,7 @@ import type { Entry, FeatureEntry, SpellEntry } from './schema';
 import { featBenefits, firstSentence, optDesc, atLevel, choiceActive, featureName, addFromCatalog, featureCandidates, countedDefault, choicesOf, classIdOf, matchId, subclassIdOf, type AddChoices, freeText, missingPicks, needed, optionGroups, poolOptions, prereqMet, resolveChoices, validPicks } from './copy';
 
 const cat = mergeCatalog(srdEntries, null);
-// ---- Task 3: choices and prerequisites ----
+// ---- Choices and prerequisites ----
 const choice = (e: Entry, id: string) => choicesOf(e).find((x) => x.id === id)!;
 const withSkills = (keys: string[], over: Partial<Character> = {}): Character => ({ ...blankCharacter(), skillProf: Object.fromEntries(keys.map((k) => [k, 1])), ...over });
 const A = (picks: Record<string, string[]> = {}, nested?: Record<string, AddChoices>, more: Partial<AddChoices> = {}): AddChoices =>
@@ -351,7 +351,7 @@ describe('choices that depend on another choice', () => {
   });
 });
 
-// ---- Task 5: class and subclass ids ----
+// ---- Class and subclass ids ----
 describe('matching names to catalog ids', () => {
   const srdOnly = cat;
   const withCh = (row: Partial<ClassRow>): Character => withClass(blankCharacter(), row);
@@ -382,7 +382,7 @@ describe('matching names to catalog ids', () => {
   });
 });
 
-// ---- Task 8: feature candidates ----
+// ---- Feature candidates ----
 describe('featureCandidates', () => {
   const r5 = (over: Partial<ClassRow> = {}): Character => withClass(blankCharacter(), { name: 'Ranger', clsId: 'class/ranger', lvl: 5, ...over });
   const find = (xs: ReturnType<typeof featureCandidates>, id: string) => xs.find((x) => x.entry.id === id);
@@ -425,7 +425,7 @@ describe('featureCandidates', () => {
   });
 });
 
-describe('featBenefits (spec 2026-11-10 §1.3)', () => {
+describe('featBenefits', () => {
   const desc = (id: string) => E(id).desc;
   it('lists the benefit headings', () => {
     expect(featBenefits(desc('feat/alert'))).toBe('Initiative Proficiency, Initiative Swap');
@@ -452,7 +452,7 @@ describe('featBenefits (spec 2026-11-10 §1.3)', () => {
   });
 });
 
-describe('optDesc (spec 2026-11-10 §1.6)', () => {
+describe('optDesc', () => {
   const order = E('feature/cleric/divine-order');
   it('the paragraph that starts with the option name, without it', () => {
     expect(optDesc(order, choice(order, 'order'), 'Protector').startsWith('Trained for battle')).toBe(true);
@@ -469,7 +469,7 @@ describe('optDesc (spec 2026-11-10 §1.6)', () => {
   });
 });
 
-describe('repeated picks become one grant (spec 2026-11-10 §1.7)', () => {
+describe('repeated picks become one grant', () => {
   const soldier = E('background/soldier');
   const abilSpecs = (e: Entry, picks: Record<string, string[]>) => resolveChoices(cat, e, picks).specs.filter((s) => s.kind === 'abil');
   it('STR twice: one spec with the option id, val and name summed, other fields kept', () => {
