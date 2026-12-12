@@ -300,6 +300,19 @@ describe('class features and spells per row', () => {
     const local = mergeCatalog([...srdEntries.filter((e) => e.kind === 'class'), sp], null);
     expect(addFromCatalog(c, local, sp, A()).spells.at(-1)).toMatchObject({ srcKind: 'class', srcName: 'Rogue' });
   });
+  it('a Metamagic option from a feat works at Sorcerer level 1; one with a prerequisite still waits (TCE p.79-80)', () => {
+    const feat = (of: string) => ({ id: 'feat/adept', kind: 'feat', name: 'Adept', src: 'tce', desc: '', cat: 'general',
+      grants: [{ kind: 'choice', id: 'o', name: 'Option', pick: 1, pool: 'feature:of=' + of }] }) as Entry;
+    const minLvl = (cls: string, of: string, option: string) => {
+      const low = withClass(blankCharacter(), { name: cls, clsId: 'class/' + cls, lvl: 1 });
+      return addFromCatalog(low, cat, feat(of), A({ o: [option] })).feats.find((f) => f.cid === option)!.minLvl;
+    };
+    expect(minLvl('sorcerer', 'metamagic', 'feature/sorcerer/quickened-spell')).toBeUndefined();
+    expect(minLvl('warlock', 'invocation', 'feature/warlock/thirsting-blade')).toBe(5);
+    // Added without the feat, the option waits for its class's level.
+    const alone = addFromCatalog(withClass(blankCharacter(), { name: 'Sorcerer', clsId: 'class/sorcerer', lvl: 1 }), cat, E('feature/sorcerer/quickened-spell'), A());
+    expect(alone.feats[0].minLvl).toBe(2);
+  });
 });
 
 describe('class proficiencies and starting equipment', () => {

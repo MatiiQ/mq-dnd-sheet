@@ -12,7 +12,8 @@ const fx = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.ur
 const FILES: Record<string, string> = {
   '07-spells-a.md': 'spells.md', '05-feats.md': 'feats.md', '04-origins.md': 'origins.md', '06-equipment.md': 'equipment.md', 'classes/x.md': 'class.md',
   'arcana-unleashed/01-subclasses.md': 'au-subclasses.md', 'arcana-unleashed/02-backgrounds.md': 'au-backgrounds.md', 'arcana-unleashed/03-feats.md': 'au-feats.md',
-  'arcana-unleashed/04-spells.md': 'au-spells.md', 'arcana-unleashed/07-magic-items.md': 'au-items.md'
+  'arcana-unleashed/04-spells.md': 'au-spells.md', 'arcana-unleashed/07-magic-items.md': 'au-items.md',
+  'tasha/03-spells.md': 'tce-spells.md', 'tasha/01-feats.md': 'tce-feats.md', 'tasha/04-magic-items.md': 'tce-items.md'
 };
 const read = (p: string) => (p in FILES ? fx(FILES[p]) : p === '07-spells-b.md' ? '' : (() => { throw new Error('unexpected read ' + p); })());
 const list = (dir: string) => (dir === 'classes/' ? ['x.md', '_index.md', 'notes.txt'] : []);
@@ -22,11 +23,12 @@ describe('parseReference', () => {
     const kinds = new Set(parseReference(read, list).map((e) => e.kind));
     for (const k of ['spell', 'feat', 'background', 'item', 'class', 'feature']) expect(kinds).toContain(k);
   });
-  it('adds the Arcana Unleashed files after the PHB ones', () => {
-    const all = parseReference(read, list), first = all.findIndex((e) => e.src === 'au');
-    expect(first).toBeGreaterThan(0);
-    expect(all.slice(first).every((e) => e.src === 'au')).toBe(true);
-    expect(new Set(all.slice(first).map((e) => e.kind))).toEqual(new Set(['subclass', 'feature', 'background', 'feat', 'spell', 'item']));
+  it('adds the later books after the PHB, in the order of SOURCES', () => {
+    const all = parseReference(read, list), order = all.map((e) => e.src).filter((s, i, a) => s !== a[i - 1]);
+    expect(order).toEqual(['phb', 'au', 'tce']);
+    const kinds = (src: string) => new Set(all.filter((e) => e.src === src).map((e) => e.kind));
+    expect(kinds('au')).toEqual(new Set(['subclass', 'feature', 'background', 'feat', 'spell', 'item']));
+    expect(kinds('tce')).toEqual(new Set(['spell', 'feat', 'item']));
   });
   it('names the class file a parse error comes from', () => {
     expect(() => parseReference((p) => (p === 'classes/x.md' ? '# broken' : read(p)), list)).toThrow(/^x\.md: /);

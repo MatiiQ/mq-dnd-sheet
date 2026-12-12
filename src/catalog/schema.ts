@@ -282,7 +282,7 @@ export const isDtypes = (v: unknown): boolean => {
   const xs = v.split(',');
   return xs.length >= 2 && new Set(xs).size === xs.length && xs.every((x) => DAMAGE_TYPES.includes(x));
 };
-const PREREQ_TERM = /^(lvl>=\d+|(str|dex|con|int|wis|cha)(\|(str|dex|con|int|wis|cha))*>=\d+|feature=[a-z0-9-]+(\|[a-z0-9-]+)*|armor=(light|medium|heavy|shield))$/;
+const PREREQ_TERM = /^(lvl>=\d+|(str|dex|con|int|wis|cha)(\|(str|dex|con|int|wis|cha))*>=\d+|feature=[a-z0-9-]+(\|[a-z0-9-]+)*|armor=(light|medium|heavy|shield)|prof=martial)$/;
 const stdArray: Check = (v) => isObj(v) && Object.keys(v).length === 6 && ABILITY_KEYS.every((k) => k in v)
   && [...Object.values(v)].sort((a, b) => Number(b) - Number(a)).every((n, i) => n === SCHEMA_STANDARD_ARRAY[i]);
 const slotRows: Check = (v) => Array.isArray(v) && (v.length === 0 || (v.length === 20 && v.every((r) => Array.isArray(r) && r.length === 9 && r.every(whole(0, 9)))));

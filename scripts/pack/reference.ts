@@ -4,6 +4,7 @@ import { isLaterBook, SOURCES, validateEntry, type Entry, type ItemEntry, type S
 import { copyBase } from '../srd/items.ts';
 import { parseClassMd, parseEquipmentMd, parseFeatsMd, parseOriginsMd, parseSpellsMd } from './parse.ts';
 import { parseAuBackgroundsMd, parseAuFeatsMd, parseAuItemsMd, parseAuSpellsMd, parseAuSubclassesMd } from './parse-au.ts';
+import { parseTceFeatsMd, parseTceItemsMd, parseTceSpellsMd } from './parse-tce.ts';
 
 export function parseReference(read: (path: string) => string, list: (dir: string) => string[]): Entry[] {
   return [
@@ -20,13 +21,17 @@ export function parseReference(read: (path: string) => string, list: (dir: strin
     ...parseAuBackgroundsMd(read('arcana-unleashed/02-backgrounds.md')),
     ...parseAuFeatsMd(read('arcana-unleashed/03-feats.md')),
     ...parseAuSpellsMd(read('arcana-unleashed/04-spells.md')),
-    ...parseAuItemsMd(read('arcana-unleashed/07-magic-items.md'))
+    ...parseAuItemsMd(read('arcana-unleashed/07-magic-items.md')),
+    // Tasha's Cauldron of Everything (chapters 1 and 3): spells, feats and magic items.
+    ...parseTceSpellsMd(read('tasha/03-spells.md')),
+    ...parseTceFeatsMd(read('tasha/01-feats.md')),
+    ...parseTceItemsMd(read('tasha/04-magic-items.md'))
   ];
 }
 
 // Books whose entries parseReference reads. The audit's coverageChecks counts only these: a book that is all authored
 // entries has no parser that could stop working.
-export const PARSED: Src[] = ['srd', 'phb', 'au'];
+export const PARSED: Src[] = ['srd', 'phb', 'au', 'tce'];
 
 // A later book's entry that an earlier book or the SRD has under another name: its id → the id that is kept.
 const REPRINT_OF: Record<string, string> = {};

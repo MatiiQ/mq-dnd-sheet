@@ -1,0 +1,127 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { validateEntry } from '../../src/catalog/schema.ts';
+import { parseTceFeatsMd, parseTceItemsMd, parseTceSpellsMd } from './parse-tce.ts';
+
+// The fixtures are invented text in Tasha's layout, never the book's words.
+const fx = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8');
+
+describe('Tasha spells', () => {
+  const md = fx('tce-spells.md'), spells = parseTceSpellsMd(md);
+  const by = (name: string) => spells.find((e) => e.name === name)!;
+  it('emits valid tce entries, one per spell heading, without citations', () => {
+    expect(spells.map((e) => e.name)).toEqual(['Kite Blade', 'Kite Tug', 'Rain of Paste', 'Calm Kite', 'Rift Kite', 'Summon Kite']);
+    for (const e of spells) {
+      expect(e.src).toBe('tce');
+      expect(validateEntry(e), e.id).toEqual([]);
+      expect(e.desc).not.toMatch(/TCE p\.|\*\*/);
+    }
+  });
+  it('writes level, school and casting time as the catalog does', () => {
+    expect(spells.map((e) => [e.lvl, e.school, e.time])).toEqual([[0, 'Evocation', 'Action'], [0, 'Conjuration', 'Action'], [1, 'Evocation', 'Bonus Action'],
+      [3, 'Abjuration', '10 minutes'], [9, 'Conjuration', 'Action'], [3, 'Conjuration', 'Action']]);
+    expect(by('Rain of Paste')).toMatchObject({ conc: true, ritual: false, dur: 'Concentration, up to 1 minute', range: 'Self (30-foot line)' });
+  });
+  it('leaves the Artificer out of the class list, and refuses a spell that then has no class', () => {
+    expect(by('Kite Blade').classes).toBe('sorcerer,wizard');
+    expect(() => parseTceSpellsMd(md.replace('Artificer, Wizard', 'Artificer'))).toThrow('Kite Tug: no class');
+  });
+  it('reads lower-case damage, saves, attacks and scaling', () => {
+    expect(by('Kite Tug')).toMatchObject({ fx: 'damage', dice: '1d6', dtype: 'Lightning', save: 'str', scale: 'cantrip' });
+    expect(by('Rain of Paste')).toMatchObject({ fx: 'damage', dice: '2d4', dtype: 'Acid', save: 'dex', scale: '2d4/slot', higher: '+2d4 for each slot level above 1st.' });
+    expect(by('Rift Kite')).toMatchObject({ fx: 'damage', dice: '4d12', dtype: 'Force', atk: 'melee' });
+    expect(by('Rift Kite').higher).toBeUndefined();
+  });
+  it('gives a cantrip cast through a weapon no damage, attack, save or scaling of its own', () => {
+    const e = by('Kite Blade');
+    expect([e.fx, e.dice, e.dtype, e.atk, e.save, e.scale]).toEqual(['other', undefined, undefined, undefined, undefined, undefined]);
+    expect(e.desc).toContain('Cantrip Upgrade: At 5th level');
+  });
+  it('does not read advantage on saves as the spell’s own save', () => {
+    expect(by('Calm Kite').save).toBeUndefined();
+  });
+  it('keeps list lines and a sidebar in the description', () => {
+    expect(by('Rain of Paste').desc).toContain('\nThick glue slows.');
+    expect(by('Rain of Paste').desc).toContain('Glue lore (sidebar)');
+  });
+  it('puts the shared summon rules first and the stat block last, and reads no numbers from them', () => {
+    const e = by('Summon Kite');
+    expect(e.desc).toMatch(/^Every kite spirit follows you on a string\.\nYou call a kite/);
+    expect(e.desc).toMatch(/\nKite Spirit\nMedium kite\nArmor Class 11[^]*cold damage\.$/);
+    expect(e.fx).toBe('other');
+    expect(() => parseTceSpellsMd(md.replace('### Shared summon rules', '### Other rules'))).toThrow('Summon Kite: no "Shared summon rules" paragraph');
+  });
+  it('names the spell whose layout is broken', () => {
+    expect(() => parseTceSpellsMd(md.replace('9th-level conjuration', 'Level 9'))).toThrow('Rift Kite: ');
+    expect(() => parseTceSpellsMd(md.replace('- **Level/School:** 9th-level conjuration\n', ''))).toThrow('Rift Kite: ');
+  });
+});
+
+describe('Tasha feats', () => {
+  const md = fx('tce-feats.md'), feats = parseTceFeatsMd(md);
+  it('reads every feat but Artificer Initiate as a general feat', () => {
+    expect(feats.map((e) => [e.id, e.cat, e.src])).toEqual(['kite-gunner', 'kite-cook', 'kite-squire', 'kite-expert'].map((s) => ['feat/' + s, 'general', 'tce']));
+    for (const e of feats) expect(validateEntry(e), e.id).toEqual([]);
+  });
+  it('takes a single ability’s increase from the table, with the cap of 20', () => {
+    expect(feats[0].grants).toEqual([{ id: 'asi', kind: 'abil', name: 'DEX +1', ab: 'dex', val: '1', cap: 20 }]);
+    expect(feats[1].grants).toEqual([]);
+    expect(feats[3].grants).toEqual([]);
+    expect(feats[0].desc).toBe('Increase Dexterity by 1.\nFire paper darts.');
+  });
+  it('reads the prerequisite line and leaves it out of the text', () => {
+    expect(feats[2]).toMatchObject({ prereq: 'prof=martial', desc: 'Learn one way to hold a kite.', grants: [] });
+    expect(feats[0].prereq).toBeUndefined();
+  });
+  it('refuses a feat that only the table or only the headings have', () => {
+    expect(() => parseTceFeatsMd(md.replace('| Kite Cook | — | Con or Wis +1 |\n', ''))).toThrow('Kite Cook: not in the summary table');
+    expect(() => parseTceFeatsMd(md.replace('## Kite Cook', '## Kite Baker'))).toThrow(/Kite (Cook|Baker): /);
+  });
+});
+
+describe('Tasha magic items', () => {
+  const md = fx('tce-items.md'), items = parseTceItemsMd(md);
+  const by = (name: string) => items.find((e) => e.name === name)!;
+  it('emits valid magic items, without the Artificer’s', () => {
+    expect(items.map((e) => e.name)).toEqual(['Kite Codex', 'Kite Shard', 'Thumb Tattoo', 'Paper Tattoo', 'Kite Hook', 'Kite Orb', 'Kite Flail', 'Kite Engine', 'Bag of Pegs']);
+    for (const e of items) {
+      expect(e).toMatchObject({ src: 'tce', cat: 'magic' });
+      expect(validateEntry(e), e.id).toEqual([]);
+      expect(e.desc).not.toMatch(/TCE p\.|\*\*|^\|/m);
+    }
+  });
+  it('reads rarity in the catalog’s spelling, and attunement', () => {
+    expect(items.map((e) => [e.rarity, !!e.attune])).toEqual([['Rare', true], ['Uncommon', true], ['Rarity Varies', true], ['Common', false],
+      ['Uncommon (+1), Rare (+2), Very Rare (+3)', true], ['Uncommon (+1), Rare (+2), Very Rare (+3)', true], ['Rare', true], ['Artifact', true], ['Artifact', true]]);
+    expect(by('Kite Codex').desc).toMatch(/^Requires attunement by a wizard\nSpellbook item/);
+    expect(by('Kite Engine').desc).not.toMatch(/^Requires/);
+  });
+  it('appends each shared paragraph to the items that use it, and to no other', () => {
+    const uses = (t: string) => items.filter((e) => e.desc.includes(t)).map((e) => e.name);
+    expect(uses('Each codex has')).toEqual(['Kite Codex']);
+    expect(uses('Each shard hums')).toEqual(['Kite Shard']);
+    expect(uses('press the stamp')).toEqual(['Thumb Tattoo']);
+    expect(uses('Common — One thumb')).toEqual(['Thumb Tattoo', 'Paper Tattoo']);
+    expect(uses('Ink is wet')).toEqual([]);
+  });
+  it('reads charges from the item and its shared paragraph, never from a table', () => {
+    expect(by('Kite Codex')).toMatchObject({ charges: '3', recharge: 'dawn', regain: '1d3', regainOn: 'dawn' });
+    expect(by('Kite Engine')).toMatchObject({ charges: '12', recharge: 'dawn' });
+    expect(by('Kite Engine').regain).toBeUndefined();
+    expect(by('Bag of Pegs').charges).toBeUndefined();
+  });
+  it('gives a weapon its base, and asks the bonus of a tiered one only', () => {
+    expect(by('Kite Hook')).toMatchObject({ base: 'item/sickle', magicPick: true });
+    expect(by('Kite Flail').base).toBe('item/flail');
+    for (const n of ['Kite Flail', 'Kite Orb']) expect(by(n).magicPick).toBeUndefined();
+    expect(by('Kite Orb').base).toBeUndefined();
+  });
+  it('keeps a stat block in its item’s text', () => {
+    expect(by('Kite Engine').desc).toMatch(/\nHuge kite\nArmor Class 22$/);
+  });
+  it('refuses a broken type line, a missing shared paragraph and one that nothing uses', () => {
+    expect(() => parseTceItemsMd(md.replace('*Weapon (flail), rare', '*Weapon flail, rare'))).toThrow('Kite Flail: ');
+    expect(() => parseTceItemsMd(md.replace('## Sorcerer shards', '## Shards'))).toThrow('Kite Shard: no "Sorcerer shards" paragraph');
+    expect(() => parseTceItemsMd(md.replace('Sorcerer shard (focus)', 'A shard'))).toThrow('"Sorcerer shards" paragraph: no item uses it');
+  });
+});
