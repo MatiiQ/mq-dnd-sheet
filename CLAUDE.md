@@ -8,20 +8,9 @@ Interactive D&D 2024 (Player's Handbook 2024) character sheet for iPad. It's a s
 
 ## Layout
 
-The git repo is `mq-dnd-sheet/`: the app sits at its root. The PHB material lives outside it, in sibling folders of the project folder:
+The git repo is `mq-dnd-sheet/`: the app sits at its root, and all npm commands run here. The project tree is in `../CLAUDE.md`; `README.md` is the user-facing overview and setup.
 
-```
-CharacterSheetProject/
-  mq-dnd-sheet/                the git repo and web app (run all npm commands here)
-    .github/workflows/deploy.yml  CI: test, build, publish dist/ to Pages
-    README.md                  user-facing overview and setup
-  dnd-sheet-resources/
-    reference/                 condensed PHB 2024 rules data (markdown), AU, DMG and other books; not in git
-    resources/                 PDFs and the extracted SRD text (resources/srd/); not in git
-  docs/                        local plans and audits, not in git (the "plan N" references point here)
-```
-
-In this file and the README, `reference/` and `resources/` mean `../dnd-sheet-resources/reference/` and `../dnd-sheet-resources/resources/`; `docs/` means `../docs/`. They are copyrighted book material and must never be committed, because the repo is public. `.gitignore` still lists them, in case one is copied into the repo.
+In this file and the README, `reference/` and `resources/` mean `../dnd-sheet-resources/reference/` and `../dnd-sheet-resources/resources/`; `docs/` means `../docs/` (local plans and audits, not in git; the "plan N" references point there). `reference/` and `resources/` are copyrighted book material and must never be committed, because the repo is public. `.gitignore` still lists them, in case one is copied into the repo. What `reference/` holds and how it is built: `../dnd-sheet-resources/CLAUDE.md`.
 
 ## Commands (from the repo root)
 
@@ -38,11 +27,30 @@ npm run check-phb  # build, then fail if dist/ or a tracked file holds PHB descr
 npm run hooks    # once per clone: install the pre-push hook that runs audit-catalog (when reference/ exists) and check-phb on every pushed commit
 ```
 
-`scripts/audit/` holds that audit: `catalog-audit.test.ts` also runs in `npm test`, and is skipped without the built pack and `resources/srd/srd.txt`, so CI runs only its fixture tests (`checks.test.ts`). After `npm run srd` or `npm run pack`, run `npm run audit-catalog`, then read `reference/build/audit-report.txt`. `AUDIT_UPDATE=1 npm run audit-catalog` accepts the current findings and grant hashes (prints keys added, removed and changed, backs up the old list to `audit-known.json.bak`, puts new keys in `todo`). The known list `reference/audit-known.json` holds `accepted` (fine as they are), `todo` (real defects still to fix), each key with its note and a reason, and `grants` (a hash per entry). A green audit means nothing new, not a clean catalog: read `todo`. It is gitignored with the rest of `reference/` (it can quote PHB content), so it is not on GitHub or in CI. The README's "The catalog audit" and "How `npm run check-phb` works" sections describe both checks for the user.
+### Catalog audit
 
-`scripts/local/` (gitignored) holds PHB-side tests that need `reference/`; they don't exist in CI or on a clone without it, so a green CI says nothing about them.
+- `scripts/audit/`: `catalog-audit.test.ts` also runs in `npm test`, and is skipped without the built pack and `resources/srd/srd.txt`, so CI runs only its fixture tests (`checks.test.ts`).
+- After `npm run srd` or `npm run pack`, run `npm run audit-catalog`, then read `reference/build/audit-report.txt`.
+- `AUDIT_UPDATE=1 npm run audit-catalog` accepts the current findings and grant hashes: it prints keys added, removed and changed, backs up the old list to `audit-known.json.bak`, and puts new keys in `todo`.
+- The known list `reference/audit-known.json` holds `accepted` (fine as they are), `todo` (real defects still to fix), each key with its note and a reason, and `grants` (a hash per entry). A green audit means nothing new, not a clean catalog: read `todo`.
+- The list is gitignored with the rest of `reference/` (it can quote PHB content), so it is not on GitHub or in CI.
+- The README's "The catalog audit" and "How `npm run check-phb` works" sections describe both checks for the user.
 
-Arcana Unleashed (AU) goes into the same pack: `scripts/pack/parse-au.ts` reads `reference/arcana-unleashed/` (entries `src: 'au'`), overlays are `reference/authored/au-*.json`, and the four Vestige domains are whole entries in `reference/authored/entries/au-vestige-domains.json` (ids `feature/warlock/vestige-patron/<domain>-domain`, so they gate on the Warlock level). `scripts/pack/reference.ts` holds the one parser list (`parseReference`, used by the pack and the audit), `auBases` (AU weapons and armor copy their SRD base) and `checkAuIds` (an AU id the SRD has is a build error). AU text is under the same rule as PHB text: never in git or `dist/`; parser fixtures use invented text.
+### `scripts/`
+
+| Path | Role |
+|---|---|
+| `srd/` | `npm run srd`: SRD 5.2.1 text → `src/data/srd/`, `src/catalog/names.ts` |
+| `pack/` | `npm run pack`: `reference/` → `reference/build/phb-pack.json`. `reference.ts` is the one parser list (`parseReference`, used by the pack and the audit) |
+| `audit/` | the catalog audit above |
+| `lib/` | helpers shared by `srd/` and `pack/` (overlays, text, writers) |
+| `check-phb.ts`, `hooks/pre-push` | the book-text leak check and the push hook |
+| `sw-source.ts` | service worker source, written to `dist/sw.js` by `vite.config.ts` |
+| `local/` | gitignored PHB-side tests that need `reference/`; they don't exist in CI or on a clone without it, so a green CI says nothing about them |
+
+### Arcana Unleashed in the pack
+
+Arcana Unleashed (AU) goes into the same pack: `scripts/pack/parse-au.ts` reads `reference/arcana-unleashed/` (entries `src: 'au'`), overlays are `reference/authored/au-*.json`, and the four Vestige domains are whole entries in `reference/authored/entries/au-vestige-domains.json` (ids `feature/warlock/vestige-patron/<domain>-domain`, so they gate on the Warlock level). `scripts/pack/reference.ts` also holds `auBases` (AU weapons and armor copy their SRD base) and `checkAuIds` (an AU id the SRD has is a build error). AU text is under the same rule as PHB text: never in git or `dist/`; parser fixtures use invented text.
 
 Toolchain: Node 22+ (CI uses 22), React 19, Vite 8, TypeScript 7, Vitest 5. The app has no other runtime dependencies besides `@fontsource` (Fraunces and Figtree, latin subsets, bundled so they work offline).
 
@@ -101,6 +109,6 @@ Conventions:
 
 When implementing or checking a rule, use `reference/` (start at `reference/README.md`) instead of memory.
 - **Every new or changed piece of rules logic must be checked against the ruleset in `reference/` before it is committed.** This covers `logic.ts`, rule text shown in the UI (conditions, death saves, rest summaries) and any number the sheet derives (bonuses, DCs, speeds). Cite the page in a comment, as the existing code does (`// ... (PHB p.29)`), and add a test in the matching `logic*.test.ts`. If the app deliberately simplifies a rule, say so in the comment.
-- Citations use book pages `(PHB p.N)`; **PDF page = book page − 1**. Arcana Unleashed cites `(AU p.N)` = the PDF page, no −1.
+- Citations use book pages: `(PHB p.N)`, `(AU p.N)`. Page offsets for every book are in `../dnd-sheet-resources/CLAUDE.md`.
 - `reference/source/phb2024-fulltext.txt` is the raw OCR text, with `===== PHB page N (pdf page M) =====` markers. Grep it for exact wording.
 - Spell entries in `07-spells-*.md` use a fixed field layout, so they can be parsed into data later.
