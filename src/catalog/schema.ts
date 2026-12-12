@@ -22,7 +22,7 @@ export type Src = keyof typeof SOURCES;
 export const isLaterBook = (src: Src) => src !== 'srd' && src !== 'phb';
 
 // The kinds of option a pool offers (feature:of=<kind>). A book with a new kind of pick adds its word here.
-export const OPTION_KINDS = ['invocation', 'maneuver', 'metamagic', 'arcane-shot', 'vestige-domain'] as const;
+export const OPTION_KINDS = ['invocation', 'maneuver', 'metamagic', 'arcane-shot', 'vestige-domain', 'rune'] as const;
 
 // replace: a pack entry that wins over the SRD entry with its id (merge.ts).
 // also: the other later books that print this entry ('tce,…'); it stays on offer while any of its books is shown.
@@ -88,7 +88,7 @@ export interface ClassEntry extends EntryBase {
 }
 export interface SubclassEntry extends EntryBase { kind: 'subclass'; cls: string }
 // again: later levels at which the same feature is gained again, as a comma list ('8,12,16').
-// of: an option a pool offers (Eldritch Invocations, Maneuvers, Metamagic, AU's Arcane Shot options and Vestige domains), added as its own feature; prereq and repeat as on a feat.
+// of: an option a pool offers (Eldritch Invocations, Maneuvers, Metamagic, AU's Arcane Shot options and Vestige domains, Tasha's runes), added as its own feature; prereq and repeat as on a feat.
 // makes: the feature makes a creature (Primal Companion) or a form (Wild Shape) without a spell.
 export interface FeatureEntry extends EntryBase { kind: 'feature'; cls: string; sub?: string; lvl: number; again?: string; of?: (typeof OPTION_KINDS)[number]; prereq?: string; repeat?: boolean; makes?: 'pet' | 'form'; grants: Spec[] }
 export interface ProfEntry extends EntryBase { kind: 'prof'; cat: 'armor' | 'weapon' | 'tool' | 'language' }

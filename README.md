@@ -268,10 +268,10 @@ is ever copied in). Every `reference/` and `resources/` path in this README mean
 in the pickers and tiles. Its text is kept out of the repo by the same check phrases. When a later book reprints an
 entry that the SRD or an earlier book has, the build prints it and leaves it out.
 
-**Tasha's Cauldron of Everything: private and optional, in the same pack.** `npm run pack` also reads the feats, spells and
-magic items of `reference/tasha/` (4 feats, 12 spells and 46 magic items that the SRD and the PHB don't have, with overlays in
-`reference/authored/tce-*.json`). It is a 2014-rules book, so its entries are off until the player ticks the book in a
-character's Books group; they show a **TCE** tag. The Artificer is left out. With it the pack is about 725 KB. What the
+**Tasha's Cauldron of Everything: private and optional, in the same pack.** `npm run pack` also reads the feats, spells,
+magic items and subclasses of `reference/tasha/` (4 feats, 12 spells, 46 magic items and 18 subclasses with 99 features and the
+Rune Knight's 6 runes, all that the SRD and the PHB don't have, with overlays in `reference/authored/tce-*.json`). It is a 2014-rules book, so its entries are off until the player ticks the book in a
+character's Books group; they show a **TCE** tag. The Artificer is left out. With it the pack is about 853 KB. What the
 sheet doesn't do:
 
 - Tasha adds Searing Smite to the Ranger's spell list; the app doesn't.
@@ -285,6 +285,23 @@ sheet doesn't do:
 - Moon Sickle's spell bonus counts only while the sickle is in hand, and for every spell, not only Druid and Ranger ones.
 - Eldritch Adept doesn't mark the invocations with a prerequisite, which only a Warlock can take. Swaps that a feat allows
   are made by hand.
+- A subclass keeps the book's 2014 text and levels. Picked at class level 3, it brings its level 1 and 2 features at once.
+- The Fathomless's and the Genie's spells are always prepared, which is stronger than printed: the book only adds them to the
+  Warlock's list. Wish is added by hand.
+- Order and Twilight Domain's Divine Strike and Peace Domain's Potent Spellcasting are text only, because the 2024 Cleric's
+  Blessed Strikes covers them.
+- Way of the Astral Self spends Focus Points (the book says ki points), 1 for each tap. Awakened Astral Self costs 5 in all,
+  counting the 1 each that switching on Arms and Visage takes; the rest is lowered by hand. The arms' damage type reads
+  Bludgeoning; it is Force. Strength checks and saves keep using STR while the arms are out; the book uses WIS. Body of the
+  Astral Self has its own switch: turn it on while the arms and visage are out, for its extra damage.
+- Grasping Tentacles' Temporary HP (your Warlock level, on each cast of Evard's Black Tentacles) are added by hand.
+- A known rune counts as carried. Fire Rune's doubled tool proficiency is text.
+- Bestial Soul's benefit and Whispers of the Dead's proficiency are changed by hand after a rest. Soul trinkets and Performance
+  of Creation's use are counted by hand. A Long Rest switches off Tokens of the Departed's effect: switch it on again while you
+  still carry a trinket.
+- Bladesong's bonus to Concentration saves is text.
+- Training in War and Song lists every weapon, ranged and two-handed ones too: pick a one-handed melee weapon.
+- Form of the Beast's rows show no attack bonus, and Rage Damage is added by hand.
 
 `reference/` is not in the repo, so `npm run pack` works only on a machine that has it. Anyone else can use the
 app with the SRD data and type the rest by hand.

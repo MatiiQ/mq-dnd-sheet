@@ -815,6 +815,27 @@ describe('swap a known option', () => {
     expect(swapStep(f6, 'class/fighter').key).toBe(csKey);
     expect(swapStep(f6, 'class/fighter').key).not.toMatch(/n[0-9a-z]{8,}/);
   });
+  it('runes: two at 3, a swap at each later Fighter level, a third at 7 that may need level 7 (TCE p.44)', () => {
+    const R = (m: string) => 'feature/fighter/rune-knight/' + m;
+    const rune = (m: string, p: Partial<FeatureEntry> = {}) => feat('fighter', 'rune-knight/' + m, 3, { name: m, sub: 'rune-knight', of: 'rune', ...p });
+    const k = mergeCatalog([...base, sub('fighter', 'rune-knight'), rune('cloud'), rune('fire'), rune('frost'), rune('hill', { lvl: 7, prereq: 'lvl>=7' }),
+      feat('fighter', 'rune-knight/carver', 3, { sub: 'rune-knight', grants: [{ kind: 'choice', id: 'rune', name: 'Runes', pick: 2, pickAt: '3:2,7:3,10:4,15:5', pool: 'feature:of=rune', swapOn: 'level' }] })], null);
+    const next = (c: Character, p: Partial<LevelAnswers> = {}) => go(c, { row: rowOf(c, 'class/fighter') }, fixed(p), k);
+    const runes = (c: Character) => c.feats.filter((f) => f.from?.startsWith('feature:') && k.byId.get(f.cid!)?.kind === 'feature' && (k.byId.get(f.cid!) as FeatureEntry).of === 'rune').map((f) => f.cid).sort();
+    const kinds = (c: Character) => planOf(c, 'class/fighter', A(), k).steps.filter((s) => s.choice?.id === 'rune').map((s) => s.kind);
+    const c3 = next(f2, { sub: 'subclass/fighter/rune-knight', flows: { [`feature:${R('carver')}@3`]: flow({ rune: [R('cloud'), R('fire')] }) } });
+    expect(runes(c3)).toEqual([R('cloud'), R('fire')]);
+    expect(kinds(c3)).toEqual(['swap']);
+    const st = planOf(c3, 'class/fighter', A(), k).steps.find((s) => s.kind === 'swap')!;
+    expect(swapOptions(k, raisedOf(c3, 'class/fighter'), st, fixed()).in.map((o) => o.value)).toEqual([R('frost')]);
+    const c4 = next(c3, { swaps: { [st.key]: { out: R('cloud'), in: R('frost') } } });
+    expect(runes(c4)).toEqual([R('fire'), R('frost')]);
+    const c6 = next(next(c4));
+    expect(kinds(c6)).toEqual(['grow', 'swap']);
+    const c7 = next(c6, { flows: { [`grow:${R('carver')}/rune@7`]: flow({ rune: [R('hill')] }) } });
+    expect(runes(c7)).toEqual([R('fire'), R('frost'), R('hill')]);
+    expect(c7.feats.find((f) => f.cid === R('hill'))!.minLvl).toBeUndefined();
+  });
 });
 
 describe('a level with hidden books', () => {
