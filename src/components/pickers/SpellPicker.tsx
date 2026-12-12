@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { visibleCatalog } from '../../catalog/books';
 import { classIdOf, hasSpell } from '../../catalog/copy';
 import { entriesOf, type Catalog } from '../../catalog/merge';
 import type { SpellEntry } from '../../catalog/schema';
@@ -23,7 +24,7 @@ export function SpellPicker({ onClose }: { onClose: () => void }) {
   const row = casters.length > 1 ? casters.find((r) => r.id === rowId) : undefined;
   return (
     <PickerFrame title="Add a spell" state={state} msg={pf.msg} onClose={onClose}>
-      {(cat) => <>
+      {(full) => { const cat = visibleCatalog(full, c); return <>
         {pf.flow && <ChoiceFlow entry={pf.flow.entry} cat={cat} onCancel={pf.cancel} onDone={(ans) => {
           const r = pf.finish(cat, ans, row && ((before, next) => {
             const old = new Set(before.spells.map((x) => x.id));
@@ -45,7 +46,7 @@ export function SpellPicker({ onClose }: { onClose: () => void }) {
           )}
           <SpellList key={row?.id ?? ''} cat={cat} onAdd={pf.start} row={row} />
         </div>
-      </>}
+      </>; }}
     </PickerFrame>
   );
 }

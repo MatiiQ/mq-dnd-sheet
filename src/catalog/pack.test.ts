@@ -45,9 +45,10 @@ it('packSummary counts AU apart', () => {
 const UPDATE = 'If the app is older than the data, update the app first.';
 it('an unknown book asks for an app update, before the entry is checked', () => {
   // The second entry is broken too: the book is what the player needs to hear about.
-  expect(parsePackFile(file([validEntry, { id: 'x', src: 'tce' }]))).toEqual({ ok: false,
-    error: 'This data has a book this version of the app doesn’t know (tce). Open the app online to update it, then import again.' });
+  expect(parsePackFile(file([validEntry, { id: 'x', src: 'nope' }]))).toEqual({ ok: false,
+    error: 'This data has a book this version of the app doesn’t know (nope). Open the app online to update it, then import again.' });
   expect(parsePackFile(file([{ ...validEntry, src: 'toString' }]))).toMatchObject({ ok: false, error: expect.stringContaining('(toString)') });
+  expect(parsePackFile(file([{ ...validEntry, src: 'au', also: 'tce,nope' }]))).toMatchObject({ ok: false, error: expect.stringContaining('(nope)') });
 });
 it('any other broken entry says to update an older app', () => {
   const { src: _, ...noSrc } = validEntry;

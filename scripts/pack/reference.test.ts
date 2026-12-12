@@ -83,6 +83,23 @@ describe('dropReprints', () => {
     expect(() => run([e('spell/b', 'zzz')], [], { 'spell/b': 'spell/y' })).toThrow('REPRINT_OF: spell/b → spell/y, which no earlier book has');
     expect(() => run([e('spell/b', 'au'), e('spell/y', 'zzz')], [], { 'spell/b': 'spell/y' })).toThrow('REPRINT_OF: spell/b → spell/y, which no earlier book has');
   });
+  it('writes also on a later book’s entry that won, not on an SRD or PHB one, and never changes its input', () => {
+    const won = e('spell/a', 'au'), all = [won, e('spell/a', 'zzz'), e('spell/b', 'phb'), e('spell/b', 'zzz'), e('spell/c', 'zzz')];
+    const { kept } = dropReprints(all, new Set(['spell/c']), {});
+    expect(kept.map((x) => [x.id, x.also])).toEqual([['spell/a', 'zzz'], ['spell/b', undefined]]);
+    expect(won.also).toBeUndefined();
+  });
+  it('names each other book once, in the table’s order, also for a renamed reprint', () => {
+    const { kept } = dropReprints([e('spell/a', 'zzz'), e('spell/old', 'zzz'), e('spell/a', 'tce'), e('spell/a', 'au')], new Set(), { 'spell/old': 'spell/a' });
+    expect(kept.map((x) => [x.id, x.also])).toEqual([['spell/a', 'tce,zzz']]);
+  });
+  it('a kept subclass, class or species passes also on to what belongs to it in its own book', () => {
+    const own = (src: string) => [e('subclass/ranger/stalker', src, { cls: 'ranger' }), e(`feature/ranger/stalker/${src}`, src, { cls: 'ranger', sub: 'stalker' }),
+      e('class/tinker', src), e(`feature/tinker/${src}`, src, { cls: 'tinker' }), e('species/moth', src), e(`trait/moth/${src}`, src, { species: 'moth' })];
+    const { kept } = dropReprints([...own('au'), ...own('zzz'), e('feature/ranger/stalker/extra', 'tce', { cls: 'ranger', sub: 'stalker' })], new Set(), {});
+    expect(kept.filter((x) => x.src === 'au').map((x) => x.also)).toEqual(Array(6).fill('zzz'));
+    expect(kept.find((x) => x.src === 'tce')!.also).toBeUndefined();
+  });
 });
 
 describe('buildReference', () => {
@@ -100,6 +117,13 @@ describe('buildReference', () => {
     const wrong = { ...taken, name: 'Invented Chime', src: 'zzz' };
     expect(() => buildReference((p) => (p === 'authored/entries/one.json' ? JSON.stringify([wrong]) : read(p)), (d) => (d === 'authored/entries/' ? ['one.json'] : list(d)), srdEntries))
       .toThrow(`${taken.id}: id should be spell/invented-chime`);
+  });
+  it('an authored entry that gets also is still not counted as parsed', () => {
+    const before = parseReference(read, list), taken = before.find((x) => x.kind === 'spell' && x.src === 'phb')!;
+    const own = { ...taken, id: 'spell/invented-chime', name: 'Invented Chime', src: 'au' }, reprint = { ...own, src: 'zzz' };
+    const out = buildReference((p) => (p === 'authored/entries/one.json' ? JSON.stringify([own, reprint]) : read(p)), (d) => (d === 'authored/entries/' ? ['one.json'] : list(d)), srdEntries);
+    expect(out.entries.find((x) => x.id === own.id)!.also).toBe('zzz');
+    expect(out.parsed.map((x) => x.id)).not.toContain(own.id);
   });
 });
 

@@ -2,6 +2,7 @@
 // character: replay builds the character from them with the same applyLevel calls Finish uses, so the preview and the
 // result are the same function. Answers name catalog ids and step keys only, never a generated id, so they replay on a
 // fresh sheet. The draft (the answers and the step) lives in its own key, never in a character or the backup.
+import { entryOn, onlyBooks, type Books } from './catalog/books';
 import { addFromCatalog, addPackage, choicesOf, validPicks } from './catalog/copy';
 import { buildChoices, choiceKey, choiceStepReady, choiceSteps, type ChoiceStep, type FlowAnswers } from './catalog/flow';
 import { entriesOf, type Catalog } from './catalog/merge';
@@ -27,6 +28,7 @@ export interface CreatorAnswers {
   firstDone?: boolean;                                                // an older draft's flag; still accepted, never written
   passed?: string[];                                                  // screen keys moved past with Next (the Stepper's ticks)
   levels: { pick: { cls: string } | { name: string; hd: Die }; ans: LevelAnswers }[];  // levels[0] is level 2
+  books?: Books;                                                      // Character.books: only what differs from the defaults
 }
 // step: the key of the screen the creator was on ('origin/background', 'level/3/features').
 export interface Draft { v: number; step: string; answers: CreatorAnswers }
@@ -196,6 +198,76 @@ export function setFirst(a: CreatorAnswers, f: (ans: LevelAnswers) => LevelAnswe
   const first = f(a.first);
   return reshapes(a.first, first) ? { ...dropLevelTicks(a, 2), first, levels: [] } : { ...a, first };
 }
+
+// ---- Books ----
+
+// The classes picked so far, as catalog ids.
+export const pickedClasses = (a: CreatorAnswers): string[] => [a.cls, ...a.levels.flatMap((L) => ('cls' in L.pick ? [L.pick.cls] : []))].filter(Boolean);
+// The catalog the creator's screens and Create read: without the books hidden in the answers.
+export const creatorCatalog = (full: Catalog, a: CreatorAnswers): Catalog => onlyBooks(full, a.books, pickedClasses(a));
+
+// Shows or hides books, and removes the answers that name an entry no longer offered: the replay would skip an unknown
+// subclass or feat without a word, and an unknown pick would hold a slot the player can't clear. dropped: what was
+// removed, as '<name> (<where>)', then the levels that went with it. With the books unchanged it clears what a changed
+// class leaves behind (a spell that only the old class's spellList kept on offer).
+export function setBooks(a0: CreatorAnswers, full: Catalog, books: Books | undefined): { a: CreatorAnswers; dropped: string[] } {
+  const { books: _books, ...rest } = a0;
+  let a: CreatorAnswers = books ? { ...rest, books } : rest;
+  const dropped: string[] = [];
+  const drop = (id: string, where: string) => dropped.push(`${full.byId.get(id)?.name ?? id} (${where})`);
+
+  // The classes first: they decide which spells stay on offer.
+  const off = (id: string) => { const e = full.byId.get(id); return !!e && !entryOn(e, books); };
+  let named = 0;   // the level whose class went, already in dropped
+  if (off(a.cls)) { drop(a.cls, 'class'); a = chooseClass(a, full, ''); }
+  const i = a.levels.findIndex((L) => 'cls' in L.pick && off(L.pick.cls));
+  if (i >= 0) {
+    named = i + 2;
+    drop((a.levels[i].pick as { cls: string }).cls, `level ${named}`);
+    a = { ...dropLevelTicks(a, named), levels: a.levels.slice(0, i) };
+  }
+
+  // Then everything else. A level that goes can take a class with it, and that class's spells: look again until none does.
+  let before: string;
+  do {
+    before = pickedClasses(a).join();
+    // By the list, not byId, which also holds what a shown entry names without offering it.
+    const shown = new Set(creatorCatalog(full, a).list.map((e) => e.id));
+    const hidden = (id: string) => full.byId.has(id) && !shown.has(id);
+    const keep = (ids: string[], where: string) => ids.filter((id) => { if (hidden(id)) drop(id, where); return !hidden(id); });
+    const mapValues = <T, U>(o: Record<string, T>, f: (v: T) => U): Record<string, U> => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)]));
+    const cleanFlow = (flow: FlowAnswers, where: string): FlowAnswers => mapValues(flow, (n) => ({ ...n, picks: mapValues(n.picks, (ids) => keep(ids, where)) }));
+    const cleanLevel = (where: string) => (x: LevelAnswers): LevelAnswers => {
+      const { asi, sub, ...ans } = x;
+      const out: LevelAnswers = { ...ans, flows: mapValues(x.flows, (f) => cleanFlow(f, where)), spells: mapValues(x.spells, (ids) => keep(ids, where)) };
+      // A weapon kind is its item's id without 'item/'.
+      if (x.mastery) out.mastery = x.mastery.filter((k) => keep(['item/' + k], where).length);
+      if (asi && hidden(asi.feat)) drop(asi.feat, where);
+      else if (asi) out.asi = { ...asi, flow: cleanFlow(asi.flow, where) };
+      if (sub && hidden(sub)) drop(sub, where);
+      else if (sub !== undefined) out.sub = sub;
+      return out;
+    };
+    if (a.background && hidden(a.background)) {
+      const { background, ...others } = a;
+      drop(background!, 'background');
+      a = { ...others, bgFlow: {} };
+    }
+    if (a.species && hidden(a.species)) {
+      const { species, ...others } = a;
+      drop(species!, 'species');
+      a = { ...others, spFlow: {} };
+    }
+    a = { ...a, bgFlow: cleanFlow(a.bgFlow, 'background'), spFlow: cleanFlow(a.spFlow, 'species') };
+    a = setFirst(a, cleanLevel('level 1'));
+    for (let l = 0; l < a.levels.length; l++) a = setLevelAns(a, l, cleanLevel(`level ${l + 2}`));
+  } while (before !== pickedClasses(a).join());
+
+  const from = a.levels.length + 2, to = a0.levels.length + 1, first = from === named ? from + 1 : from;
+  if (first <= to) dropped.push(first === to ? `level ${to}` : `levels ${first}–${to}`);
+  return { a, dropped };
+}
+
 // The creator names a class by catalog id (or typed name), never by row id, so the answers replay on a fresh sheet.
 export function toAnswerPick(before: Character, p: ClassPick): CreatorAnswers['levels'][number]['pick'] {
   if (!('row' in p)) return p;
@@ -341,7 +413,7 @@ export function replay(cat: Catalog, a: CreatorAnswers): { c: Character; dropped
   return { c: details(r.c, a), dropped: r.dropped };
 }
 export const details = (c: Character, a: CreatorAnswers): Character => ({
-  ...c, ch: { ...c.ch, name: a.details.name, align: a.details.align },
+  ...c, ...(a.books ? { books: a.books } : {}), ch: { ...c.ch, name: a.details.name, align: a.details.align },
   notes: { ...c.notes, appearance: a.details.appearance, backstory: a.details.notes }
 });
 
@@ -538,7 +610,7 @@ export function isAnswers(a: unknown): a is CreatorAnswers {
     && isFlow(a.bgFlow) && isFlow(a.spFlow) && isStrs(a.skills) && isStrs(a.languages)
     && (a.method === 'array' || a.method === 'buy' || a.method === 'rolled') && Object.values(a.scores).every((n) => Number.isInteger(n))
     && ['name', 'align', 'appearance', 'notes'].every((k) => typeof d[k] === 'string')
-    && isLevelAns(a.first) && (a.firstDone === undefined || typeof a.firstDone === 'boolean') && (a.passed === undefined || isStrs(a.passed))
+    && isLevelAns(a.first) && (a.books === undefined || (isObj(a.books) && Object.values(a.books).every((v) => typeof v === 'boolean'))) && (a.firstDone === undefined || typeof a.firstDone === 'boolean') && (a.passed === undefined || isStrs(a.passed))
     && a.levels.every((L) => isObj(L) && isObj(L.pick) && (typeof L.pick.cls === 'string' || (typeof L.pick.name === 'string' && DICE.includes(L.pick.hd as never))) && isLevelAns(L.ans));
 }
 // Steps are screen keys; an older draft's step index maps to the first screen of its stage (OLD_STEP_KEYS). An older

@@ -16,7 +16,7 @@ export function parsePackFile(text: string): PackResult {
   }
   if (d.version !== 1) return { ok: false, error: `This data is version ${String(d.version)}; this app reads version 1. Build it again with npm run pack.` };
   if (!Array.isArray(d.entries)) return { ok: false, error: 'This data file has no entries.' };
-  const unknown = d.entries.map((e) => (isObj(e) ? e.src : undefined)).find((src) => typeof src === 'string' && !Object.hasOwn(SOURCES, src));
+  const unknown = d.entries.flatMap((e) => (isObj(e) ? [e.src, ...(typeof e.also === 'string' ? e.also.split(',') : [])] : [])).find((src) => typeof src === 'string' && !Object.hasOwn(SOURCES, src));
   if (unknown !== undefined) return { ok: false, error: `This data has a book this version of the app doesn’t know (${unknown}). Open the app online to update it, then import again.` };
   let entries: Entry[];
   try { entries = rekeyPack(d.entries as Entry[]); } catch { return { ok: false, error: `The data has a broken entry. ${UPDATE}` }; }

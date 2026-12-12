@@ -6,11 +6,12 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Catalog } from '../catalog/merge';
 import { useCatalog } from '../catalog/useCatalog';
 import {
-  creatorScreens, defaultLevel, details, DRAFT_VERSION, ensureLevel, firstOpen, nextOpen, replay, setFirst, setLevelAns, setLevelPick, staleStep, stepperModel,
+  creatorCatalog, creatorScreens, defaultLevel, details, DRAFT_VERSION, ensureLevel, firstOpen, nextOpen, pickedClasses, replay, setBooks, setFirst, setLevelAns, setLevelPick, staleStep, stepperModel,
   toAnswerPick, writeDraft, type CreatorAnswers, type Draft, type Screen
 } from '../creator';
 import type { ClassPick, LevelAnswers } from '../levelup';
 import type { Character } from '../types';
+import { BooksGroup } from './Books';
 import { Bonus, ClassSkills, ClassTiles, Details, Equipment, Languages, OriginChoice, OriginTiles, Scores, StartLevel, Summary, type ScreenProps } from './CreatorScreens';
 import { ClassScreen, LevelScreen } from './LevelUpWizard';
 import { Stepper } from './ui';
@@ -33,7 +34,7 @@ export function CreatorWizard({ initial, onCreate, onClose, cat: given, notice }
         <h2 className="block-title">New character</h2>
         <button type="button" className="btn btn-sm" onClick={onClose}>Close</button>
       </div>
-      {cat ? <Creator cat={cat} initial={initial} onCreate={onCreate} notice={notice} />
+      {cat ? <Creator full={cat} initial={initial} onCreate={onCreate} notice={notice} />
         : state.status === 'error' ? (
           <div role="status" className="row wrap gap-8">
             <span>The creator needs the rules data, which couldn’t be loaded.</span>
@@ -44,9 +45,19 @@ export function CreatorWizard({ initial, onCreate, onClose, cat: given, notice }
   );
 }
 
-function Creator({ cat, initial, onCreate, notice }: { cat: Catalog; initial?: Draft; onCreate: (c: Character) => void; notice?: string }) {
+function Creator({ full, initial, onCreate, notice }: { full: Catalog; initial?: Draft; onCreate: (c: Character) => void; notice?: string }) {
   const [a, setA] = useState<CreatorAnswers>(initial?.answers ?? NEW_ANSWERS());
   const set = (f: (x: CreatorAnswers) => CreatorAnswers) => setA(f);
+  // What the answers' books offer; the same object until the books or the picked classes change.
+  const cat = useMemo(() => creatorCatalog(full, a), [full, a.books, pickedClasses(a).join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The answers removed with a hidden book, shown until the player moves on.
+  const [gone, setGone] = useState<string[]>([]);
+  const applyBooks = (books: CreatorAnswers['books']) => { const x = setBooks(a, full, books); setA(x.a); setGone(x.dropped); };
+  // Answers the catalog no longer offers go: after another class or starting level, or in a draft opened with them.
+  useEffect(() => {
+    const { dropped } = setBooks(a, full, a.books);
+    if (dropped.length) { setA((x) => setBooks(x, full, x.books).a); setGone(dropped); }
+  }, [cat]); // eslint-disable-line react-hooks/exhaustive-deps
   // A draft naming catalog ids the catalog no longer has (a pack change) reopens at the first screen that names one.
   const [stale] = useState(() => (initial ? staleStep(cat, initial.answers) : null));
   // The screen list, recomputed when the answers (without the details: typing a name must not replay 20 levels) or the
@@ -62,9 +73,12 @@ function Creator({ cat, initial, onCreate, notice }: { cat: Catalog; initial?: D
   useEffect(() => { prev.current = r.screens; if (cur !== at) setAt(cur); }, [r, cur, at]);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const warned = useRef(false);
-  // The draft follows every answer and every move, so Close or a closed app loses nothing; nothing before a class.
+  // The draft follows every answer and every move, so Close or a closed app loses nothing. A new one starts with
+  // the first class; one that exists is also saved without a class, so a class that went with its book stays away.
+  const hasDraft = useRef(!!initial);
   useEffect(() => {
-    if (!a.cls) return;
+    if (!a.cls && !hasDraft.current) return;
+    hasDraft.current = true;
     if (!writeDraft({ v: DRAFT_VERSION, step: cur, answers: a }) && !warned.current) { warned.current = true; setSaveMsg('Draft couldn’t be saved: storage is full. You can still finish, but closing the app loses this character.'); }
   }, [a, cur]);
   const created = useRef(false);
@@ -85,11 +99,12 @@ function Creator({ cat, initial, onCreate, notice }: { cat: Catalog; initial?: D
     created.current = true;
     onCreate(real.c);
   };
+  const move = (k: string) => { setAt(k); setGone([]); };
   const props: ScreenProps = { cat, a, set, r: r.replay };
   const b = screen.body;
   let body: ReactNode = null;
   switch (b.kind) {
-    case 'class': body = <ClassTiles {...props} />; break;
+    case 'class': body = <div className="col gap-12"><ClassTiles {...props} /><BooksGroup title="Books" cat={full} books={a.books} onChange={applyBooks} /></div>; break;
     case 'start': body = <StartLevel {...props} />; break;
     case 'background': body = <OriginTiles {...props} kind="background" />; break;
     case 'species': body = <OriginTiles {...props} kind="species" />; break;
@@ -107,20 +122,21 @@ function Creator({ cat, initial, onCreate, notice }: { cat: Catalog; initial?: D
   const last = screen.key === 'summary';
   return (
     <div className="col gap-12">
-      <Stepper stages={m.stages} line={m.line} onJump={(id) => m.jump[id] && setAt(m.jump[id])} />
+      <Stepper stages={m.stages} line={m.line} onJump={(id) => m.jump[id] && move(m.jump[id])} />
       {notice && <div role="status" className="notice notice-blue">{notice}</div>}
       {stale !== null && <div role="status" className="notice notice-blue">Some of this draft’s choices are no longer in the rules data: choose them again from here.</div>}
       {saveMsg && <div role="status" className="notice notice-blue">{saveMsg}</div>}
       {(blocking.length > 0 || refused.length > 0) && <div role="status" className="notice notice-blue">No longer fits, left out: {(blocking.length ? blocking : refused).join('; ')}.</div>}
+      {gone.length > 0 && <div role="status" className="notice notice-blue">No longer fits, left out: {gone.join('; ')}.</div>}
       <div key={screen.key}>{body}</div>
       <div className="col gap-6">
         <div className="row wrap gap-8">
-          {idx > 0 && <button type="button" className="btn" onClick={() => setAt(r.screens[idx - 1].key)}>Back</button>}
+          {idx > 0 && <button type="button" className="btn" onClick={() => move(r.screens[idx - 1].key)}>Back</button>}
           {!last && <button type="button" className="btn btn-primary" aria-disabled={!screen.ready} onClick={() => {
             if (!screen.ready) return;
             // Only Next ticks a screen: a Stepper jump would tick always-ready screens the player never saw.
             set((x) => ({ ...x, passed: x.passed?.includes(screen.key) ? x.passed : [...(x.passed ?? []), screen.key] }));
-            setAt(r.screens[idx + 1].key);
+            move(r.screens[idx + 1].key);
           }}>Next</button>}
           {last && <button type="button" className="btn btn-primary" aria-disabled={!createOk} onClick={create}>Create character</button>}
         </div>

@@ -3,6 +3,7 @@
 // already raised (withLevel), so ChoiceFlow and the lists ask the counts of the new level; answers never touch the sheet
 // until Finish.
 import { useState, type ReactNode } from 'react';
+import { visibleCatalog } from '../catalog/books';
 import { blocksPick, choicesOf, poolOptions, type PoolOption } from '../catalog/copy';
 import { togglePick, type FlowAnswers } from '../catalog/flow';
 import { entriesOf, type Catalog } from '../catalog/merge';
@@ -47,15 +48,18 @@ export function LevelUpWizard({ c, onApply, onClose, n, cat: given }: {
 }
 
 // The class pick, then the level's screens (levelScreens) with a Stepper, Back/Next and the summary's Finish. The creator
-// reuses LevelScreen for its levels. onFinish also gets the class pick and the answers.
-export function LevelSteps({ c, cat, onFinish }: { c: Character; cat: Catalog | null; onFinish: (next: Character, pick: ClassPick, answers: LevelAnswers) => void }) {
+// reuses LevelScreen for its levels. The class screen offers the books shown for the sheet as it is; the level's screens
+// read the raised sheet, so a first level in a class already offers that class's whole list. onFinish also gets the
+// class pick and the answers.
+export function LevelSteps({ c, cat: full, onFinish }: { c: Character; cat: Catalog | null; onFinish: (next: Character, pick: ClassPick, answers: LevelAnswers) => void }) {
   const only = c.classes.length === 1 ? c.classes[0] : undefined;
   const [pick, setPick] = useState<ClassPick | null>(only ? { row: only.id } : null);
   const [answers, setAnswers] = useState<LevelAnswers>(EMPTY);
   const [at, setAt] = useState(-1);   // -1: the class screen
   if (totalLevel(c) >= 20) return <span role="status">Level 20: nothing more to gain.</span>;
+  const raised = pick ? withLevel(c, pick, full).c : c;
+  const cat = full && visibleCatalog(full, raised);
   const plan = pick ? levelPlan(c, pick, cat, answers) : null;
-  const raised = pick ? withLevel(c, pick, cat).c : c;
   const screens = plan ? levelScreens(raised, plan, cat, answers, { summary: true, review: true }) : [];
   const choose = (p: ClassPick) => { setPick(p); setAnswers(EMPTY); };
   const prereq = plan?.steps.find((s) => s.kind === 'prereq');
@@ -77,7 +81,7 @@ export function LevelSteps({ c, cat, onFinish }: { c: Character; cat: Catalog | 
     return (
       <div className="col gap-12">
         {plan && stepper}
-        <ClassScreen c={c} cat={cat} pick={pick} onPick={choose} />
+        <ClassScreen c={c} cat={full && visibleCatalog(full, c)} pick={pick} onPick={choose} />
         {prereq && <div role="status" className={prereq.warn ? 'notice notice-blue col gap-6' : 'muted'}>
           <span>{prereq.warn ?? prereq.title}</span>
           {prereq.warn && <label className="check"><input type="checkbox" checked={!!answers.anyway} onChange={(e) => setAnswers((a) => ({ ...a, anyway: e.target.checked || undefined }))} />Do it anyway</label>}

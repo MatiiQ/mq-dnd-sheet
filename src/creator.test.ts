@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mergeCatalog } from './catalog/merge';
 import srdEntries from './data/srd/index';
 import type { ChoiceSpec, ClassEntry, Entry, FeatureEntry, GrantSpec } from './catalog/schema';
-import { creatorScreens, dropLevelTicks, firstOpen, nextOpen, replayOrigin, replaySteps, stepperModel, type Screen } from './creator';
+import { creatorCatalog, creatorScreens, dropLevelTicks, firstOpen, nextOpen, replayOrigin, replaySteps, setBooks, stepperModel, type Screen } from './creator';
 import { applyRolled, arrayFill, assignScore, bonusMode, chooseClass, classArray, classTileText, clearDraft, DRAFT_KEY, dropLowest, ensureLevel, isAnswers, languageOptions, OLD_STEP_KEYS, parseTotals, pointsSpent, readDraft, replay, setBonusMode, setBonusPick, setFirst, setLevelAns, setLevelPick, setMethod, setStart, stageName, STANDARD_ARRAY, staleStep, toAnswerPick, writeDraft, type CreatorAnswers } from './creator';
 import { isActive } from './links';
 import { maxHpOf, skillLevel } from './logic';
@@ -635,5 +635,83 @@ describe('swap steps in the creator', () => {
     expect(r.replay.levels.some((w) => w.plan.steps.some((s) => s.kind === 'swap'))).toBe(true);
     expect(r.screens.filter((s) => s.key.startsWith('level/6/')).length).toBeGreaterThan(0);
     expect(r.screens.some((s) => s.key.includes('swap:'))).toBe(false);
+  });
+});
+
+describe('books in the creator', () => {
+  const E = (id: string, src: string, p: object = {}) => ({ id, kind: id.split('/')[0], name: id.split('/').pop()!, src, desc: '', grants: [], ...p }) as unknown as Entry;
+  const full = mergeCatalog([...entries,
+    feat('ranger', 'ranger-subclass', 3, { grants: [{ kind: 'choice', id: 'sub', name: 'Subclass', pick: 1, pool: 'subclass:cls=ranger' }] }),
+    E('subclass/ranger/hunter', 'srd', { cls: 'ranger' }), E('subclass/ranger/swarm', 'tce', { cls: 'ranger' }), feat('ranger', 'moths', 3, { src: 'tce', sub: 'swarm' }),
+    { ...rogue, id: 'class/mothkin', name: 'Mothkin', src: 'tce' }, E('background/recluse', 'tce', { feat: 'feat/none', equip: '' }), E('species/mothfolk', 'tce', { sizes: 'medium', speed: 30 }),
+    E('feat/plain', 'srd', { cat: 'general' }), E('feat/mothgift', 'tce', { cat: 'general' }), E('spell/moth', 'tce', { lvl: 0, classes: 'ranger' })], null);
+  const l3 = (sub: string) => ({ ...lvl(3), ans: { ...lvl(3).ans, sub } });
+  const swarm = (p: Partial<CreatorAnswers> = {}) => base({ start: 3, books: { tce: true }, levels: [lvl(2), l3('subclass/ranger/swarm')], ...p });
+
+  it('a 2014 book is offered only when it is on', () => {
+    expect(creatorCatalog(full, base()).byId.has('subclass/ranger/swarm')).toBe(false);
+    expect(creatorCatalog(full, base({ books: { tce: true } }))).toBe(full);
+  });
+  it('Create copies books to the character, and leaves the key out by default', () => {
+    const a = swarm(), r = replay(creatorCatalog(full, a), a);
+    expect(r.dropped).toEqual([]);
+    expect([r.c.books, r.c.classes[0].subId, r.c.feats.some((f) => f.cid === 'feature/ranger/moths')]).toEqual([{ tce: true }, 'subclass/ranger/swarm', true]);
+    expect(replay(cat, base()).c).not.toHaveProperty('books');
+  });
+  it('hiding a book removes its subclass, names it, and asks again', () => {
+    const r = setBooks(swarm({ languages: ['Elvish', 'Dwarvish'] }), full, undefined);
+    expect(r.dropped).toEqual(['swarm (level 3)']);
+    expect(r.a.levels[1].ans.sub).toBeUndefined();
+    expect(r.a.levels[1].ans.hp).toEqual(lvl(3).ans.hp);
+    const s = creatorScreens(creatorCatalog(full, r.a), r.a, { fill: true }).screens.find((x) => x.key === 'level/3/subclass')!;
+    expect([s.ready, s.missing]).toEqual([false, 'Choose a subclass']);
+  });
+  it('removes picks, spells and a feat of the hidden book, and keeps the others', () => {
+    const first = { flows: { x: flow({ c: ['feat/mothgift', 'feat/plain'] }) }, spells: { y: ['spell/moth'] } };
+    const level2 = { ...lvl(2), ans: { ...lvl(2).ans, asi: { feat: 'feat/mothgift', flow: {} } } };
+    const r = setBooks(base({ start: 2, books: { tce: true }, first, levels: [level2] }), full, undefined);
+    expect(r.a.first.flows.x[''].picks.c).toEqual(['feat/plain']);
+    expect(r.a.first.spells.y).toEqual([]);
+    expect(r.a.levels[0].ans.asi).toBeUndefined();
+    expect(r.dropped).toEqual(['mothgift (level 1)', 'moth (level 1)', 'mothgift (level 2)']);
+  });
+  it('removes a weapon mastery of the hidden book, which is stored without item/', () => {
+    const k = mergeCatalog([...entries, E('item/longsword', 'srd', { cat: 'weapon' }), E('item/mothblade', 'tce', { cat: 'weapon' })], null);
+    const a = base({ books: { tce: true }, first: { flows: {}, spells: {}, mastery: ['mothblade', 'longsword'] } });
+    const r = setBooks(a, k, undefined);
+    expect([r.a.first.mastery, r.dropped]).toEqual([['longsword'], ['mothblade (level 1)']]);
+  });
+  it('removes a class, background, species or level class of the hidden book', () => {
+    const on = { books: { tce: true } };
+    const cls = setBooks(base({ ...on, cls: 'class/mothkin' }), full, undefined);
+    expect([cls.a.cls, cls.a.skills, cls.dropped]).toEqual(['', [], ['Mothkin (class)']]);
+    const bg = setBooks(base({ ...on, background: 'background/recluse', species: 'species/mothfolk' }), full, undefined);
+    expect([bg.a.background, bg.a.bgFlow, bg.a.species, bg.dropped]).toEqual([undefined, {}, undefined, ['recluse (background)', 'mothfolk (species)']]);
+    const lv = setBooks(base({ ...on, start: 4, levels: [lvl(2), { ...lvl(3), pick: { cls: 'class/mothkin' } }, lvl(4)] }), full, undefined);
+    expect([lv.a.levels, lv.dropped]).toEqual([[lvl(2)], ['Mothkin (level 3)', 'level 4']]);
+  });
+  it('removes the background and species too when the starting class goes with the same book', () => {
+    const r = setBooks(base({ books: { tce: true }, cls: 'class/mothkin', background: 'background/recluse', species: 'species/mothfolk' }), full, undefined);
+    expect([r.a.cls, r.a.background, r.a.species]).toEqual(['', undefined, undefined]);
+    expect(r.dropped).toEqual(['Mothkin (class)', 'recluse (background)', 'mothfolk (species)']);
+  });
+  it('names the later levels that go with a removed subclass', () => {
+    const r = setBooks(swarm({ start: 6, levels: [lvl(2), l3('subclass/ranger/swarm'), lvl(4), lvl(5), lvl(6)] }), full, undefined);
+    expect([r.a.levels.length, r.dropped]).toEqual([2, ['swarm (level 3)', 'levels 4–6']]);
+  });
+  it('a spell kept by a class’s spell list goes, and is named, once that class is gone', () => {
+    const k = mergeCatalog([...entries, { ...rogue, id: 'class/witch', name: 'Witch', src: 'au', spellList: 'spell/fog' }, E('spell/fog', 'tce', { lvl: 0, classes: 'wizard' })], null);
+    const a = base({ start: 2, first: { flows: { x: flow({ c: ['spell/fog'] }) }, spells: {} }, levels: [{ ...lvl(2), pick: { cls: 'class/witch' } }] });
+    expect(setBooks(a, k, undefined).dropped).toEqual([]);
+    const r = setBooks(setLevelPick(a, 0, { cls: 'class/ranger' }), k, undefined);
+    expect([r.a.first.flows.x[''].picks.c, r.dropped]).toEqual([[], ['fog (level 1)']]);
+  });
+  it('turning a book on changes no answer', () => {
+    const a = base();
+    expect(setBooks(a, full, { tce: true })).toEqual({ a: { ...a, books: { tce: true } }, dropped: [] });
+  });
+  it('isAnswers checks books', () => {
+    for (const books of [undefined, {}, { tce: true, later: false }] as (Record<string, boolean> | undefined)[]) expect(isAnswers(base({ books }))).toBe(true);
+    for (const books of [null, 'tce', ['tce'], { tce: 'yes' }]) expect(isAnswers({ ...base(), books })).toBe(false);
   });
 });
