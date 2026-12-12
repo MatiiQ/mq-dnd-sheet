@@ -3,7 +3,7 @@
 // a subclass's tagline and intro, a background's faction prose. Grants come from the
 // reference/authored/au-*.json overlays. (AU p.N) is the PDF page of resources/Arcana Unleashed.pdf, with no −1.
 import { catalogId, slug, type BackgroundEntry, type FeatEntry, type FeatureEntry, type ItemEntry, type SpellEntry, type SubclassEntry } from '../../src/catalog/schema.ts';
-import { ab, blocks, clean, DAMAGE, named, plain, prereqMd, saveOf, table, type Block } from './parse.ts';
+import { atkOrSave, blocks, clean, DAMAGE, named, plain, prereqMd, table, type Block } from './parse.ts';
 
 // Page markers, the source comment, blockquotes (quotes and their speakers) and the transcriber's "*(Extraction note: …)*"
 // asides go before anything is parsed.
@@ -136,15 +136,13 @@ export function parseAuSpellsMd(md: string): SpellEntry[] {
       const time = f['Casting Time'] ?? '';
       const dmg = DAMAGE.exec(effect), heal = /regains? [^.]*?(\d+d\d+(?: ?\+ ?\d+)?)/.exec(effect);
       const fx = dmg && (!heal || dmg.index <= heal.index) ? 'damage' : heal ? 'healing' : 'other';
-      const atk = /\b(melee|ranged) spell attack/i.exec(effect), save = saveOf(effect);
       const e: SpellEntry = {
         id: catalogId('spell', b.title), kind: 'spell', name: b.title, src: 'au',
         desc: [effect, higher && `Higher Levels: ${higher}`].filter(Boolean).join('\n'),
         lvl, school: m[2] ?? m[3], classes: m[4].split(/,\s*/).map(slug).join(','), time: time.replace(/ or Ritual$/, ''),
         range: f.Range ?? '', comp: f.Components ?? '', dur: f.Duration ?? '', conc: /^Concentration/.test(f.Duration ?? ''), ritual: / or Ritual$/.test(time), fx
       };
-      if (atk && (!save || atk.index < save.index)) e.atk = atk[1].toLowerCase() as 'melee' | 'ranged';
-      else if (save) e.save = ab(save.ab);
+      Object.assign(e, atkOrSave(effect));
       if (fx === 'damage') { e.dice = dmg![1].replace(/ /g, ''); e.dtype = dmg![2]; }
       if (fx === 'healing') e.dice = heal![1].replace(/ /g, '');
       const slotDice = higher && /(\d+d\d+) for each (?:spell )?slot level above/.exec(higher)?.[1];

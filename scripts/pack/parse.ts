@@ -34,13 +34,13 @@ export function blocks(md: string): Block[] {
   return out;
 }
 // The blocks under a depth-2 heading whose title starts with `section`, up to the next depth-2 heading.
-function under(all: Block[], section: RegExp): Block[] {
+export function under(all: Block[], section: RegExp): Block[] {
   const a = all.findIndex((b) => b.depth === 2 && section.test(b.title));
   if (a < 0) return [];
   const z = all.findIndex((b, i) => i > a && b.depth <= 2);
   return all.slice(a + 1, z < 0 ? all.length : z);
 }
-const fields = (lines: string[]) => Object.fromEntries(lines.map((l) => /^- \*\*(.+?):\*\* ?(.*)$/.exec(l)).filter((m) => !!m).map((m) => [m![1], m![2].trim()]));
+export const fields = (lines: string[]) => Object.fromEntries(lines.map((l) => /^- \*\*(.+?):\*\* ?(.*)$/.exec(l)).filter((m) => !!m).map((m) => [m![1], m![2].trim()]));
 // Rows of the first markdown table in the lines, as header → cell.
 export function table(lines: string[]): Record<string, string>[] {
   const rows = lines.filter((l) => l.startsWith('|')).map((l) => l.split('|').slice(1, -1).map((c) => c.trim()));
@@ -58,12 +58,18 @@ export const DAMAGE = new RegExp(`(\\d+d\\d+(?: ?\\+ ?\\d+)?) (${DAMAGE_ALT}) da
 // Disadvantage ("Advantage on Str, Dex, and Con saving throws" is a buff). A Disadvantage after the save doesn't count.
 const AB = '(?:Str|Dex|Con|Int|Wis|Cha)[a-z]*\\.?';
 const SAVES = new RegExp(`\\b(${AB}(?:, ${AB})*(?:,? (?:and|or) ${AB})?) (?:saves?|saving throws?)`, 'g');
-export function saveOf(effect: string): { index: number; ab: string } | null {
+function saveOf(effect: string): { index: number; ab: string } | null {
   for (const m of effect.matchAll(SAVES)) {
-    if (/\b(?:Advantage|Disadvantage|Adv\.|Disadv\.) on (?:the )?$/.test(effect.slice(0, m.index))) continue;
+    if (/\b(?:Advantage|Disadvantage|Adv\.|Disadv\.) on (?:the )?$/i.test(effect.slice(0, m.index))) continue;
     return { index: m.index, ab: m[1].slice(0, 3) };
   }
   return null;
+}
+// Whether the spell makes an attack roll or forces a save: the one its text names first.
+export function atkOrSave(effect: string): Pick<SpellEntry, 'atk' | 'save'> {
+  const atk = /\b(melee|ranged) spell attack/i.exec(effect), save = saveOf(effect);
+  if (atk && (!save || atk.index < save.index)) return { atk: atk[1].toLowerCase() as 'melee' | 'ranged' };
+  return save ? { save: ab(save.ab) } : {};
 }
 // Named exceptions, so no other spell's parse changes.
 // Its per-slot line lists the Clenched Fist's die first, and that row is the spell's damage (PHB p.246). A wider regex
@@ -87,15 +93,14 @@ export function parseSpellsMd(md: string): SpellEntry[] {
     const extra = plain(end < 0 ? after : after.slice(0, end));
     const dmg = DAMAGE.exec(effect), heal = /regains? [^.]*?(\d+d\d+(?: ?\+ ?\d+)?)/.exec(effect);
     const fx = dmg && (!heal || dmg.index <= heal.index || DAMAGE_FIRST.includes(b.title)) ? 'damage' : heal ? 'healing' : 'other';
-    const atk = /\b(melee|ranged) spell attack/i.exec(effect), save = saveOf(effect);
     const e: SpellEntry = {
       id: catalogId('spell', b.title), kind: 'spell', name: b.title, src: 'phb',
       desc: [effect, ...extra, upgrade && `Cantrip Upgrade: ${clean(upgrade)}`, higher && `Higher Levels: ${clean(higher)}`].filter(Boolean).join('\n'),
       lvl, school: ls[2] ?? ls[3], classes: f.Classes.split(/,\s*/).map(slug).join(','), time: f['Casting Time'].replace(/ or Ritual$/, ''),
       range: f.Range, comp: f.Components, dur: f.Duration, conc: /^Concentration/.test(f.Duration), ritual: / or Ritual$/.test(f['Casting Time']) || !!ls[4], fx
     };
-    if (atk && (!save || atk.index < save.index)) e.atk = atk[1].toLowerCase() as 'melee' | 'ranged';
-    else if (save) e.save = SAVE_OF[b.title] ?? ab(save.ab);
+    Object.assign(e, atkOrSave(effect));
+    if (e.save) e.save = SAVE_OF[b.title] ?? e.save;
     if (fx === 'damage') { e.dice = dmg![1].replace(/ /g, ''); e.dtype = dmg![2]; }
     if (fx === 'healing') e.dice = heal![1].replace(/ /g, '');
     const slotDice = higher && (SLOT_DICE[b.title] ?? /(\d+d\d+) per (?:spell )?slot level/.exec(higher)?.[1]);
@@ -121,6 +126,7 @@ export function prereqMd(text: string | undefined): string | undefined {
   if (feat) terms.push(`feature=${feat[1].split(' or ').map(slug).join('|')}`);
   const armor = /(Light|Medium|Heavy) Armor training|(Shield) training/i.exec(t);
   if (armor) terms.push(`armor=${(armor[1] ?? armor[2]).toLowerCase()}`);
+  if (/proficiency with a martial weapon/i.test(t)) terms.push('prof=martial');
   if (!terms.length) throw new Error(`unknown prerequisite ${JSON.stringify(t)}`);
   return terms.join(';');
 }

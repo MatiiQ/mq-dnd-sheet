@@ -1,0 +1,132 @@
+// Tasha's Cauldron of Everything (TCE) markdown in reference/tasha/ → catalog entries with src 'tce', built into the same
+// pack as the PHB. The files are condensed, and their 2014 text stays as printed; only the fields that code reads (casting
+// time, school, damage type, rarity) take the catalog's spelling. The Artificer isn't in the app, so nothing here names
+// it. Grants come from the reference/authored/tce-*.json overlays.
+import { catalogId, DAMAGE_TYPES, slug, type FeatEntry, type ItemEntry, type SpellEntry } from '../../src/catalog/schema.ts';
+import { ab, atkOrSave, blocks, clean, DAMAGE, fields, named, none, plain, prereqMd, table, under } from './parse.ts';
+
+const upper = (s: string) => s[0].toUpperCase() + s.slice(1);
+const join = (lines: (string | undefined)[]) => lines.filter(Boolean).join('\n');
+
+// ---- Spells (TCE p.105–117) ----
+
+const LEVEL = /^(?:(\d)(?:st|nd|rd|th)-level (\w+)|(\w+) cantrip)$/;
+const SPELL_FIELDS = ['Level/School', 'Classes', 'Casting Time', 'Range', 'Components', 'Duration', 'Effect'];
+const DAMAGE_ANY_CASE = new RegExp(DAMAGE.source, 'i');
+export function parseTceSpellsMd(md: string): SpellEntry[] {
+  const all = blocks(md), out: SpellEntry[] = [];
+  const summon = all.find((b) => b.title === 'Shared summon rules');
+  for (const b of under(all, /^Spell Descriptions$/)) {
+    // The stat block of the spell before it.
+    if (b.depth > 3) { const e = out[out.length - 1]; e.desc = join([e.desc, b.title, ...plain(b.lines)]); continue; }
+    out.push(named(b, () => {
+      const f = fields(b.lines), missing = SPELL_FIELDS.find((k) => !f[k]);
+      if (missing) throw new Error(`no ${missing}`);
+      const ls = LEVEL.exec(f['Level/School']);
+      if (!ls) throw new Error(`bad Level/School ${JSON.stringify(f['Level/School'])}`);
+      const lvl = Number(ls[1] ?? 0), effect = clean(f.Effect);
+      const upgrade = none(f['Cantrip Upgrade']) ? undefined : clean(f['Cantrip Upgrade']);
+      const higher = none(f['Higher Levels']) ? undefined : clean(f['Higher Levels']);
+      const classes = f.Classes.split(/,\s*/).filter((c) => c !== 'Artificer').map(slug).join(',');
+      if (!classes) throw new Error('no class');
+      const shared = /Shared summon rules apply/.test(effect);
+      if (shared && !summon) throw new Error('no "Shared summon rules" paragraph');
+      // A cantrip cast through a weapon is that weapon's attack with a rider: its dice aren't the spell's own (TCE p.106–107).
+      const byWeapon = /weapon used in the casting/.test(effect);
+      const dmg = byWeapon ? null : DAMAGE_ANY_CASE.exec(effect);
+      const e: SpellEntry = {
+        id: catalogId('spell', b.title), kind: 'spell', name: b.title, src: 'tce',
+        desc: join([...(shared ? plain(summon!.lines) : []), effect, ...plain(b.lines.filter((l) => !/^- \*\*.+?:\*\*/.test(l))),
+          upgrade && `Cantrip Upgrade: ${upgrade}`, higher && `Higher Levels: ${higher}`]),
+        lvl, school: upper(ls[2] ?? ls[3]), classes, time: f['Casting Time'].replace(/^1 (bonus action|action|reaction)/, (_, t: string) => t.split(' ').map(upper).join(' ')),
+        range: f.Range, comp: f.Components, dur: f.Duration, conc: /^Concentration/.test(f.Duration), ritual: false, fx: dmg ? 'damage' : 'other'
+      };
+      if (!byWeapon) Object.assign(e, atkOrSave(effect));
+      if (dmg) {
+        e.dice = dmg[1].replace(/ /g, '');
+        e.dtype = DAMAGE_TYPES.find((t) => t.toLowerCase() === dmg[2].toLowerCase());
+        const slotDice = higher && /(\d+d\d+) for each (?:spell )?slot level above/.exec(higher)?.[1];
+        if (lvl === 0 && upgrade) e.scale = 'cantrip';
+        else if (slotDice) e.scale = `${slotDice}/slot`;
+      }
+      if (higher) e.higher = higher;
+      return e;
+    }));
+  }
+  return out;
+}
+
+// ---- Feats (TCE p.79–81) ----
+
+const PREREQ = /^\*Prerequisite: (.+)\*$/;
+// The table at the top of the file has the ability increases, the headings have the text.
+export function parseTceFeatsMd(md: string): FeatEntry[] {
+  const all = blocks(md), feats = all.filter((b) => b.depth === 2);
+  const increase = new Map(table(all.find((b) => b.depth === 1)?.lines ?? []).map((r) => [r.Feat, r['Ability increase']]));
+  for (const b of feats) if (!increase.has(b.title)) throw new Error(`${b.title}: not in the summary table`);
+  for (const name of increase.keys()) if (!feats.some((b) => b.title === name)) throw new Error(`${name}: in the summary table, no heading`);
+  return feats.filter((b) => b.title !== 'Artificer Initiate').map((b) => named(b, () => {
+    const pre = b.lines.map((l) => PREREQ.exec(l.trim())?.[1]).find(Boolean);
+    // Only a fixed ability gives a grant. Every feat with a choice of abilities is a reprint, and the build drops it.
+    const one = /^(Str|Dex|Con|Int|Wis|Cha) \+1$/.exec(increase.get(b.title)!)?.[1];
+    return {
+      id: catalogId('feat', b.title), kind: 'feat', name: b.title, src: 'tce', cat: 'general',
+      desc: join(plain(b.lines.filter((l) => !PREREQ.test(l.trim())))), ...(pre ? { prereq: prereqMd(pre) } : {}),
+      grants: one ? [{ id: 'asi', kind: 'abil', name: `${one.toUpperCase()} +1`, ab: ab(one), val: '1', cap: 20 }] : []
+    };
+  }));
+}
+
+// ---- Magic items (TCE p.117–137) ----
+
+const TYPE = /^\*(Wondrous item|Weapon)(?: \(([^)]*)\))?, (.+?)(?: \((requires attunement[^)]*)\))?\*$/;
+const CHARGES = /(\d+) charges(?:, | \()regain(?:s|ing) (\d+d\d+|all) (?:daily )?at dawn/;
+// A text that the book prints once for many items, and the items it belongs to.
+interface Shared { name: string; lines: string[]; of: (body: string, typed: string) => boolean; used?: boolean }
+export function parseTceItemsMd(md: string): ItemEntry[] {
+  const all = blocks(md), out: ItemEntry[] = [];
+  const section = (title: string) => all.find((b) => b.depth === 2 && b.title === title)?.lines ?? [];
+  const tattoos = section('Magic Tattoos'), coverage = tattoos.findIndex((l) => l.startsWith('**Magic Tattoo Coverage**'));
+  const texts: Shared[] = [
+    { name: 'Tattoo Attunement', lines: tattoos.filter((l) => l.startsWith('**Tattoo Attunement**')), of: (body) => body.includes('Tattoo Attunement applies') },
+    { name: 'Magic Tattoo Coverage', lines: coverage < 0 ? [] : tattoos.slice(coverage).filter((l, i) => i === 0 || l.startsWith('|')), of: (_, typed) => typed === 'tattoo' },
+    { name: 'Spellbook items', lines: section('Spellbook items'), of: (body) => body.includes('Spellbook item (') },
+    { name: 'Sorcerer shards', lines: section('Sorcerer shards'), of: (body) => body.includes('Sorcerer shard (') }
+  ];
+  for (const b of under(all, /^Magic Item Descriptions$/)) {
+    // The stat block of the item before it.
+    if (b.depth > 3) { const e = out[out.length - 1]; e.desc = join([e.desc, b.title, ...plain(b.lines)]); continue; }
+    named(b, () => {
+      const at = b.lines.findIndex((l) => l.trim()), m = TYPE.exec(b.lines[at]?.trim() ?? '');
+      if (!m) throw new Error('no type line');
+      const [, type, typed = '', rarity, attune] = m, body = b.lines.slice(at + 1);
+      if (/by an artificer/.test(attune ?? '')) return;
+      const shared = texts.filter((t) => t.of(body.join('\n'), typed));
+      for (const t of shared) {
+        if (!t.lines.some((l) => l.trim())) throw new Error(`no "${t.name}" paragraph`);
+        t.used = true;
+      }
+      const lines = [...body, ...shared.flatMap((t) => t.lines)];
+      const e: ItemEntry = {
+        id: catalogId('item', b.title), kind: 'item', name: b.title, src: 'tce',
+        desc: join([attune && / by /.test(attune) ? upper(attune) : undefined, ...plain(lines)]),
+        cat: 'magic', rarity: rarity.replace(/\b[a-z]/g, (c) => c.toUpperCase()), ...(attune ? { attune: true } : {})
+      };
+      // A table's row can name charges of its own (one tooth of the Teeth of Dahlver-Nar, TCE p.136).
+      const charges = CHARGES.exec(plain(lines.filter((l) => !l.trim().startsWith('|'))).join('\n'));
+      if (charges) {
+        e.charges = charges[1];
+        e.recharge = 'dawn';
+        if (charges[2] !== 'all') { e.regain = charges[2]; e.regainOn = 'dawn'; }
+      }
+      if (type === 'Weapon') {
+        e.base = catalogId('item', typed);
+        if (rarity.includes('(+1)')) e.magicPick = true;
+      }
+      out.push(e);
+    });
+  }
+  const unused = texts.find((t) => !t.used && t.lines.length);
+  if (unused) throw new Error(`"${unused.name}" paragraph: no item uses it`);
+  return out;
+}

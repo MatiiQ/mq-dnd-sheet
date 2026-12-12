@@ -5,7 +5,7 @@ import { blankCharacter, sampleCharacter } from '../defaults';
 import { effScore, skillLevel } from '../logic';
 import type { Character, ClassRow } from '../types';
 import { entriesOf, mergeCatalog } from './merge';
-import type { Entry, FeatureEntry, SpellEntry } from './schema';
+import type { ClassEntry, Entry, FeatureEntry, SpellEntry } from './schema';
 import { featBenefits, firstSentence, optDesc, atLevel, choiceActive, featureName, addFromCatalog, featureCandidates, countedDefault, choicesOf, classIdOf, matchId, subclassIdOf, type AddChoices, freeText, missingPicks, needed, optionGroups, poolOptions, prereqMet, resolveChoices, validPicks } from './copy';
 
 const cat = mergeCatalog(srdEntries, null);
@@ -206,6 +206,19 @@ describe('prereqMet', () => {
     expect(prereqMet(ilyra, 'armor=medium').ok).toBe(true);
     expect(prereqMet(ilyra, 'armor=heavy').ok).toBe(false);
     expect(prereqMet(ilyra, undefined)).toEqual({ ok: true, missing: [] });
+  });
+  it('any martial weapon proficiency meets prof=martial, also a limited one (TCE p.80)', () => {
+    const trained = (cls: string): Character => ({ ...blankCharacter(),
+      profs: (E('class/' + cls) as ClassEntry).weapons.split(',').map((name, i) => ({ id: 'p' + i, cat: 'weapon' as const, name })) });
+    for (const cls of ['fighter', 'rogue', 'monk']) expect([cls, prereqMet(trained(cls), 'prof=martial').ok]).toEqual([cls, true]);
+    expect(prereqMet(trained('wizard'), 'prof=martial')).toEqual({ ok: false, missing: ['Martial weapon proficiency'] });
+  });
+  it('Fighting Initiate counts as a Fighting Style feature only while its own style is picked', () => {
+    const initiate = { id: 'feat/fighting-initiate', kind: 'feat', name: 'Fighting Initiate', src: 'tce', desc: '', cat: 'general', grants: [] } as Entry;
+    const archery = (c: Character, adding: Entry[]) => poolOptions(cat, c, 'feat:cat=style', {}, adding).find((o) => o.value === 'feat/archery')!.unmet;
+    expect(archery(blankCharacter(), [initiate])).toBeUndefined();
+    expect(archery(blankCharacter(), [])).toEqual(['Fighting Style feature']);
+    expect(archery(named('Fighting Initiate', 'feat/fighting-initiate'), [])).toEqual(['Fighting Style feature']);
   });
 });
 

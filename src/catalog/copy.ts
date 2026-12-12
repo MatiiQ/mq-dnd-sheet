@@ -1,7 +1,7 @@
 // Copying catalog entries onto a character, and the custom forms that build the same fields by hand. Pure functions:
 // the pickers and forms call them, then save through update().
 import { linkOf, srcKindOfLink } from '../links';
-import { ABILITIES, addGrants, charLevel, levelIn, capital, detectArmor, effScore, hasProf, maxFields, maxKindOf, maxOf, newId, normName, num, parseWeight, regainEvent, SKILLS, skillLevel, type GrantInput, type MaxKind } from '../logic';
+import { ABILITIES, addGrants, charLevel, levelIn, capital, detectArmor, effScore, hasProf, maxFields, maxKindOf, maxOf, newId, normName, num, parseWeight, profList, regainEvent, SKILLS, skillLevel, type GrantInput, type MaxKind } from '../logic';
 import type { AcEffect, Ability, ArmorKind, Character, ClassRow, Feature, FeatureGroup, Item, Linked, Recharge, Size, Spell, SrcKind } from '../types';
 import { entriesOf, type Catalog } from './merge';
 import { slug, type BackgroundEntry, type ChoiceSpec, type ClassEntry, type Entry, type Spec, type FeatEntry, type FeatureEntry, type GrantSpec, type ItemEntry, type ProfEntry, type RuleEntry, type SpellEntry, type SpellPart, type TraitEntry } from './schema';
@@ -604,10 +604,15 @@ export function prereqMet(c: Character, prereq: string | undefined, adding: Entr
     } else if ((m = /^feature=(.+)$/.exec(t))) {
       const slugs = m[1].split('|');
       const has = (sl: string) => c.feats.some((f) => (f.cid ? f.cid.endsWith('/' + sl) : slug(f.name.split(/[·:(]/)[0]) === sl)) ||
-        adding.some((e) => e.id.endsWith('/' + sl));
+        // Fighting Initiate gives one style itself, so it counts only while that is picked, not once on the sheet (TCE p.80).
+        adding.some((e) => e.id.endsWith('/' + sl) || (sl === 'fighting-style' && e.id === 'feat/fighting-initiate'));
       if (!slugs.some(has)) missing.push(`${slugs.map(titled).join(' or ')} feature`);
     } else if ((m = /^armor=(\w+)$/.exec(t))) {
       if (!hasProf(c, 'armor', ARMOR_PROF[m[1]] ?? m[1])) missing.push(`${ARMOR_PROF[m[1]] ?? m[1]} training`);
+    } else if (t === 'prof=martial') {
+      // The feat asks for a martial weapon, so a limited proficiency ("Martial weapons that have the Light property")
+      // counts. Simplification: a single weapon typed by hand isn't recognised (TCE p.80).
+      if (!profList(c).some((p) => p.cat === 'weapon' && normName(p.name).startsWith('martial weapons'))) missing.push('Martial weapon proficiency');
     } else missing.push(t);
   }
   return { ok: missing.length === 0, missing };
@@ -867,7 +872,9 @@ function addEntry(c: Character, cat: Catalog, entry: Entry, ans: AddChoices, giv
   }
   if (e.kind === 'species') for (const t of entriesOf(cat, 'trait').filter((t) => t.species === e.id.split('/')[1] && !t.of && laterTrait(c, t)))
     lines.push(`${t.name}: added at character level ${t.lvl}.`);
-  const lvl = e.kind === 'feature' || e.kind === 'trait' ? e.lvl : 0;
+  // An option without a prerequisite that a feat gives (Metamagic Adept, TCE p.80) doesn't wait for its class's level.
+  const byFeat = e.kind === 'feature' && !!e.of && !e.prereq && srcKind === 'feat';
+  const lvl = (e.kind === 'feature' && !byFeat) || e.kind === 'trait' ? e.lvl : 0;
   const feature: Feature = {
     id, g, name: featureName(cat, c, e, ans.picks), desc: lines.filter((l) => l.trim()).join('\n'), cid: e.id,
     ...(e.kind === 'feature' && e.makes ? { makes: e.makes } : {}), ...link, ...(lvl > (e.kind === 'feature' ? levelIn(c, e.cls) : charLevel(c)) ? { minLvl: lvl } : {})

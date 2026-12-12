@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { catalogId, PHB_TO_SRD, validateEntry } from '../../src/catalog/schema.ts';
 import { parseSpells } from '../srd/spells.ts';
-import { parseBackgroundFields, parseClassMd, parseClassTablesMd, parseEquipmentMd, parseFeatsMd, parseOriginsMd, parseSpellsMd } from './parse.ts';
+import { parseBackgroundFields, parseClassMd, parseClassTablesMd, parseEquipmentMd, parseFeatsMd, parseOriginsMd, parseSpellsMd, prereqMd } from './parse.ts';
 
 const fx = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8');
 
@@ -42,6 +42,7 @@ describe('spells', () => {
     const md = (effect: string) => `### Test Spell (PHB p.904)\n- **Level/School:** 3 Transmutation\n- **Classes:** Wizard\n- **Casting Time:** Action\n- **Range:** Touch\n- **Components:** V\n- **Duration:** 1 minute\n- **Effect:** ${effect}\n`;
     expect(parseSpellsMd(md('Willing creature: Speed doubled, +2 bonus to AC, Advantage on Dex saving throws.'))[0].save).toBeUndefined();
     expect(parseSpellsMd(md('A misty cloud: Resistance to damage; Advantage on Str, Dex, and Con saving throws.'))[0].save).toBeUndefined();
+    expect(parseSpellsMd(md('A creature has advantage on Wisdom saving throws.'))[0].save).toBeUndefined();
     expect(parseSpellsMd(md('You have Advantage on Strength saving throws near them. Each creature in the area makes a Dex save or takes 3d10 Slashing damage.'))[0].save).toBe('dex');
     expect(parseSpellsMd(md('A creature makes a Wis save or takes 1d6 Psychic damage and has Disadvantage on its next attack roll.'))[0].save).toBe('wis');
   });
@@ -86,6 +87,10 @@ describe('source notes', () => {
 });
 
 describe('feats, backgrounds, species, equipment', () => {
+  it('reads a martial weapon prerequisite', () => {
+    expect(prereqMd('proficiency with a martial weapon.')).toBe('prof=martial');
+    expect(() => prereqMd('proficiency with a kite')).toThrow('unknown prerequisite');
+  });
   it('reads feats with their prerequisites', () => {
     const [ward, bearer] = parseFeatsMd(fx('feats.md'));
     expect(ward).toMatchObject({ id: 'feat/lantern-ward', cat: 'general', prereq: 'lvl>=4;int|wis|cha>=13', grants: [] });

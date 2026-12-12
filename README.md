@@ -268,6 +268,24 @@ is ever copied in). Every `reference/` and `resources/` path in this README mean
 in the pickers and tiles. Its text is kept out of the repo by the same check phrases. When a later book reprints an
 entry that the SRD or an earlier book has, the build prints it and leaves it out.
 
+**Tasha's Cauldron of Everything: private and optional, in the same pack.** `npm run pack` also reads the feats, spells and
+magic items of `reference/tasha/` (4 feats, 12 spells and 46 magic items that the SRD and the PHB don't have, with overlays in
+`reference/authored/tce-*.json`). It is a 2014-rules book, so its entries are off until the player ticks the book in a
+character's Books group; they show a **TCE** tag. The Artificer is left out. With it the pack is about 725 KB. What the
+sheet doesn't do:
+
+- Tasha adds Searing Smite to the Ranger's spell list; the app doesn't.
+- Booming Blade's and Green-Flame Blade's extra weapon damage, and the damage Green-Flame Blade deals to a second target, are
+  added by hand.
+- Only Absorbing Tattoo, Barrier Tattoo (Uncommon), Devotee's Censer and Moon Sickle change numbers on the sheet. The other
+  items have their text, and some a charge counter. For a Rare or Very Rare Barrier Tattoo, set the AC by hand.
+- Tasha's Otherworldly Guise gives the sheet its AC bonus and flying speed only. Its immunities, its use of the
+  spellcasting ability for weapon attacks and its second attack are text. Spirit Shroud gives its extra damage only; its
+  speed reduction and its block on healing are text.
+- Moon Sickle's spell bonus counts only while the sickle is in hand, and for every spell, not only Druid and Ranger ones.
+- Eldritch Adept doesn't mark the invocations with a prerequisite, which only a Warlock can take. Swaps that a feat allows
+  are made by hand.
+
 `reference/` is not in the repo, so `npm run pack` works only on a machine that has it. Anyone else can use the
 app with the SRD data and type the rest by hand.
 
