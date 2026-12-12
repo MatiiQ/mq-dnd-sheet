@@ -163,3 +163,14 @@ describe('checkRefs', () => {
     expect(() => checkRefs([feat({ kind: 'spell', spell: 'spell/b' }, { kind: 'spell', spell: '$c' }, option('spell/b')), bg('feat/gift:one'), b], new Set())).not.toThrow();
   });
 });
+
+describe('Tasha’s optional class features', () => {
+  const one = (text: string) => parseReference((p) => (p === 'tasha/classes/bard.md' ? text : read(p)), (dir) => (dir === 'tasha/classes/' ? ['bard.md'] : list(dir)));
+  it('come with the class file', () => {
+    const e = one('## Optional Class Features\n### Magical Inspiration (2nd level)\nInvented.\n').find((x) => x.id === 'feature/bard/magical-inspiration');
+    expect(e).toMatchObject({ src: 'tce', optional: true, lvl: 2, desc: 'Invented.' });
+  });
+  it('name the class file that lacks one', () => {
+    expect(() => one('## Optional Class Features\n')).toThrow('tasha/classes/bard.md: no optional feature Magical Inspiration');
+  });
+});

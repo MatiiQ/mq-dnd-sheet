@@ -461,7 +461,7 @@ describe('classes of any book', () => {
   it('finds a later book’s feature every character of another book’s class would get', () => {
     const wizard = [klass('Wizard'), ...own('wizard')], extra = (p: object) => feature('Extra Trick', { src: 'au', ...p });
     expect(keys(classChecks([...wizard, extra({})]))).toEqual(['class-feature-other-book|feature/wizard/extra-trick']);
-    for (const p of [{ sub: 'x' }, { of: 'maneuver' }]) expect(classChecks([...wizard, extra(p)])).toEqual([]);
+    for (const p of [{ sub: 'x' }, { of: 'maneuver' }, { optional: true }]) expect(classChecks([...wizard, extra(p)])).toEqual([]);
     expect(classChecks([witch, ...steps, tune, step('witch', 'extra-trick', { src: 'au' })])).toEqual([]);
   });
 });

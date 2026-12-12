@@ -286,6 +286,16 @@ describe('class levels in the catalog flow', () => {
     expect(prereqMet(c, 'lvl>=5', [], 'warlock').ok).toBe(false);
     expect(prereqMet(c, 'lvl>=5').ok).toBe(true);
   });
+  it('lists an optional feature as such, adds it, and lets one above the class level wait', () => {
+    const x = (name: string, lvl: number): FeatureEntry => ({ id: 'feature/ranger/' + name.toLowerCase(), kind: 'feature', name, src: 'tce', desc: 'Invented.', cls: 'ranger', lvl, optional: true, grants: [] });
+    const low = x('Low', 2), high = x('High', 5), local = mergeCatalog([...srdEntries.filter((e) => e.kind === 'class'), low, high], null);
+    const c = withClass(blankCharacter(), { name: 'Ranger', clsId: 'class/ranger', lvl: 3 });
+    const rows = (y: Character) => featureCandidates(local, y, 'class').map((r) => [r.entry.name, r.ok, r.taken, r.note]);
+    expect(rows(c)).toEqual([['Low', true, false, 'Optional'], ['High', false, false, 'Optional · Level 5']]);
+    const both = addFromCatalog(addFromCatalog(c, local, low, A()), local, high, A());
+    expect(both.feats.map((f) => [f.cid, f.minLvl])).toEqual([[low.id, 2], [high.id, 5]]);
+    expect(rows(both).map((r) => r[2])).toEqual([true, true]);
+  });
 });
 
 describe('class features and spells per row', () => {

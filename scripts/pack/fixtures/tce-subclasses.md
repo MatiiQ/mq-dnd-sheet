@@ -6,6 +6,14 @@
 
 Swap your kite.
 
+### Kite Bond (2nd level; replaces String Bond and works with Loop) (TCE p.931–932)
+
+Bond with **one** kite.
+
+| Fighter Level | Kite |
+|---|---|
+| 5th | red |
+
 ## Kite Options (TCE p.931)
 
 - **Loop.** Fly a loop.

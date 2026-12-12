@@ -131,14 +131,16 @@ export function parseTceItemsMd(md: string): ItemEntry[] {
   return out;
 }
 
-// ---- Subclasses (TCE p.24–78) ----
+// ---- Subclasses and optional class features (TCE p.24–78) ----
 
 // What the sheet does differently from the book, in the app's own words: feature id without "feature/" → sentence.
 const FOCUS = 'it spends Focus Points (the 2014 book says ki points).';
 const PREPARED = 'these spells are always prepared, as a 2024 patron’s are. The 2014 book only adds them to your list.';
 const BLESSED = 'not in your numbers, because the 2024 Cleric’s Blessed Strikes covers it.';
 const GIANT = 'Giant’s Might shows the larger die by itself.';
+const HARNESS = 'one use takes from two counters: the action row spends a Channel Divinity use, and you lower this feature’s own counter by hand.';
 export const SHEET_NOTES: Record<string, string> = {
+  'cleric/harness-divine-power': HARNESS,
   'cleric/order-domain/divine-strike': BLESSED,
   'cleric/twilight-domain/divine-strike': BLESSED,
   'cleric/peace-domain/potent-spellcasting': BLESSED,
@@ -146,9 +148,15 @@ export const SHEET_NOTES: Record<string, string> = {
   'fighter/rune-knight/great-stature': GIANT,
   'fighter/rune-knight/runic-juggernaut': GIANT,
   'fighter/rune-knight/master-of-runes': 'each rune’s counter goes to 2 by itself.',
+  'monk/ki-fueled-attack': 'it works after you spend Focus Points (the 2014 book says ki points). It costs none itself.',
+  'monk/quickened-healing': FOCUS,
+  'monk/focused-aim': `${FOCUS} Lower the counter by hand.`,
   'monk/way-of-the-astral-self/arms-of-the-astral-self': FOCUS,
   'monk/way-of-the-astral-self/visage-of-the-astral-self': FOCUS,
   'monk/way-of-the-astral-self/awakened-astral-self': FOCUS,
+  'paladin/harness-divine-power': HARNESS,
+  'ranger/favored-foe': 'it takes the place of Favored Enemy, which you remove by hand. Start and end Concentration by hand too.',
+  'ranger/primal-awareness': 'these spells are always prepared. It replaces a 2014 feature that the 2024 Ranger doesn’t have, so you remove nothing for it.',
   'ranger/swarmkeeper/mighty-swarm': 'Gathered Swarm shows the larger die by itself.',
   'rogue/phantom/tokens-of-the-departed': 'switch the effect on while you carry a trinket, and again after each Long Rest, which switches it off. Count the trinkets by hand.',
   'warlock/the-fathomless/expanded-spell-list': PREPARED,
@@ -156,6 +164,33 @@ export const SHEET_NOTES: Record<string, string> = {
   'warlock/the-genie/elemental-gift': 'the Resistance comes from the genie picked on Genie’s Vessel.',
   'wizard/bladesinging/song-of-victory': 'the damage counts while Bladesong is switched on.'
 };
+const sheetNote = (e: FeatureEntry) => { const note = SHEET_NOTES[e.id.slice('feature/'.length)]; return note && `On this sheet: ${note}`; };
+
+// The optional class features the app has, by class slug. The rest of each section is left out: the 2024 class has it
+// already, it is a swap made by hand, or it is a list of options.
+export const OPTIONAL: Record<string, string[]> = {
+  bard: ['Magical Inspiration'], cleric: ['Harness Divine Power'], monk: ['Dedicated Weapon', 'Ki-Fueled Attack', 'Quickened Healing', 'Focused Aim'],
+  paladin: ['Harness Divine Power'], ranger: ['Favored Foe', 'Primal Awareness'], sorcerer: ['Magical Guidance']
+};
+const OPTIONAL_FEATURE = /^.+ \((\d+)(?:st|nd|rd|th) level(?:; replaces .+)?\)$/;
+// The named features of one class file; cls is the class's slug. A name without a heading stops the build.
+export function parseTceOptionalMd(md: string, cls: string, names: string[] = OPTIONAL[cls] ?? []): FeatureEntry[] {
+  const missing = new Set(names), out: FeatureEntry[] = [];
+  for (const b of under(blocks(md), /^Optional Class Features?$/)) {
+    const name = names.find((n) => b.title === n || b.title.startsWith(n + ' ('));
+    if (!name) continue;
+    missing.delete(name);
+    out.push(named(b, () => {
+      const m = OPTIONAL_FEATURE.exec(b.title);
+      if (!m) throw new Error('no level');
+      const e: FeatureEntry = { id: catalogId('feature', name, [cls]), kind: 'feature', name, src: 'tce', cls, lvl: Number(m[1]), optional: true, desc: '', grants: [] };
+      e.desc = join([...plain(b.lines), sheetNote(e)]);
+      return e;
+    }));
+  }
+  if (missing.size) throw new Error(`no optional feature ${[...missing].join(', ')}`);
+  return out;
+}
 
 const FEATURE = /^(.+) \((\d+)(?:st|nd|rd|th) level\)$/;
 // Sections whose features have levels, but that are no subclass: options for every member of the class (the Rogue's
@@ -183,10 +218,7 @@ export function parseTceSubclassesMd(md: string, cls: string): [SubclassEntry[],
       own.push(feature(m[1], Number(m[2]), join(plain(carver ? b.lines.filter((l) => !RUNE.test(l)) : b.lines))));
       for (const [, name, lvl, text] of runes) own.push({ ...feature(name, Number(lvl ?? RUNE_LVL), clean(text)), of: 'rune', ...(lvl ? { prereq: `lvl>=${lvl}` } : {}) });
     });
-    for (const e of own) {
-      const note = SHEET_NOTES[e.id.slice('feature/'.length)];
-      if (note) e.desc = join([e.desc, `On this sheet: ${note}`]);
-    }
+    for (const e of own) e.desc = join([e.desc, sheetNote(e)]);
     // The intro and the deities are flavour: the description is the subclass's features.
     subs.push({ id: catalogId('subclass', head.title, [cls]), kind: 'subclass', name: head.title, src: 'tce', cls,
       desc: 'Features: ' + own.filter((e) => !e.of).map((e) => `${e.name} (level ${e.lvl})`).join(', ') });

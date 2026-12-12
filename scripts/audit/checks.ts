@@ -247,7 +247,7 @@ export function classChecks(entries: Entry[]): Finding[] {
   }
   for (const f of own) {
     const c = classes.get(f.cls);
-    if (isLaterBook(f.src) && !f.of && c && c.src !== f.src) out.push({ check: 'class-feature-other-book', id: f.id, note: `every ${f.cls} gets it, from a book the class isn't in` });
+    if (isLaterBook(f.src) && !f.of && !f.optional && c && c.src !== f.src) out.push({ check: 'class-feature-other-book', id: f.id, note: `every ${f.cls} gets it, from a book the class isn't in` });
   }
   return out;
 }

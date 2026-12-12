@@ -69,7 +69,7 @@ describe('validateEntry', () => {
     const good = [
       trait, feature, wood, order, feat, spell, orb, venom, itemN,
       { ...venom, grants: [{ id: 'g1', kind: 'spell', name: 'x', spell: 'spell/fireball', dc: '15', atkB: '7', chg: 1, chgMax: 3, castLvl: 5 }] },
-      { ...wood, of: 'trait/elf/elven-lineage' }, { ...feature, again: '8,12,16' },
+      { ...wood, of: 'trait/elf/elven-lineage' }, { ...feature, again: '8,12,16' }, { ...feature, optional: true },
       { ...feat, prereq: 'lvl>=4;feature=spellcasting|pact-magic' }, { ...feat, prereq: 'lvl>=4;armor=heavy;str>=13' }, { ...feat, prereq: 'prof=martial' },
       ...[20, 25, 30].map((cap) => ({ ...feature, grants: [{ ...abil, cap }] })),
       { ...feature, grants: [ek] }, { ...trait, grants: [{ id: 'g1', kind: 'speed', name: 'x', mode: 'climb', val: 'walk' }] },
@@ -90,6 +90,9 @@ describe('validateEntry', () => {
       ['unknown grant kind', { ...trait, grants: [{ id: 'g1', kind: 'glow', name: 'x' }] }],
       ['regain on the recharge', { ...trait, grants: [{ id: 'g1', kind: 'resource', name: 'x', max: '2', recharge: 'short', regain: '1', regainOn: 'short' }] }],
       ['repeats out of order', { ...feature, again: '8,4' }],
+      ['optional false', { ...feature, optional: false }],
+      ['an optional pool option', { ...feature, optional: true, of: 'maneuver' }],
+      ['an optional subclass feature', { ...feature, id: 'feature/ranger/hunter/extra-attack', sub: 'hunter', optional: true }],
       ['grant level 0', { ...feature, grants: [{ ...feature.grants[0], lvl: 0 }] }],
       ['grant level 21', { ...feature, grants: [{ ...feature.grants[0], lvl: 21 }] }],
       ['bad range', { ...trait, grants: [{ id: 'g1', kind: 'sense', name: 'x', range: 'sixty' }] }],

@@ -875,9 +875,11 @@ function addEntry(c: Character, cat: Catalog, entry: Entry, ans: AddChoices, giv
   // An option without a prerequisite that a feat gives (Metamagic Adept, TCE p.80) doesn't wait for its class's level.
   const byFeat = e.kind === 'feature' && !!e.of && !e.prereq && srcKind === 'feat';
   const lvl = (e.kind === 'feature' && !byFeat) || e.kind === 'trait' ? e.lvl : 0;
+  // An optional feature always keeps its level: no level gave it, so undoing one doesn't remove it, and it waits instead.
+  const waits = lvl > (e.kind === 'feature' ? levelIn(c, e.cls) : charLevel(c)) || (e.kind === 'feature' && e.optional);
   const feature: Feature = {
     id, g, name: featureName(cat, c, e, ans.picks), desc: lines.filter((l) => l.trim()).join('\n'), cid: e.id,
-    ...(e.kind === 'feature' && e.makes ? { makes: e.makes } : {}), ...link, ...(lvl > (e.kind === 'feature' ? levelIn(c, e.cls) : charLevel(c)) ? { minLvl: lvl } : {})
+    ...(e.kind === 'feature' && e.makes ? { makes: e.makes } : {}), ...link, ...(waits ? { minLvl: lvl } : {})
   };
   out.feats = [...out.feats, feature];
   out = addWithSpells(out, cat, linkOf('feature', id), inputsOf(cat, e, ans, r.specs));
@@ -970,7 +972,8 @@ export function featureCandidates(cat: Catalog, c: Character, t: FeatureType, fe
       return { entry: e as Entry, ok, taken: !e.repeat && hasFeature(c, e), ...(missing.length ? { note: missing.join(', ') } : {}) };
     }
     const at = e.kind === 'feature' ? levelIn(c, e.cls) : charLevel(c);
-    return { entry: e as Entry, ok: e.lvl <= at, taken: hasFeature(c, e), ...(e.lvl > at ? { note: 'Level ' + e.lvl } : {}) };
+    const note = [...(e.kind === 'feature' && e.optional ? ['Optional'] : []), ...(e.lvl > at ? ['Level ' + e.lvl] : [])].join(' · ');
+    return { entry: e as Entry, ok: e.lvl <= at, taken: hasFeature(c, e), ...(note ? { note } : {}) };
   };
   const optionsLast = (a: FeatureEntry, b: FeatureEntry) => Number(!!a.of) - Number(!!b.of) || byLevel(a, b);
   switch (t) {
