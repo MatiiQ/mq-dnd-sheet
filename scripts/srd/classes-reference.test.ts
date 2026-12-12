@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { ClassEntry, Entry, FeatureEntry } from '../../src/catalog/schema.ts';
 import { valueAt } from '../../src/catalog/value.ts';
 
-const REF = new URL('../../../reference/classes/', import.meta.url);
+const REF = new URL('../../../dnd-sheet-resources/reference/classes/', import.meta.url);
 const data: Entry[] = JSON.parse(readFileSync(new URL('../../src/data/srd/classes.json', import.meta.url), 'utf8'));
 const norm = (s: string) => s.trim().replace(/’/g, "'");
 const CLASSES = data.filter((e): e is ClassEntry => e.kind === 'class');

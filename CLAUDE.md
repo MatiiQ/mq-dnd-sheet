@@ -8,22 +8,26 @@ Interactive D&D 2024 (Player's Handbook 2024) character sheet for iPad. It's a s
 
 ## Layout
 
+The git repo is `mq-dnd-sheet/`: the app sits at its root. The PHB material lives outside it, in sibling folders of the project folder:
+
 ```
-.github/workflows/deploy.yml   CI: test, build code/, publish code/dist to Pages (must stay at repo root)
-code/                          the web app (run all npm commands here)
-README.md                      user-facing overview and setup (root, not code/)
-docs/                          local plans and audits, gitignored (the "plan N" references point here)
-reference/                     condensed PHB 2024 rules data (markdown), gitignored
-resources/                     PHB 2024 PDF, gitignored
+CharacterSheetProject/
+  mq-dnd-sheet/                the git repo and web app (run all npm commands here)
+    .github/workflows/deploy.yml  CI: test, build, publish dist/ to Pages
+    README.md                  user-facing overview and setup
+  dnd-sheet-resources/
+    reference/                 condensed PHB 2024 rules data (markdown), AU, DMG and other books; not in git
+    resources/                 PDFs and the extracted SRD text (resources/srd/); not in git
+  docs/                        local plans and audits, not in git (the "plan N" references point here)
 ```
 
-`reference/` and `resources/` are copyrighted Player's Handbook material. They are in `.gitignore` and must never be committed, because the repo is public.
+In this file and the README, `reference/` and `resources/` mean `../dnd-sheet-resources/reference/` and `../dnd-sheet-resources/resources/`; `docs/` means `../docs/`. They are copyrighted book material and must never be committed, because the repo is public. `.gitignore` still lists them, in case one is copied into the repo.
 
-## Commands (from `code/`)
+## Commands (from the repo root)
 
 ```sh
 npm run dev      # Vite dev server on :5173, --host so the iPad can open it over Wi-Fi
-npm test         # Vitest, every *.test.ts(x) under code/ (rules, catalog, storage, UI, scripts)
+npm test         # Vitest, every *.test.ts(x) (rules, catalog, storage, UI, scripts)
 npm run build    # tsc --noEmit, tsc -p scripts (typechecks scripts/), then vite build into dist/
 npm run preview  # serve dist/ with the service worker active
 npm run icons    # regenerate public/icons/*.png (dependency-free PNG writer)
@@ -34,9 +38,9 @@ npm run check-phb  # build, then fail if dist/ or a tracked file holds PHB descr
 npm run hooks    # once per clone: install the pre-push hook that runs audit-catalog (when reference/ exists) and check-phb on every pushed commit
 ```
 
-`code/scripts/audit/` holds that audit: `catalog-audit.test.ts` also runs in `npm test`, and is skipped without the built pack and `resources/srd/srd.txt`, so CI runs only its fixture tests (`checks.test.ts`). After `npm run srd` or `npm run pack`, run `npm run audit-catalog`, then read `reference/build/audit-report.txt`. `AUDIT_UPDATE=1 npm run audit-catalog` accepts the current findings and grant hashes (prints keys added, removed and changed, backs up the old list to `audit-known.json.bak`, puts new keys in `todo`). The known list `reference/audit-known.json` holds `accepted` (fine as they are), `todo` (real defects still to fix), each key with its note and a reason, and `grants` (a hash per entry). A green audit means nothing new, not a clean catalog: read `todo`. It is gitignored with the rest of `reference/` (it can quote PHB content), so it is not on GitHub or in CI. The README's "The catalog audit" and "How `npm run check-phb` works" sections describe both checks for the user.
+`scripts/audit/` holds that audit: `catalog-audit.test.ts` also runs in `npm test`, and is skipped without the built pack and `resources/srd/srd.txt`, so CI runs only its fixture tests (`checks.test.ts`). After `npm run srd` or `npm run pack`, run `npm run audit-catalog`, then read `reference/build/audit-report.txt`. `AUDIT_UPDATE=1 npm run audit-catalog` accepts the current findings and grant hashes (prints keys added, removed and changed, backs up the old list to `audit-known.json.bak`, puts new keys in `todo`). The known list `reference/audit-known.json` holds `accepted` (fine as they are), `todo` (real defects still to fix), each key with its note and a reason, and `grants` (a hash per entry). A green audit means nothing new, not a clean catalog: read `todo`. It is gitignored with the rest of `reference/` (it can quote PHB content), so it is not on GitHub or in CI. The README's "The catalog audit" and "How `npm run check-phb` works" sections describe both checks for the user.
 
-`code/scripts/local/` (gitignored) holds PHB-side tests that need `reference/`; they don't exist in CI or on a clone without it, so a green CI says nothing about them.
+`scripts/local/` (gitignored) holds PHB-side tests that need `reference/`; they don't exist in CI or on a clone without it, so a green CI says nothing about them.
 
 Arcana Unleashed (AU) goes into the same pack: `scripts/pack/parse-au.ts` reads `reference/arcana-unleashed/` (entries `src: 'au'`), overlays are `reference/authored/au-*.json`, and the four Vestige domains are whole entries in `reference/authored/entries/au-vestige-domains.json` (ids `feature/warlock/vestige-patron/<domain>-domain`, so they gate on the Warlock level). `scripts/pack/reference.ts` holds the one parser list (`parseReference`, used by the pack and the audit), `auBases` (AU weapons and armor copy their SRD base) and `checkAuIds` (an AU id the SRD has is a build error). AU text is under the same rule as PHB text: never in git or `dist/`; parser fixtures use invented text.
 
@@ -46,7 +50,7 @@ Toolchain: Node 22+ (CI uses 22), React 19, Vite 8, TypeScript 7, Vitest 5. The 
 
 Every push to `main` runs `.github/workflows/deploy.yml` (test → build → deploy-pages). Push only from the machine that holds `reference/`: the pre-push hook (`npm run hooks`) checks every pushed commit for PHB text, and on a clone without `reference/` it lets the push through unchecked. Pages source is "GitHub Actions". Vite uses `base: './'`, so the build works under any repo path. Installed Home Screen apps get the new version on their next online launch.
 
-## App architecture (`code/src/`)
+## App architecture (`src/`)
 
 | File | Role |
 |---|---|
@@ -70,7 +74,7 @@ Every push to `main` runs `.github/workflows/deploy.yml` (test → build → dep
 | `components/ui.tsx` | Shared bits: icons, `RemoveButton` (tap twice to confirm), `ChoiceTile` (select button plus a sibling More button, both 44 px; `held` struck through, tapped out never in), `Stepper`, `applyCast`, form fields |
 | `styles.css` | Colour tokens on `:root` (Tabletop tokens, Midnight & candlelight), layout utilities, component classes |
 | `catalog/` | Rules catalog: `schema.ts` (entry types, grant vocabulary, id rule, `PHB_TO_SRD`, the one `DAMAGE_TYPES` list), `value.ts` (formulas and level tables), `merge.ts`/`load.ts` (SRD + PHB pack; a pack class whose id the SRD has gives the SRD class only `likes`, `complexity` and `stdArray`), `useCatalog.ts`, `flow.ts` (ChoiceFlow's answers as pure functions; `noCounts`/`noLinks` are the creator's modes), `copy.ts` (catalog entry → character: `addFromCatalog`, `blocksPick`, `resolveChoices`, `prereqMet`), `pack.ts`/`pack-db.ts` (PHB pack import, IndexedDB), generated `names.ts`. Options a pool offers (Eldritch Invocations, Maneuvers, Metamagic, AU Arcane Shots and Vestige domains) are `feature` entries with `of`, offered by `feature:of=<kind>` pools; `swapOn` is only for such pools. `slotLvl` (catalog spell grants only) becomes `Linked.minSlot`: the spell counts once the character has slots of that level (`highestSlot`, AU p.34). Entry `src` is `srd`, `phb` or `au` (AU entries show an AU tag) |
-| `data/srd/` | SRD 5.2.1 data built by `npm run srd` (CC-BY-4.0, see `code/SRD-ATTRIBUTION.md`); loaded as its own chunk |
+| `data/srd/` | SRD 5.2.1 data built by `npm run srd` (CC-BY-4.0, see `SRD-ATTRIBUTION.md`); loaded as its own chunk |
 
 Tests: `*.test.ts` sit next to the code (`logic.test.ts`, `logic.hp.test.ts`, `logic.spells.test.ts`, `logic.ac.test.ts`, `logic.grants.test.ts`, `hands.test.ts`, `actions.test.ts`, `inventory.test.ts`, `levelup.test.ts`, `migrate.test.ts`). Add one whenever rules behaviour changes, in the file of its topic. Shared helpers: `test-fixtures.ts` (items, `withClass`, the `make`/`sp`/`ac` shorthands, `noIds`) and `test-dom.ts` (happy-dom: `mount`, `tap`, `btn`, `label`, `type`). `fixtures/save-v<N>-*.json` are frozen saves: never regenerate or edit one.
 

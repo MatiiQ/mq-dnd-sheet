@@ -12,7 +12,7 @@ import { blankCharacter } from '../../src/defaults';
 import { withClass } from '../../src/test-fixtures';
 import { effScore, skillLevel } from '../../src/logic';
 
-const PACK = new URL('../../../reference/build/phb-pack.json', import.meta.url);
+const PACK = new URL('../../../dnd-sheet-resources/reference/build/phb-pack.json', import.meta.url);
 const SLICE = [
   'subclass/druid/circle-of-the-stars', 'feature/druid/circle-of-the-stars/star-map', 'feature/druid/circle-of-the-stars/starry-form',
   'feature/druid/circle-of-the-stars/cosmic-omen', 'feature/druid/circle-of-the-stars/twinkling-constellations',
@@ -31,7 +31,7 @@ it.skipIf(!existsSync(PACK))('gives every background the ability, skill and tool
   const cat = mergeCatalog(srdEntries, (JSON.parse(readFileSync(PACK, 'utf8')) as { entries: Entry[] }).entries);
   const bgs = cat.list.filter((e) => e.kind === 'background' && e.src !== 'au') as (Entry & { grants: Record<string, unknown>[] })[];
   expect(bgs.length).toBe(16);
-  const fields = new Map(parseBackgroundFields(readFileSync(new URL('../../../reference/04-origins.md', import.meta.url), 'utf8')).map((f) => [f.id, f]));
+  const fields = new Map(parseBackgroundFields(readFileSync(new URL('../../../dnd-sheet-resources/reference/04-origins.md', import.meta.url), 'utf8')).map((f) => [f.id, f]));
   for (const b of bgs) {
     const f = fields.get(b.id)!;
     const abil = b.grants.find((g) => g.kind === 'choice' && g.id === 'abil') as { pick: number; repeat: boolean; options: { kind: string; ab: string; val: string; cap: number }[] } | undefined;

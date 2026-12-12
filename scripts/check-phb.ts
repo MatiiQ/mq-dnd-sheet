@@ -1,7 +1,8 @@
 // Fails when PHB description text is about to be published: in the build (dist/), in the tracked files, or, as the
 // pre-push hook, in any commit being pushed (text added and later removed still goes public in the history).
-// Phrases come from reference/build/check-phrases.json (npm run pack), so this runs only where reference/ exists.
-// Run from code/: npm run check-phb; the hook runs it with --pre-push and the push lines on stdin.
+// Phrases come from reference/build/check-phrases.json (npm run pack), so this runs only where reference/ exists
+// (../dnd-sheet-resources/reference/, next to the repo).
+// Run from the repo root: npm run check-phb; the hook runs it with --pre-push and the push lines on stdin.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -31,13 +32,14 @@ export function addedLines(patch: string): Map<string, string[]> {
 }
 
 // Paths in `git log --numstat` output that must never be published: the PHB folders, local scripts, and any binary
-// file (a PDF's text can't be searched) except the app's icons. A binary shows as '-' counts.
+// file (a PDF's text can't be searched) except the app's icons. A binary shows as '-' counts. The optional code/ prefix
+// is the old layout, whose commits are still in the history.
 export function forbiddenPaths(numstat: string): string[] {
   return numstat.split('\n').filter(Boolean).flatMap((line) => {
     const [added, , path] = line.split('\t');
     if (!path) return [];
-    const binary = added === '-' && !path.startsWith('code/public/icons/');
-    return binary || /^(reference|resources|code\/scripts\/local)\//.test(path) ? [path] : [];
+    const binary = added === '-' && !/^(code\/)?public\/icons\//.test(path);
+    return binary || /^(code\/)?(reference|resources|scripts\/local)\//.test(path) ? [path] : [];
   });
 }
 
@@ -64,15 +66,15 @@ export function scanPushRanges(lines: string[], phrases: string[], cwd: string):
 }
 
 function main(): number {
-  const root = fileURLToPath(new URL('../../', import.meta.url));
-  if (!existsSync(`${root}reference`)) { console.log('reference/ not found: this push is UNCHECKED for PHB text. Push only from the machine that holds reference/.'); return 0; }
-  const phrasesFile = `${root}reference/build/check-phrases.json`;
-  if (!existsSync(phrasesFile)) { console.error('reference/build/check-phrases.json is missing: run npm run pack in code/ first.'); return 1; }
+  const root = fileURLToPath(new URL('../', import.meta.url)), ref = fileURLToPath(new URL('../../dnd-sheet-resources/reference/', import.meta.url));
+  if (!existsSync(ref)) { console.log('../dnd-sheet-resources/reference/ not found: this push is UNCHECKED for PHB text. Push only from the machine that holds reference/.'); return 0; }
+  const phrasesFile = `${ref}build/check-phrases.json`;
+  if (!existsSync(phrasesFile)) { console.error('reference/build/check-phrases.json is missing: run npm run pack first.'); return 1; }
   const phrases: string[] = JSON.parse(readFileSync(phrasesFile, 'utf8'));
   const hits: string[] = [];
-  execFileSync('npm', ['run', 'build'], { cwd: `${root}code`, stdio: ['ignore', 'ignore', 'inherit'] });
+  execFileSync('npm', ['run', 'build'], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] });
   const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(`${dir}/${d.name}`) : [`${dir}/${d.name}`]));
-  for (const f of walk(`${root}code/dist`)) for (const p of findPhrases(readFileSync(f, 'utf8'), phrases)) hits.push(`"${p}" in ${f.slice(root.length)}`);
+  for (const f of walk(`${root}dist`)) for (const p of findPhrases(readFileSync(f, 'utf8'), phrases)) hits.push(`"${p}" in ${f.slice(root.length)}`);
   for (const f of git(['ls-files', '-z'], root).split('\0').filter(Boolean)) {
     if (existsSync(`${root}${f}`)) for (const p of findPhrases(readFileSync(`${root}${f}`, 'utf8'), phrases)) hits.push(`"${p}" in ${f}`);
   }

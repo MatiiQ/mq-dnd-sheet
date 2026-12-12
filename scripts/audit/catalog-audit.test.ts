@@ -1,5 +1,5 @@
 // The catalog against its sources and the app, on a machine that has them (reference/, the built pack, the extracted SRD
-// text; none of them are in the repo, so CI skips this). Run from code/: npm run audit-catalog, which rebuilds the pack and
+// text; none of them are in the repo, so CI skips this). Run from the repo root: npm run audit-catalog, which rebuilds the pack and
 // sets AUDIT_REQUIRED=1, so a missing file fails instead of skipping. Fails on a discrepancy that isn't in
 // reference/audit-known.json, on a known one whose note changed or that is gone, and on grants whose hash changed. Accept
 // the current state with AUDIT_UPDATE=1 npm run audit-catalog (the old list goes to audit-known.json.bak; new keys land
@@ -16,7 +16,7 @@ import { section } from '../srd/text.ts';
 import { actionCostChecks, auSubclassSections, buffChecks, compareKnown, coverageChecks, effectChecks, featPoolChecks, featureHeadingChecks, grantChecks, grantHashes, itemNumberChecks, keyOf, lookupTableChecks, mechanicChecks, referenceChecks, repeatedSpellChecks, rowChecks, ruleSourceChecks, ruleTextChecks, spellListChecks, spellNumberChecks, srdHeadingChecks, standaloneHeadings, textChecks, updateKnown, type Finding, type Known } from './checks.ts';
 import { backgroundEquipChecks, freeCastLinkChecks, grantedSpellChecks, grantSourceChecks, poolChecks, ruleCatChecks, unreadFieldChecks } from './wiring.ts';
 
-const root = new URL('../../../', import.meta.url);
+const root = new URL('../../../dnd-sheet-resources/', import.meta.url);
 const at = (p: string) => new URL(p, root);
 const PACK = at('reference/build/phb-pack.json'), SRD_TEXT = at('resources/srd/srd.txt'), KNOWN = at('reference/audit-known.json'), REPORT = at('reference/build/audit-report.txt');
 const ready = existsSync(PACK) && existsSync(SRD_TEXT);
@@ -40,7 +40,7 @@ describe.skipIf(!ready)('catalog audit', () => {
     const classFiles = readdirSync(at('reference/classes/')).filter((f) => f.endsWith('.md') && !f.startsWith('_')).sort();
     const classMd = classFiles.map((f) => [f.slice(0, -3), ref(`classes/${f}`)] as const);
     const parsed: Entry[] = auBases(parseReference(ref, (d) => readdirSync(at(`reference/${d}`))), srd);
-    const code = appCode(at('code/src/')), creation = ref('02-character-creation.md');
+    const code = appCode(new URL('../../src/', import.meta.url)), creation = ref('02-character-creation.md');
     const update = process.env.AUDIT_UPDATE === '1';
     const known: Known = existsSync(KNOWN) ? JSON.parse(read(KNOWN)) : { accepted: {}, todo: {} };
     const findings: Finding[] = [

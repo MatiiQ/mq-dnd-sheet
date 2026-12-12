@@ -1,6 +1,6 @@
 # SRD catalog data
 
-`code/src/data/srd/*.json` is built from the **System Reference Document 5.2.1** (SRD 5.2.1), the current 5.2.x
+`src/data/srd/*.json` is built from the **System Reference Document 5.2.1** (SRD 5.2.1), the current 5.2.x
 release on <https://www.dndbeyond.com/srd> as of 2026-10-30. The PDF is
 <https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf>.
 
@@ -10,20 +10,20 @@ The SRD is licensed under CC-BY-4.0. Its legal page asks for this statement, wor
 
 > This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
 
-The same statement covers the SRD text in the parser fixtures under `code/scripts/srd/fixtures/`.
+The same statement covers the SRD text in the parser fixtures under `scripts/srd/fixtures/`.
 
 ## Rebuilding
 
-1. Save the PDF as `resources/srd/SRD_CC_v5.2.1.pdf` (gitignored).
-2. `code/scripts/srd/extract.sh` writes `resources/srd/srd.txt` (reading order, for prose) and
-   `resources/srd/srd-layout.txt` (`pdftotext -layout`, for tables). Needs poppler's `pdftotext`.
-3. In `code/`: `npm run srd` parses the text, applies the hand-authored overlays in `code/scripts/srd/overlay/*.json`
-   (grants, choices and fields the parser can't read) and writes `code/src/data/srd/*.json`. Every entry is checked
+1. Save the PDF as `../dnd-sheet-resources/resources/srd/SRD_CC_v5.2.1.pdf` (outside the repo).
+2. `scripts/srd/extract.sh` writes `../dnd-sheet-resources/resources/srd/srd.txt` (reading order, for prose) and
+   `../dnd-sheet-resources/resources/srd/srd-layout.txt` (`pdftotext -layout`, for tables). Needs poppler's `pdftotext`.
+3. From the repo root: `npm run srd` parses the text, applies the hand-authored overlays in `scripts/srd/overlay/*.json`
+   (grants, choices and fields the parser can't read) and writes `src/data/srd/*.json`. Every entry is checked
    with `validateEntry` before it is written.
 
 ## Items checked against the SRD
 
-Items the sample characters or later plans name, looked up in `code/src/data/srd/items.json` (2026-10-30; rechecked
+Items the sample characters or later plans name, looked up in `src/data/srd/items.json` (2026-10-30; rechecked
 after plan 7, 2026-11-01):
 
 - In SRD 5.2.1: Studded Leather Armor, Leather Armor, Shield, Longbow, Shortsword, Quarterstaff, Sickle, Arrows,
@@ -257,7 +257,7 @@ rerolls and minimum rolls (Supreme Healing), damage that adds half a level (Divi
   audit's known list says which of these are still to do.
 
 Source text cut short and other notes stay under "Items checked" above. The audit's plan was a local working note
-(`docs/superpowers/plans/2026-10-31-07-catalog-data-fixes.md`, gitignored), so it isn't in the repo or on every machine.
+(`../docs/superpowers/plans/2026-10-31-07-catalog-data-fixes.md`, outside the repo), so it isn't in the repo or on every machine.
 
 ## Data changes from the catalog audit (2026-11-05)
 

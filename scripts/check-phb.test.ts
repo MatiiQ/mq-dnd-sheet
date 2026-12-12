@@ -20,8 +20,8 @@ it('reads added lines from ordinary and combined diffs, never the file headers',
 });
 
 it('flags forbidden paths and binaries outside the icons', () => {
-  expect(forbiddenPaths('-\t-\tbook.pdf\n1\t0\treference/a.md\n1\t0\tresources/b.txt\n1\t0\tcode/scripts/local/t.ts\n-\t-\tcode/public/icons/i.png\n1\t0\tcode/src/a.ts\n'))
-    .toEqual(['book.pdf', 'reference/a.md', 'resources/b.txt', 'code/scripts/local/t.ts']);
+  expect(forbiddenPaths('-\t-\tbook.pdf\n1\t0\treference/a.md\n1\t0\tresources/b.txt\n1\t0\tcode/scripts/local/t.ts\n-\t-\tcode/public/icons/i.png\n1\t0\tcode/src/a.ts\n1\t0\tscripts/local/u.ts\n-\t-\tpublic/icons/j.png\n1\t0\tsrc/b.ts\n'))
+    .toEqual(['book.pdf', 'reference/a.md', 'resources/b.txt', 'code/scripts/local/t.ts', 'scripts/local/u.ts']);
 });
 
 describe('pushed commits', () => {
