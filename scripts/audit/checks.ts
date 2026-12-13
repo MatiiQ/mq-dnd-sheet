@@ -127,6 +127,17 @@ const perBookAndKind = (check: string, notes: [of: Entry, note: string][], joine
 // What the build left out as a reprint, to see that no two different things share a name.
 export const reprintChecks = (reprints: Reprint[]): Finding[] =>
   perBookAndKind('reprint', reprints.map((r) => [r.entry, r.entry.id + (r.of ? ` → ${r.of}` : '')]), ', ');
+// The SRD items the DMG reprints are known answers for the DMG parser: each dropped DMG item against the SRD entry that
+// is kept, field by field. A difference is a parser bug or a real difference between the books.
+const DMG_FIELDS = ['rarity', 'attune', 'base', 'baseOf', 'magic', 'magicPick', 'charges', 'recharge', 'regain', 'regainOn'] as const;
+export function dmgSrdItemChecks(reprints: Reprint[], entries: Entry[]): Finding[] {
+  const byId = new Map(entries.map((e) => [e.id, e]));
+  return reprints.filter((r) => r.entry.src === 'dmg' && r.entry.kind === 'item').flatMap(({ entry, of }) => {
+    const id = of ?? entry.id, kept = byId.get(id) as Record<string, unknown> | undefined, dmg = entry as unknown as Record<string, unknown>;
+    const diff = DMG_FIELDS.filter((f) => dmg[f] !== kept?.[f]).map((f) => `${f} ${JSON.stringify(dmg[f])} against ${JSON.stringify(kept?.[f])}`);
+    return diff.length ? [{ check: 'dmg-srd-item', id, note: diff.join('; ') }] : [];
+  });
+}
 // A later book's name that shares a rare word with an earlier entry's: a hint at a reprint under another name, which
 // REPRINT_OF then needs. Rare: only one comparable entry of the group has the word. The SRD and the PHB are one group and
 // each later book is its own, so a book that uses a word doesn't hide an older match.

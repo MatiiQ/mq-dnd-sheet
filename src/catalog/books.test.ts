@@ -46,6 +46,12 @@ describe('defaults and stored values', () => {
     const e = E('feat/both', 'au', { also: 'tce' });
     expect([entryOn(e), entryOn(e, { au: false }), entryOn(e, { au: false, tce: true })]).toEqual([true, false, true]);
   });
+  it('DMG is on by default and a DMG item printed in TCE stays offered with TCE hidden', () => {
+    expect([bookOn('dmg'), bookOn('dmg', {}), bookOn('dmg', { tce: true }), bookOn('dmg', { dmg: false })]).toEqual([true, true, true, false]);
+    expect(setBook(undefined, 'dmg', true)).toBeUndefined();
+    const mantle = E('item/natures-mantle', 'dmg', { also: 'tce' });
+    expect([entryOn(mantle, { tce: false }), entryOn(mantle, { dmg: false }), entryOn(mantle, { dmg: false, tce: true })]).toEqual([true, false, true]);
+  });
   it('booksIn lists the later books of the data, also ones named only by also', () => {
     expect(booksIn(cat)).toEqual(['au', 'tce']);
     expect(booksIn(catOf([E('feat/both', 'au', { also: 'tce' })]))).toEqual(['au', 'tce']);

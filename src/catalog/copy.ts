@@ -80,10 +80,10 @@ export function answeredName(e: ItemEntry, base?: ItemEntry, bonus?: number): { 
 }
 const BASE_LABEL: Record<string, string> = { weapon: 'Which weapon?', armor: 'Which armor?', ammo: 'Which ammunition?' };
 // The mundane items an entry's base may be: its baseOf list, else every weapon ('weapon'), armor ('armor', no Shield) or
-// piece of ammunition ('ammo').
+// piece of ammunition ('ammo'). A 'weapon' base's baseOf may also list ammunition (DMG p.227, Adamantine Weapon).
 function baseOptions(cat: Catalog, e: ItemEntry): ItemEntry[] {
   const kind = e.base as ItemEntry['cat'];
-  const all = cat.list.filter((x): x is ItemEntry => x.kind === 'item' && x.cat === kind);
+  const all = cat.list.filter((x): x is ItemEntry => x.kind === 'item' && (x.cat === kind || (!!e.baseOf && kind === 'weapon' && x.cat === 'ammo')));
   if (!e.baseOf) return all.sort((a, b) => a.name.localeCompare(b.name));
   return e.baseOf.split(',').map((id) => all.find((x) => x.id === id)).filter((x): x is ItemEntry => !!x);
 }
@@ -93,7 +93,11 @@ export interface ItemQuestion { key: 'base' | 'bonus' | 'charges'; label: string
 export function itemQuestions(cat: Catalog, e: Entry): ItemQuestion[] {
   if (e.kind !== 'item') return [];
   const out: ItemQuestion[] = [];
-  if (e.base && BASE_LABEL[e.base]) out.push({ key: 'base', label: BASE_LABEL[e.base], options: baseOptions(cat, e).map((b) => ({ value: b.id, label: b.name })) });
+  if (e.base && BASE_LABEL[e.base]) {
+    const opts = baseOptions(cat, e);
+    const label = e.base === 'weapon' && opts.some((b) => b.cat === 'ammo') ? 'Which weapon or ammunition?' : BASE_LABEL[e.base];
+    out.push({ key: 'base', label, options: opts.map((b) => ({ value: b.id, label: b.name })) });
+  }
   if (e.magicPick) out.push({ key: 'bonus', label: '+1, +2 or +3', options: ['1', '2', '3'].map((v) => ({ value: v, label: '+' + v })) });
   const range = e.charges === undefined ? null : diceRange(e.charges);
   if (range) out.push({ key: 'charges', label: `Starting charges (roll ${e.charges!.replace(/\+/g, ' + ')})`, min: range[0], max: range[1] });
@@ -841,9 +845,10 @@ function addEntry(c: Character, cat: Catalog, entry: Entry, ans: AddChoices, giv
   }
   if (e.kind === 'item') {
     // A base the player chose (checked by checkAnswers): its fields copied in, then named after it. Ammunition has no
-    // fields to copy: only its id is kept, so the ammunition type follows it (ammoType).
+    // fields to copy, whether the entry's base is 'ammo' or a 'weapon' that also lists ammunition: only its id is kept,
+    // so the ammunition type follows it (ammoType).
     const b = ans.item?.base && BASE_LABEL[e.base ?? ''] ? cat.byId.get(ans.item.base) as ItemEntry : undefined;
-    const based = b && (e.base === 'ammo' ? { ...e, base: b.id } : withBase(e, b));
+    const based = b && (b.cat === 'ammo' ? { ...e, base: b.id } : withBase(e, b));
     const it: Item = { id, ...(b ? itemFromEntry(based!, ans.item, b) : itemFromEntry(e, ans.item)) };
     if (it.maxV !== undefined) it.count = maxOf(c, it) ?? 0;
     return addWithSpells({ ...c, inv: [...c.inv, it] }, cat, linkOf('item', id), inputsOf(cat, e, ans, r.specs));
