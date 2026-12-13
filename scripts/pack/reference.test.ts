@@ -13,11 +13,11 @@ const FILES: Record<string, string> = {
   '07-spells-a.md': 'spells.md', '05-feats.md': 'feats.md', '04-origins.md': 'origins.md', '06-equipment.md': 'equipment.md', 'classes/x.md': 'class.md',
   'arcana-unleashed/01-subclasses.md': 'au-subclasses.md', 'arcana-unleashed/02-backgrounds.md': 'au-backgrounds.md', 'arcana-unleashed/03-feats.md': 'au-feats.md',
   'arcana-unleashed/04-spells.md': 'au-spells.md', 'arcana-unleashed/07-magic-items.md': 'au-items.md',
-  'tasha/03-spells.md': 'tce-spells.md', 'tasha/01-feats.md': 'tce-feats.md', 'tasha/04-magic-items.md': 'tce-items.md', 'tasha/classes/fighter.md': 'tce-subclasses.md'
+  'tasha/03-spells.md': 'tce-spells.md', 'tasha/01-feats.md': 'tce-feats.md', 'tasha/04-magic-items.md': 'tce-items.md', 'tasha/classes/rogue.md': 'tce-subclasses.md'
 };
 const read = (p: string) => (p in FILES ? fx(FILES[p]) : p === '07-spells-b.md' ? '' : (() => { throw new Error('unexpected read ' + p); })());
 // read throws on the Artificer's file: it is listed, and must never be read.
-const list = (dir: string) => (dir === 'classes/' ? ['x.md', '_index.md', 'notes.txt'] : dir === 'tasha/classes/' ? ['artificer.md', 'fighter.md'] : []);
+const list = (dir: string) => (dir === 'classes/' ? ['x.md', '_index.md', 'notes.txt'] : dir === 'tasha/classes/' ? ['artificer.md', 'rogue.md'] : []);
 
 describe('parseReference', () => {
   it('parseReference reads the PHB files through the given reader', () => {
@@ -36,7 +36,7 @@ describe('parseReference', () => {
   });
   it('names the Tasha class file and the heading a parse error comes from', () => {
     const broken = '## Kite Guard\n### High Kite\n### Low Kite (3rd level)\n';
-    expect(() => parseReference((p) => (p === 'tasha/classes/fighter.md' ? broken : read(p)), list)).toThrow(/^tasha\/classes\/fighter\.md: High Kite: no level/);
+    expect(() => parseReference((p) => (p === 'tasha/classes/rogue.md' ? broken : read(p)), list)).toThrow(/^tasha\/classes\/rogue\.md: High Kite: no level/);
   });
 });
 
@@ -172,5 +172,15 @@ describe('Tasha’s optional class features', () => {
   });
   it('name the class file that lacks one', () => {
     expect(() => one('## Optional Class Features\n')).toThrow('tasha/classes/bard.md: no optional feature Magical Inspiration');
+  });
+});
+
+describe('Tasha’s options for existing pools', () => {
+  it('come with the class file, and name the one that lacks one', () => {
+    const one = (text: string) => parseReference((p) => (p === 'tasha/classes/fighter.md' ? text : read(p)), (dir) => (dir === 'tasha/classes/' ? ['fighter.md'] : list(dir)));
+    const md = '## Optional Class Features\n### Fighting Style Options (1st level)\n- **Superior Technique.** Invented.\n## Maneuver Options\n- **Brace.** Invented.\n- **Grappling Strike.** Invented.\n- **Quick Toss.** Invented.\n';
+    expect(one(md).filter((e) => e.src === 'tce' && e.desc === 'Invented.').map((e) => e.id)).toEqual(['feat/superior-technique', 'feature/fighter/battle-master/brace',
+      'feature/fighter/battle-master/grappling-strike', 'feature/fighter/battle-master/quick-toss']);
+    expect(() => one(md.replace('Quick Toss', 'Slow Toss'))).toThrow('tasha/classes/fighter.md: no option Quick Toss');
   });
 });
