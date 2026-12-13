@@ -268,6 +268,19 @@ is ever copied in). Every `reference/` and `resources/` path in this README mean
 in the pickers and tiles. Its text is kept out of the repo by the same check phrases. When a later book reprints an
 entry that the SRD or an earlier book has, the build prints it and leaves it out.
 
+**Dungeon Master's Guide: private and optional, in the same pack.** `npm run pack` also reads the magic items of
+`reference/dmg/` (92 items that the SRD doesn't have, with overlays in `reference/authored/dmg-items.json`). It is a
+2024-rules book, so its items are offered without turning anything on; they show a **DMG** tag, and a player can hide the
+book in a character's Books group. Load the new app version before you import this pack: an older version refuses it as
+an unknown book. What the sheet doesn't do:
+
+- Rod of the Pact Keeper's bonus counts for every spell, not only Warlock spells.
+- The spell stored in Enspelled Armor, Staff or Weapon is text: its save DC and attack bonus depend on the spell's level.
+- Cube of Summoning lists its six spells; roll the d6 and cast the one it names.
+- Rival Coin's and Keoghtom's Ointment's actions don't spend the charge or dose: tap the item's counter down by hand.
+- Potion of Fire Breath's three exhalations aren't counted.
+- Artifacts, sentient items and curses are text, apart from their weapon base, bonus and charges.
+
 **Tasha's Cauldron of Everything: private and optional, in the same pack.** `npm run pack` also reads the feats, spells,
 magic items, subclasses, optional class features and options of `reference/tasha/` (5 feats, 12 spells, 46 magic items, 18 subclasses
 with 99 features and the Rune Knight's 6 runes, 10 optional class features, 3 maneuvers and 6 invocations, all that the SRD and the PHB don't have, with overlays in `reference/authored/tce-*.json`). It is a 2014-rules book, so its entries are off until the player ticks the book in a

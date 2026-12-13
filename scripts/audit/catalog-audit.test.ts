@@ -13,7 +13,7 @@ import srd from '../../src/data/srd/index.ts';
 import { buildReference } from '../pack/reference.ts';
 import { parseRules, parseWeaponRules } from '../srd/rules.ts';
 import { section } from '../srd/text.ts';
-import { actionCostChecks, auSubclassSections, buffChecks, classChecks, compareKnown, coverageChecks, effectChecks, featPoolChecks, featureHeadingChecks, grantChecks, grantHashes, itemNumberChecks, keyOf, lookupTableChecks, mechanicChecks, referenceChecks, repeatedSpellChecks, reprintChecks, rowChecks, ruleSourceChecks, ruleTextChecks, similarNameChecks, spellListChecks, spellNumberChecks, srdHeadingChecks, standaloneHeadings, textChecks, updateKnown, type Finding, type Known } from './checks.ts';
+import { actionCostChecks, auSubclassSections, buffChecks, classChecks, compareKnown, coverageChecks, effectChecks, featPoolChecks, featureHeadingChecks, grantChecks, grantHashes, itemNumberChecks, keyOf, lookupTableChecks, mechanicChecks, referenceChecks, repeatedSpellChecks, reprintChecks, dmgSrdItemChecks, rowChecks, ruleSourceChecks, ruleTextChecks, similarNameChecks, spellListChecks, spellNumberChecks, srdHeadingChecks, standaloneHeadings, textChecks, updateKnown, type Finding, type Known } from './checks.ts';
 import { backgroundEquipChecks, freeCastLinkChecks, grantedSpellChecks, grantSourceChecks, poolChecks, ruleCatChecks, unreadFieldChecks } from './wiring.ts';
 
 const root = new URL('../../../dnd-sheet-resources/', import.meta.url);
@@ -55,7 +55,7 @@ describe.skipIf(!ready)('catalog audit', () => {
       ...lookupTableChecks('02-character-creation.md', creation.slice(creation.indexOf('#### Standard Languages'), creation.indexOf('## Step 3')), entries.filter((e) => e.kind === 'prof')),
       ...textChecks(entries, standaloneHeadings(srdText)), ...ruleTextChecks(entries), ...effectChecks(entries), ...buffChecks(entries),
       ...mechanicChecks(entries), ...rowChecks(entries), ...actionCostChecks(entries), ...repeatedSpellChecks(entries), ...featPoolChecks(entries), ...classChecks(entries),
-      ...reprintChecks(reprints), ...similarNameChecks(entries),
+      ...reprintChecks(reprints), ...dmgSrdItemChecks(reprints, entries), ...similarNameChecks(entries),
       ...freeCastLinkChecks(cat), ...grantedSpellChecks(cat), ...backgroundEquipChecks(cat),
       ...unreadFieldChecks(cat), ...poolChecks(cat), ...grantSourceChecks(entries, code), ...ruleCatChecks(entries, code)
     ].sort((a, b) => keyOf(a).localeCompare(keyOf(b)));

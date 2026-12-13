@@ -98,6 +98,17 @@ describe('a magic weapon or armor of the player’s choice', () => {
   const blank = blankCharacter();
   const ask = (id: string) => itemQuestions(cat, item(id));
   const added = (id: string, a: ItemAnswers) => addFromCatalog(blank, cat, item(id), A({}, undefined, { item: a })).inv.at(-1)!;
+  it('asks a weapon-or-ammunition base from both lists', () => {
+    const mixed = { id: 'item/invented-edge', kind: 'item', name: 'Invented Edge', src: 'phb', desc: '', cat: 'magic', base: 'weapon', baseOf: 'item/dagger,item/longsword,item/arrows,item/bolts' } as ItemEntry;
+    const c2 = mergeCatalog(srdEntries, [mixed]);
+    const q = itemQuestions(c2, mixed);
+    expect(q[0]).toMatchObject({ key: 'base', label: 'Which weapon or ammunition?' });
+    expect(q[0].options!.map((o) => o.value)).toEqual(['item/dagger', 'item/longsword', 'item/arrows', 'item/bolts']);
+    const arrows = addFromCatalog(blank, c2, mixed, A({}, undefined, { item: { base: 'item/arrows' } })).inv.at(-1)!;
+    expect(arrows).toMatchObject({ name: 'Invented Edge (Arrows)', base: 'item/arrows' });
+    expect(arrows.dmg).toBeUndefined();
+    expect(itemQuestions(cat, item('item/holy-avenger'))[0].options!.every((o) => (cat.byId.get(o.value) as ItemEntry).cat === 'weapon')).toBe(true);
+  });
   it('asks for the base, narrowed by baseOf, then the bonus, then rolled charges', () => {
     expect(ask('item/holy-avenger').map((q) => q.key)).toEqual(['base']);
     expect(ask('item/holy-avenger')[0]).toMatchObject({ label: 'Which weapon?' });

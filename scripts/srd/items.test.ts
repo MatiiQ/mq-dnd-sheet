@@ -105,6 +105,10 @@ describe('magic items', () => {
     expect(() => copyBase([sword, plate, magic({ base: 'weapon', baseOf: 'item/plate-armor' })])).toThrow(/baseOf/);
     expect(() => copyBase([sword, plate, magic({ base: 'armor', baseOf: 'item/longsword' })])).toThrow(/baseOf/);
     expect(() => copyBase([sword, plate, magic({ base: 'armor', baseOf: 'item/nope' })])).toThrow(/baseOf/);
+    const arrows = { id: 'item/arrows', kind: 'item', name: 'Arrows', src: 'srd', desc: '', cat: 'ammo' } as ItemEntry;
+    expect(() => copyBase([sword, plate, arrows, magic({ base: 'weapon', baseOf: 'item/longsword,item/arrows' })])).not.toThrow();
+    expect(() => copyBase([sword, plate, arrows, magic({ base: 'weapon', baseOf: 'item/arrows,item/plate-armor' })])).toThrow(/baseOf/);
+    expect(() => copyBase([sword, plate, arrows, magic({ base: 'ammo', baseOf: 'item/longsword' })])).toThrow(/baseOf/);
     expect(copyBase([sword, plate, magic({ base: 'item/longsword', magic: 1 })])[2]).toMatchObject({ dmg: '1d8', base: 'item/longsword', magic: 1 });
   });
   it('reads Bag of Holding’s capacity from its text', () => {
