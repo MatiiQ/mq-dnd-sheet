@@ -227,12 +227,14 @@ export function parseMagicItems(text: string): ItemEntry[] {
 // A magic item whose `base` (set in the overlay) is an item id gets that item's weapon or armor fields (withBase, shared
 // with the add flow). A base id that names no mundane weapon, armor or Shield fails the build, and so does a `baseOf`
 // id that names no item of the kind its base allows (a weapon for 'weapon', armor for 'armor', ammunition for 'ammo').
+// A 'weapon' base may also list ammunition ("Any Ammunition or Melee Weapon", DMG p.227).
 const BASE_CAT: Record<string, ItemEntry['cat']> = { weapon: 'weapon', armor: 'armor', ammo: 'ammo' };
 export function copyBase(entries: ItemEntry[]): ItemEntry[] {
   const byId = new Map(entries.map((e) => [e.id, e]));
   return entries.map((e) => {
     for (const id of e.baseOf?.split(',') ?? []) {
-      if (byId.get(id)?.cat !== BASE_CAT[e.base ?? '']) throw new Error(`${e.id}: baseOf ${id} is no ${e.base}`);
+      const c = byId.get(id)?.cat;
+      if (c !== BASE_CAT[e.base ?? ''] && !(c === 'ammo' && e.base === 'weapon')) throw new Error(`${e.id}: baseOf ${id} is no ${e.base}`);
     }
     if (!e.base?.startsWith('item/')) return e;
     const b = byId.get(e.base);

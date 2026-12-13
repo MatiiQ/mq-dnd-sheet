@@ -4,7 +4,7 @@ import { mergeCatalog } from '../../src/catalog/merge.ts';
 import { SOURCES, type Entry } from '../../src/catalog/schema.ts';
 import { CITES } from '../lib/text.ts';
 import { dropReprints } from '../pack/reference.ts';
-import { actionCostChecks, auSubclassSections, buffChecks, classChecks, compareKnown, coverageChecks, effectChecks, featPoolChecks, featureHeadingChecks, grantChecks, grantHashes, itemNumberChecks, keyOf, lookupTableChecks, mechanicChecks, referenceChecks, repeatedSpellChecks, reprintChecks, rowChecks, ruleSourceChecks, ruleTextChecks, similarNameChecks, spellListChecks, spellNumberChecks, srdHeadingChecks, standaloneHeadings, textChecks, updateKnown, type Finding } from './checks.ts';
+import { actionCostChecks, auSubclassSections, buffChecks, classChecks, compareKnown, coverageChecks, effectChecks, featPoolChecks, featureHeadingChecks, grantChecks, grantHashes, itemNumberChecks, keyOf, lookupTableChecks, mechanicChecks, referenceChecks, repeatedSpellChecks, reprintChecks, dmgSrdItemChecks, rowChecks, ruleSourceChecks, ruleTextChecks, similarNameChecks, spellListChecks, spellNumberChecks, srdHeadingChecks, standaloneHeadings, textChecks, updateKnown, type Finding } from './checks.ts';
 import { backgroundEquipChecks, freeCastLinkChecks, grantedSpellChecks, grantSourceChecks, poolChecks, ruleCatChecks, unreadFieldChecks } from './wiring.ts';
 
 // A book after AU, for the checks that go through the books in order. Vitest loads modules per test file, so the row stays here.
@@ -409,6 +409,18 @@ it('accepts state to track held by a resource, or by an action using another fea
   expect(mechanicChecks([f({ id: 'g', kind: 'action', name: 'Ward', econ: 'reaction', uses: 'feature/wizard/b' })])).toEqual([]);
 });
 
+describe('dmg-srd-item', () => {
+  it('reports the fields that differ, under the SRD id', () => {
+    const found = dmgSrdItemChecks([{ entry: item('Quaal Token', { src: 'dmg', rarity: 'Rare', charges: '3' }), of: 'item/feather-token' }],
+      [item('Feather Token', { rarity: 'Rare', charges: '2' })]);
+    expect(found).toEqual([{ check: 'dmg-srd-item', id: 'item/feather-token', note: 'charges "3" against "2"' }]);
+  });
+  it('is silent when all fields match, and skips other books and kinds', () => {
+    const srd = [item('Wand', { rarity: 'Rare', attune: true }), spell('Kite'), item('Ball', { rarity: 'Rare' })];
+    expect(dmgSrdItemChecks([{ entry: item('Wand', { src: 'dmg', rarity: 'Rare', attune: true }) }, { entry: item('Ball', { src: 'au', rarity: 'Common' }) },
+      { entry: spell('Kite', { src: 'dmg', lvl: 9 }) }], srd)).toEqual([]);
+  });
+});
 describe('reprints', () => {
   it('gives one finding per book and kind, with every dropped id', () => {
     const found = reprintChecks([{ entry: spell('B', { src: 'au' }) }, { entry: item('Ball', { src: 'au' }), of: 'item/orb' }, { entry: spell('A', { src: 'au' }) }, { entry: spell('C', { src: 'zzz' }) }]);

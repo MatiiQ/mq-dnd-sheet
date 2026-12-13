@@ -171,6 +171,12 @@ describe('ammunition types', () => {
   it('reads a weapon’s type from its ammo field and an ammunition item’s from its catalog id or base', () => {
     expect([ammoType(longbow({ id: 'lb' })), ammoType(arrows), ammoType(arrows1), ammoType(bolts), ammoType(firearm), ammoType(typed)]).toEqual(['arrow', 'arrow', 'arrow', 'bolt', 'firearm', '']);
   });
+  it('reads any magic ammunition’s type from its base', () => {
+    const walloping: Item = { id: 'wa', name: 'Invented Ammunition (Arrows)', qty: 10, eq: false, cat: 'magic', cid: 'item/invented-ammunition', base: 'item/arrows' };
+    const blade: Item = { id: 'bl', name: 'Invented Edge (Longsword)', qty: 1, eq: false, cat: 'magic', cid: 'item/invented-edge', base: 'item/longsword' };
+    expect([ammoType(walloping), ammoType(blade)]).toEqual(['arrow', '']);
+    expect(canLoad(longbow({ id: 'lb' }), walloping)).toBe(true);
+  });
   it('keeps a weapon’s load only while it names ammunition in the inventory, out of any container, that fits', () => {
     const bag: Item = { id: 'bag', name: 'Bag of Holding', qty: 1, eq: false, xdim: true, cap: 500 };
     const c = make([{ ...longbow({ id: 'lb' }), load: 'a1' }, arrows1, arrows, bag, bolts]);

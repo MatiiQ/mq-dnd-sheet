@@ -3,6 +3,7 @@
 import { isLaterBook, SOURCES, validateEntry, type Entry, type ItemEntry, type Src } from '../../src/catalog/schema.ts';
 import { copyBase } from '../srd/items.ts';
 import { parseClassMd, parseEquipmentMd, parseFeatsMd, parseOriginsMd, parseSpellsMd } from './parse.ts';
+import { parseDmgItemsMd } from './parse-dmg.ts';
 import { parseAuBackgroundsMd, parseAuFeatsMd, parseAuItemsMd, parseAuSpellsMd, parseAuSubclassesMd } from './parse-au.ts';
 import { parseTceFeatsMd, parseTceItemsMd, parseTceOptionalMd, parseTceOptionsMd, parseTceSpellsMd, parseTceSubclassesMd } from './parse-tce.ts';
 
@@ -22,6 +23,8 @@ export function parseReference(read: (path: string) => string, list: (dir: strin
     ...parseAuFeatsMd(read('arcana-unleashed/03-feats.md')),
     ...parseAuSpellsMd(read('arcana-unleashed/04-spells.md')),
     ...parseAuItemsMd(read('arcana-unleashed/07-magic-items.md')),
+    // Dungeon Master's Guide (chapter 7, Magic Items A–Z).
+    ...['a-c', 'd-h', 'i-q', 'r-s', 't-z'].flatMap((p) => parseDmgItemsMd(read(`dmg/01-items-${p}.md`))),
     // Tasha's Cauldron of Everything (chapters 1 and 3): spells, feats, magic items, and the optional features,
     // options for existing pools (maneuvers, invocations, a fighting style) and subclasses of the PHB's classes. The Artificer isn't in the app, and its file is never read.
     ...parseTceSpellsMd(read('tasha/03-spells.md')),
@@ -36,14 +39,24 @@ export function parseReference(read: (path: string) => string, list: (dir: strin
 
 // Books whose entries parseReference reads. The audit's coverageChecks counts only these: a book that is all authored
 // entries has no parser that could stop working.
-export const PARSED: Src[] = ['srd', 'phb', 'au', 'tce'];
+export const PARSED: Src[] = ['srd', 'phb', 'au', 'dmg', 'tce'];
 
 // A later book's entry that an earlier book or the SRD has under another name: its id → the id that is kept.
 const REPRINT_OF: Record<string, string> = {
   'subclass/druid/circle-of-stars': 'subclass/druid/circle-of-the-stars',
   'subclass/monk/way-of-mercy': 'subclass/monk/warrior-of-mercy',
   'subclass/sorcerer/aberrant-mind': 'subclass/sorcerer/aberrant-sorcery',
-  'subclass/sorcerer/clockwork-soul': 'subclass/sorcerer/clockwork-sorcery'
+  'subclass/sorcerer/clockwork-soul': 'subclass/sorcerer/clockwork-sorcery',
+  // The DMG's magic items that the SRD 5.2.1 prints without the name of their maker.
+  'item/apparatus-of-kwalish': 'item/apparatus-of-the-crab',
+  'item/daerns-instant-fortress': 'item/instant-fortress',
+  'item/deck-of-many-things': 'item/mysterious-deck',
+  'item/hewards-handy-haversack': 'item/handy-haversack',
+  'item/iron-bands-of-bilarro': 'item/iron-bands',
+  'item/nolzurs-marvelous-pigments': 'item/marvelous-pigments',
+  'item/orb-of-dragonkind': 'item/dragon-orb',
+  'item/quaals-feather-token': 'item/feather-token',
+  'item/quiver-of-ehlonna': 'item/efficient-quiver'
 };
 
 // The entry that a feature or trait belongs to: its subclass, class or species, as an id.
