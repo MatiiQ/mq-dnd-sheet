@@ -301,6 +301,7 @@ describe('books', () => {
     expect(years).toEqual([...years].sort((a, b) => b - a));
     expect(SOURCES.tce).toEqual({ name: 'Tasha’s Cauldron of Everything', tag: 'TCE', cite: 'TCE', rules: 2014 });
     expect(SOURCES.aag).toEqual({ name: 'Astral Adventurer’s Guide', tag: 'AAG', cite: 'AAG', rules: 2014 });
+    expect(SOURCES.mpmm).toEqual({ name: 'Mordenkainen Presents: Monsters of the Multiverse', tag: 'MPMM', cite: 'MPMM', rules: 2014 });
   });
   it('also takes other later books only', () => {
     const feature = { id: 'feature/fighter/x', kind: 'feature', name: 'X', src: 'au', desc: '', cls: 'fighter', lvl: 3, grants: [] };

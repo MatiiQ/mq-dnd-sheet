@@ -29,6 +29,7 @@ describe('defaults and stored values', () => {
   it('2024 books are on, 2014 books are off, a stored value wins', () => {
     expect([bookOn('au'), bookOn('tce'), bookOn('au', { au: false }), bookOn('tce', { tce: true })]).toEqual([true, false, false, true]);
     expect([bookOn('aag'), bookOn('aag', { aag: true })]).toEqual([false, true]);
+    expect([bookOn('mpmm'), bookOn('mpmm', { mpmm: true })]).toEqual([false, true]);
   });
   it('the SRD and the PHB are always on', () => {
     expect([bookOn('srd', { srd: false }), bookOn('phb', { phb: false })]).toEqual([true, true]);

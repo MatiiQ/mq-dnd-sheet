@@ -17,7 +17,8 @@ export const SOURCES = {
   au: { name: 'Arcana Unleashed', tag: 'AU', cite: 'AU', rules: 2024 },
   dmg: { name: 'Dungeon Master’s Guide', tag: 'DMG', cite: 'DMG', rules: 2024 },
   tce: { name: 'Tasha’s Cauldron of Everything', tag: 'TCE', cite: 'TCE', rules: 2014 },
-  aag: { name: 'Astral Adventurer’s Guide', tag: 'AAG', cite: 'AAG', rules: 2014 }
+  aag: { name: 'Astral Adventurer’s Guide', tag: 'AAG', cite: 'AAG', rules: 2014 },
+  mpmm: { name: 'Mordenkainen Presents: Monsters of the Multiverse', tag: 'MPMM', cite: 'MPMM', rules: 2014 }
 } as const;
 export type Src = keyof typeof SOURCES;
 // A book after the SRD and the PHB, which are the base the others build on.
@@ -127,7 +128,7 @@ export interface GrantSpec {
   spell?: string; always?: boolean; castAb?: string;                                // spell
   mode?: 'walk' | 'climb' | 'swim' | 'fly' | 'burrow'; hover?: boolean;             // speed
   floor?: boolean;                                                                  // speed: walk Speed at least val
-  acMode?: 'bonus' | 'unarmored' | 'dexCap'; shieldOk?: boolean;                    // ac; dexCap: Medium armor's Dexterity cap
+  acMode?: 'bonus' | 'unarmored' | 'dexCap'; shieldOk?: boolean; armorOk?: boolean; // ac; dexCap: Medium armor's Dexterity cap; armorOk: an unarmored base that also competes with worn armor (MPMM p.26, Lizardfolk Natural Armor)
   size?: Size;                                                                      // size
   econ?: 'action' | 'bonus' | 'reaction' | 'free' | 'other'; res?: string; note?: string;   // action (also dice)
   uses?: string;                                                                    // action: the feature whose counter it shows (a catalog id); res names one of the entry's own
@@ -217,7 +218,7 @@ const GRANTS: Record<GrantKind, Record<string, [Check, boolean]>> = {
   tempHp: { val: [value, true], note: [str, false] },
   spell: { spell: [str, true], always: [bool, false], castAb: [or(ability, ref), false], dc: [value, false], atkB: [value, false], chg: [whole(1, 50), false], chgMax: [whole(1, 50), false], castLvl: [whole(1, 9), false], slotLvl: [whole(1, 9), false] },
   speed: { mode: [oneOf('walk', 'climb', 'swim', 'fly', 'burrow'), true], val: [or(value, oneOf('walk', 'walk2')), true], hover: [bool, false], floor: [bool, false] },
-  ac: { acMode: [oneOf('bonus', 'unarmored', 'dexCap'), true], val: [value, false], ab: [or(ability, ref), false], shieldOk: [bool, false] },
+  ac: { acMode: [oneOf('bonus', 'unarmored', 'dexCap'), true], val: [value, false], ab: [or(ability, ref), false], shieldOk: [bool, false], armorOk: [bool, false] },
   init: { val: [value, true] },
   hpLvl: { val: [value, true] },
   hpFlat: { val: [value, true] },
