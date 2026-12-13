@@ -269,9 +269,9 @@ in the pickers and tiles. Its text is kept out of the repo by the same check phr
 entry that the SRD or an earlier book has, the build prints it and leaves it out.
 
 **Tasha's Cauldron of Everything: private and optional, in the same pack.** `npm run pack` also reads the feats, spells,
-magic items, subclasses and optional class features of `reference/tasha/` (4 feats, 12 spells, 46 magic items, 18 subclasses
-with 99 features and the Rune Knight's 6 runes, and 10 optional class features, all that the SRD and the PHB don't have, with overlays in `reference/authored/tce-*.json`). It is a 2014-rules book, so its entries are off until the player ticks the book in a
-character's Books group; they show a **TCE** tag. The Artificer is left out. With it the pack is about 862 KB.
+magic items, subclasses, optional class features and options of `reference/tasha/` (5 feats, 12 spells, 46 magic items, 18 subclasses
+with 99 features and the Rune Knight's 6 runes, 10 optional class features, 3 maneuvers and 6 invocations, all that the SRD and the PHB don't have, with overlays in `reference/authored/tce-*.json`). It is a 2014-rules book, so its entries are off until the player ticks the book in a
+character's Books group; they show a **TCE** tag. The Artificer is left out. With it the pack is about 869 KB.
 To take an optional class feature, turn the book on, then open Add a feature or trait on the Features tab and pick Class: they
 are marked "Optional". Neither the creator nor a level-up offers them. Load the new app version before you import this pack: an
 older version doesn't know the mark and would add these features at a level-up. What the sheet doesn't do:
@@ -298,6 +298,13 @@ older version doesn't know the mark and would add these features at a level-up. 
   Astral Self has its own switch: turn it on while the arms and visage are out, for its extra damage.
 - Grasping Tentacles' Temporary HP (your Warlock level, on each cast of Evard's Black Tentacles) are added by hand.
 - A known rune counts as carried. Fire Rune's doubled tool proficiency is text.
+- The three maneuvers are text, as the PHB's are. The Maneuver row spends the die.
+- Superior Technique has its own d6 and its own row, next to a Battle Master's dice. The book gives it to Fighters only; the
+  app offers it to every class with a Fighting Style, and through the feat Fighting Initiate.
+- Pact of the Talisman is an invocation from Warlock level 3, so it takes one of the invocations you know. In the 2014 book
+  it is a Pact Boon, which costs none.
+- Far Scribe's and Undying Servitude's spells are always prepared. Cast Far Scribe's Sending without lowering a slot; the
+  names on the page are kept by hand.
 - Bestial Soul's benefit and Whispers of the Dead's proficiency are changed by hand after a rest. Soul trinkets and Performance
   of Creation's use are counted by hand. A Long Rest switches off Tokens of the Departed's effect: switch it on again while you
   still carry a trinket.

@@ -4,7 +4,7 @@ import { isLaterBook, SOURCES, validateEntry, type Entry, type ItemEntry, type S
 import { copyBase } from '../srd/items.ts';
 import { parseClassMd, parseEquipmentMd, parseFeatsMd, parseOriginsMd, parseSpellsMd } from './parse.ts';
 import { parseAuBackgroundsMd, parseAuFeatsMd, parseAuItemsMd, parseAuSpellsMd, parseAuSubclassesMd } from './parse-au.ts';
-import { parseTceFeatsMd, parseTceItemsMd, parseTceOptionalMd, parseTceSpellsMd, parseTceSubclassesMd } from './parse-tce.ts';
+import { parseTceFeatsMd, parseTceItemsMd, parseTceOptionalMd, parseTceOptionsMd, parseTceSpellsMd, parseTceSubclassesMd } from './parse-tce.ts';
 
 export function parseReference(read: (path: string) => string, list: (dir: string) => string[]): Entry[] {
   return [
@@ -22,14 +22,14 @@ export function parseReference(read: (path: string) => string, list: (dir: strin
     ...parseAuFeatsMd(read('arcana-unleashed/03-feats.md')),
     ...parseAuSpellsMd(read('arcana-unleashed/04-spells.md')),
     ...parseAuItemsMd(read('arcana-unleashed/07-magic-items.md')),
-    // Tasha's Cauldron of Everything (chapters 1 and 3): spells, feats, magic items, and the optional features
-    // and subclasses of the PHB's classes. The Artificer isn't in the app, and its file is never read.
+    // Tasha's Cauldron of Everything (chapters 1 and 3): spells, feats, magic items, and the optional features,
+    // options for existing pools (maneuvers, invocations, a fighting style) and subclasses of the PHB's classes. The Artificer isn't in the app, and its file is never read.
     ...parseTceSpellsMd(read('tasha/03-spells.md')),
     ...parseTceFeatsMd(read('tasha/01-feats.md')),
     ...parseTceItemsMd(read('tasha/04-magic-items.md')),
     ...list('tasha/classes/').filter((f) => f.endsWith('.md') && f !== 'artificer.md').sort().flatMap((f) => {
       const path = `tasha/classes/${f}`, cls = f.slice(0, -'.md'.length);
-      try { const md = read(path); return [...parseTceOptionalMd(md, cls), ...parseTceSubclassesMd(md, cls).flat()]; } catch (e) { throw new Error(`${path}: ${e instanceof Error ? e.message : e}`); }
+      try { const md = read(path); return [...parseTceOptionalMd(md, cls), ...parseTceOptionsMd(md, cls), ...parseTceSubclassesMd(md, cls).flat()]; } catch (e) { throw new Error(`${path}: ${e instanceof Error ? e.message : e}`); }
     })
   ];
 }

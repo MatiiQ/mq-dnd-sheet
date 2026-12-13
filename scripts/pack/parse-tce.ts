@@ -162,12 +162,15 @@ export const SHEET_NOTES: Record<string, string> = {
   'warlock/the-fathomless/expanded-spell-list': PREPARED,
   'warlock/the-genie/expanded-spell-list': `${PREPARED} Your genie’s own column comes with Genie’s Vessel. Wish can be your level 9 Mystic Arcanum: add it by hand.`,
   'warlock/the-genie/elemental-gift': 'the Resistance comes from the genie picked on Genie’s Vessel.',
+  'warlock/pact-of-the-talisman': 'it is one of your Eldritch Invocations, as the 2024 pacts are.',
+  'warlock/far-scribe': 'Sending is always prepared. Cast it without lowering a slot.',
+  'warlock/undying-servitude': 'Animate Dead is always prepared, so a spell slot can cast it too.',
   'wizard/bladesinging/song-of-victory': 'the damage counts while Bladesong is switched on.'
 };
 const sheetNote = (e: FeatureEntry) => { const note = SHEET_NOTES[e.id.slice('feature/'.length)]; return note && `On this sheet: ${note}`; };
 
 // The optional class features the app has, by class slug. The rest of each section is left out: the 2024 class has it
-// already, it is a swap made by hand, or it is a list of options.
+// already, it is a swap made by hand, or it is a list of options, which `OPTIONS` reads.
 export const OPTIONAL: Record<string, string[]> = {
   bard: ['Magical Inspiration'], cleric: ['Harness Divine Power'], monk: ['Dedicated Weapon', 'Ki-Fueled Attack', 'Quickened Healing', 'Focused Aim'],
   paladin: ['Harness Divine Power'], ranger: ['Favored Foe', 'Primal Awareness'], sorcerer: ['Magical Guidance']
@@ -189,6 +192,57 @@ export function parseTceOptionalMd(md: string, cls: string, names: string[] = OP
     }));
   }
   if (missing.size) throw new Error(`no optional feature ${[...missing].join(', ')}`);
+  return out;
+}
+
+// The options that pools the app has already offer (TCE p.41–42, p.70–71), by class slug. Named, because the same lists
+// hold options of the 2024 PHB, and two Fighting Styles that are no feats in 2024 (Blessed Warrior, Druidic Warrior).
+export const OPTIONS: Record<string, string[]> = {
+  fighter: ['Brace', 'Grappling Strike', 'Quick Toss', 'Superior Technique'],
+  warlock: ['Pact of the Talisman', 'Bond of the Talisman', 'Far Scribe', 'Protection of the Talisman', 'Rebuke of the Talisman', 'Undying Servitude']
+};
+const OPTION = /^(?:- )?\*\*(.+?)\.\*\* (.+)$/;
+const PACT = /^Pact Boon Option \((\d+)(?:st|nd|rd|th) level\)$/;
+// One prerequisite term of the invocation table: "12th-level warlock" or "Pact of the X".
+function prereqTerm(t: string): string {
+  const lvl = /^(\d+)(?:st|nd|rd|th)-level warlock$/.exec(t);
+  if (lvl) return `lvl>=${lvl[1]}`;
+  if (/^Pact of the \w+$/.test(t)) return `feature=${slug(t)}`;
+  throw new Error(`unknown prerequisite "${t}"`);
+}
+// The named options of one class file; cls is the class's slug. Fighting styles become style feats, the pact and the
+// invocations Eldritch Invocations, the maneuvers Battle Master maneuvers. A name without an option stops the build.
+export function parseTceOptionsMd(md: string, cls: string, names: string[] = OPTIONS[cls] ?? []): (FeatureEntry | FeatEntry)[] {
+  const missing = new Set(names), out: (FeatureEntry | FeatEntry)[] = [];
+  for (const b of blocks(md)) {
+    const pact = PACT.exec(b.title), style = b.title.startsWith('Fighting Style Options');
+    if (!pact && !style && b.title !== 'Maneuver Options' && b.title !== 'Eldritch Invocation Options') continue;
+    const rows = table(b.lines);
+    for (const l of b.lines) {
+      const m = OPTION.exec(l.trim());
+      if (!m || !missing.has(m[1])) continue;
+      const [, name, text] = m;
+      missing.delete(name);
+      out.push(named(b, () => {
+        if (style) return { id: catalogId('feat', name), kind: 'feat', name, src: 'tce', cat: 'style', prereq: 'feature=fighting-style', desc: clean(text), grants: [] } satisfies FeatEntry;
+        if (b.title === 'Maneuver Options')
+          return { id: catalogId('feature', name, [cls, 'Battle Master']), kind: 'feature', name, src: 'tce', cls, sub: 'battle-master', lvl: 3, of: 'maneuver', desc: clean(text), grants: [] } satisfies FeatureEntry;
+        let cell: string | undefined, prereq: string;
+        if (pact) prereq = `lvl>=${pact[1]}`;
+        else {
+          const row = rows.find((r) => r.Invocation === name);
+          if (!row) throw new Error(`${name}: not in the table`);
+          cell = none(row.Prerequisite) ? undefined : row.Prerequisite;
+          try { prereq = cell ? cell.split(', ').map(prereqTerm).join(';') : ''; } catch (e) { throw new Error(`${name}: ${e instanceof Error ? e.message : e}`); }
+        }
+        const lvl = Number(/lvl>=(\d+)/.exec(prereq)?.[1] ?? 1);
+        const e: FeatureEntry = { id: catalogId('feature', name, [cls]), kind: 'feature', name, src: 'tce', cls, lvl, of: 'invocation', ...(prereq ? { prereq } : {}), desc: '', grants: [] };
+        e.desc = join([cell && `Prerequisite: ${cell}`, clean(text), sheetNote(e)]);
+        return e;
+      }));
+    }
+  }
+  if (missing.size) throw new Error(`no option ${[...missing].join(', ')}`);
   return out;
 }
 

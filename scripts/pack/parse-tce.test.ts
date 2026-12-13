@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { validateEntry } from '../../src/catalog/schema.ts';
-import { parseTceFeatsMd, parseTceItemsMd, parseTceOptionalMd, parseTceSpellsMd, parseTceSubclassesMd } from './parse-tce.ts';
+import { type FeatureEntry, validateEntry } from '../../src/catalog/schema.ts';
+import { parseTceFeatsMd, parseTceItemsMd, parseTceOptionalMd, parseTceOptionsMd, parseTceSpellsMd, parseTceSubclassesMd } from './parse-tce.ts';
 
 // The fixtures are invented text in Tasha's layout, never the book's words.
 const fx = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8');
@@ -178,5 +178,33 @@ describe('Tasha optional class features', () => {
     expect(() => parse(md, ['Kite Bond', 'Kite Song'])).toThrow('no optional feature Kite Song');
     expect(() => parse(md, ['High Kite'])).toThrow('no optional feature High Kite');
     expect(() => parse(md.replace('Kite Bond (2nd level;', 'Kite Bond (2 level;'), ['Kite Bond'])).toThrow('Kite Bond (2 level; replaces String Bond and works with Loop): no level');
+  });
+});
+
+describe('Tasha options for existing pools', () => {
+  const md = fx('tce-options.md'), INV = ['Pact of the Kite', 'Kite Bond', 'Kite Call', 'Kite Song', 'Kite Sight'];
+  it('reads the named maneuvers and fighting styles only', () => {
+    const out = parseTceOptionsMd(md, 'fighter', ['Loop', 'Kite Fighting']);
+    expect(out).toEqual([
+      { id: 'feat/kite-fighting', kind: 'feat', name: 'Kite Fighting', src: 'tce', cat: 'style', prereq: 'feature=fighting-style', desc: 'Fly one kite. Its d6 is back after a nap.', grants: [] },
+      { id: 'feature/fighter/battle-master/loop', kind: 'feature', name: 'Loop', src: 'tce', cls: 'fighter', sub: 'battle-master', lvl: 3, of: 'maneuver', desc: 'Fly a loop.', grants: [] }
+    ]);
+    expect(out.flatMap(validateEntry)).toEqual([]);
+  });
+  it('reads a pact and the invocations, with the prerequisites of the heading and the table', () => {
+    const out = parseTceOptionsMd(md, 'warlock', INV) as FeatureEntry[];
+    expect(out.map((e) => [e.id, e.of, e.lvl, e.prereq])).toEqual([
+      ['feature/warlock/pact-of-the-kite', 'invocation', 3, 'lvl>=3'], ['feature/warlock/kite-bond', 'invocation', 12, 'lvl>=12;feature=pact-of-the-kite'],
+      ['feature/warlock/kite-call', 'invocation', 5, 'lvl>=5'], ['feature/warlock/kite-song', 'invocation', 1, 'feature=pact-of-the-kite'], ['feature/warlock/kite-sight', 'invocation', 1, undefined]]);
+    expect(out.map((e) => e.desc)).toEqual(['Your patron gives you a kite.', 'Prerequisite: 12th-level warlock, Pact of the Kite\nSwap places with your kite.',
+      'Prerequisite: 5th-level warlock\nYour kite comes.', 'Prerequisite: Pact of the Kite\nYour kite hums.', 'You see string.']);
+    expect(out.flatMap(validateEntry)).toEqual([]);
+  });
+  it('a class without named options gives none', () => expect(parseTceOptionsMd(md, 'bard')).toEqual([]));
+  it('stops at an option that is missing, has no table row or has a prerequisite it can’t read', () => {
+    expect(() => parseTceOptionsMd(md, 'fighter', ['Loop', 'Spin'])).toThrow('no option Spin');
+    expect(() => parseTceOptionsMd(md.replace('| Kite Song | Pact of the Kite |\n', ''), 'warlock', INV)).toThrow('Eldritch Invocation Options: Kite Song: not in the table');
+    expect(() => parseTceOptionsMd(md.replace('| 5th-level warlock |', '| a red kite |'), 'warlock', INV)).toThrow('Kite Call: unknown prerequisite "a red kite"');
+    expect(() => parseTceOptionsMd(md.replace('(3rd level)', '(3 level)'), 'warlock', INV)).toThrow('no option Pact of the Kite');
   });
 });
