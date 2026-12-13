@@ -154,6 +154,15 @@ describe('armor class', () => {
       expect(ac({ grants: [barb], inv: [shield] }).total).toBe(18);
       expect(ac({ grants: [{ ...barb, shieldOk: false }], inv: [shield] }).total).toBe(16);
     });
+    it('an unarmored grant with armorOk competes with worn armor; without it, armor replaces it', () => {
+      const hide: Grant = { id: 'n', kind: 'ac', name: 'Thick Hide', acMode: 'unarmored', val: '3', from: 'feature:f5' };
+      expect(ac({ grants: [hide], inv: [leather] }).total).toBe(15); // Leather 11 + DEX 4
+      expect(ac({ grants: [{ ...hide, armorOk: true }], inv: [leather] }).total).toBe(17); // 10 + DEX 4 + 3 beats Leather
+      expect(ac({ grants: [{ ...hide, armorOk: true }] }).total).toBe(17);
+      // In armor, the base part says Base, not Unarmored.
+      expect(ac({ grants: [{ ...hide, armorOk: true }], inv: [leather] }).parts[0]).toMatchObject({ label: 'Base', value: 10 });
+      expect(ac({ grants: [{ ...hide, armorOk: true }] }).parts[0]).toMatchObject({ label: 'Unarmored', value: 10 });
+    });
     it('a counted bonus adds nothing next to the custom bonus that holds it', () => {
       const defense: Grant = { id: 'd', kind: 'ac', name: 'Defense', acMode: 'bonus', val: '1', from: 'feature:f5', counted: true };
       expect(ac({ grants: [defense], acMods: [{ id: 'm', name: 'Defense +1', val: 1 }] }).total).toBe(15);

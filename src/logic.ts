@@ -340,11 +340,14 @@ export function armorClass(c: Character): { total: number; parts: AcPart[] } {
     if (ab && (shieldOk || !shield)) {
       candidates.push([...bare, { label: abilityName(ab), value: abilityMod(c, ab), note }]);
     }
-    // Unarmored base grants work like UNARMORED: 10 + DEX + an ability, or a fixed number (Robe of the Archmagi, 15 + DEX),
-    // lost with a Shield unless shieldOk.
-    for (const g of activeGrants(c, 'ac').filter((x) => x.acMode === 'unarmored' && (x.ab || x.val !== undefined) && (x.shieldOk !== false || !shield))) {
-      candidates.push([...bare, g.ab ? { label: ABILITIES.find(([k]) => k === g.ab)?.[1] ?? g.ab, value: abilityMod(c, g.ab as Ability), note: g.name } : { label: g.name, value: num(c, g.val, g) }]);
-    }
+  }
+  // Unarmored base grants work like UNARMORED: 10 + DEX + an ability, or a fixed number (Robe of the Archmagi, 15 + DEX),
+  // lost with a Shield unless shieldOk.
+  // armorOk: the base also competes with worn armor (MPMM p.26).
+  for (const g of activeGrants(c, 'ac').filter((x) => x.acMode === 'unarmored' && (!worn.length || x.armorOk) && (x.ab || x.val !== undefined) && (x.shieldOk !== false || !shield))) {
+    candidates.push([...(worn.length ? [{ label: 'Base', value: 10 }, dexPart(Infinity)] : bare), g.ab ? { label: ABILITIES.find(([k]) => k === g.ab)?.[1] ?? g.ab, value: abilityMod(c, g.ab as Ability), note: g.name } : { label: g.name, value: num(c, g.val, g) }]);
+  }
+  if (!worn.length) {
     // Mage Armor sets a base AC on a creature not wearing armor (PHB p.293).
     for (const sp of spells.filter((x) => x.acFx === 'base')) candidates.push([spellPart(sp), dexPart(Infinity)]);
     candidates.push(bare);
