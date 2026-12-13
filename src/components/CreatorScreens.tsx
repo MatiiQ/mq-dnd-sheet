@@ -7,7 +7,7 @@ import { entriesOf, type Catalog } from '../catalog/merge';
 import type { BackgroundEntry, ClassEntry, Entry, GrantSpec } from '../catalog/schema';
 import {
   applyRolled, assignScore, assigned, bonusMode, chooseClass, classOf, classTileText, dropLowest, languageOptions, parseTotals, POINT_BUDGET, pointsSpent, scorePool,
-  setBonusMode, setBonusPick, setMethod, setStart, type CreatorAnswers, type ReplaySteps
+  setBonusMode, setBonusPick, setMethod, setStart, toggleBonusThree, type CreatorAnswers, type ReplaySteps
 } from '../creator';
 import { masteryText } from '../actions';
 import { ABILITIES, abilityName, armorClass, classLine, effScore, fmt, maxHpOf, skillLevel } from '../logic';
@@ -76,7 +76,8 @@ export function OriginTiles({ cat, a, set, r, kind }: ScreenProps & { kind: 'bac
         {entriesOf(cat, kind).map((e) => {
           if (e.kind === 'background') {
             const abil = choicesOf(e).find((ch) => ch.id === 'abil');
-            const abs = [...new Set((abil?.options ?? []).map((o) => o.ab).filter(Boolean))].map((k) => (k as string).toUpperCase()).join(', ');
+            const keys = [...new Set((abil?.options ?? []).map((o) => o.ab).filter(Boolean))];
+            const abs = keys.length === 6 ? 'Any ability' : keys.map((k) => (k as string).toUpperCase()).join(', ');
             const feat = cat.byId.get(e.feat.split(':')[0]);
             return <ChoiceTile key={e.id} title={e.name} src={e.src} meta={abs || undefined} body={backgroundBody(cat, e) || undefined} more={[e.desc, feat && feat.name + ': ' + feat.desc].filter(Boolean).join('\n\n') || undefined} selected={id === e.id} onSelect={() => pick(e)} />;
           }
@@ -227,8 +228,9 @@ export function Scores({ cat, a, set }: ScreenProps) {
   );
 }
 
-// The background's ability bonus (PHB p.38): +2 and +1, or +1 to all three; final scores capped at 20. The final
-// scores add the stored picks to the base scores here, never the preview's temporary +1s.
+// The background's ability bonus (PHB p.38): +2 and +1, or +1 to three different scores; final scores capped at 20. A
+// background that offers more than three abilities lets the player pick the three. The final scores add the stored
+// picks to the base scores here, never the preview's temporary +1s.
 export function Bonus({ cat, a, set }: ScreenProps) {
   const bg = a.background ? cat.byId.get(a.background) : undefined;
   const ch = bg ? choicesOf(bg).find((x) => x.id === 'abil') : undefined;
@@ -236,17 +238,25 @@ export function Bonus({ cat, a, set }: ScreenProps) {
   const [local, setLocal] = useState<'two' | 'three' | null>(null);
   if (!bg || !ch) return null;
   const opts = (ch.options ?? []).filter((o) => o.ab);
-  const mode = bonusMode(picks) ?? local;
+  const six = opts.length > 3;
+  const mode = local ?? bonusMode(picks);   // the tapped mode wins; the stored picks decide when the screen opens
   const plus = (ab: Ability) => picks.filter((p) => opts.find((o) => o.id === p)?.ab === ab).length;
   const cap = (ab: Ability) => opts.find((o) => o.ab === ab)?.cap ?? 20;
   const two = picks.find((x, i) => picks.indexOf(x) !== i), one = picks.find((x) => x !== two);
   return (
     <div className="col gap-10">
-      <h3 className="block-title">Background bonus ({bg.name}: {opts.map((o) => o.ab!.toUpperCase()).join(', ')})</h3>
+      <h3 className="block-title">Background bonus ({bg.name}: {six ? 'any ability' : opts.map((o) => o.ab!.toUpperCase()).join(', ')})</h3>
       <div className="tile-grid">
         <ChoiceTile title="+2 and +1" body="One score +2, another +1" selected={mode === 'two'} onSelect={() => { setLocal('two'); if (mode !== 'two') set((x) => setBonusMode(x, 'two', opts.map((o) => o.id))); }} />
-        <ChoiceTile title="+1 to all three" body={opts.map((o) => abilityName(o.ab as Ability)).join(', ')} selected={mode === 'three'} onSelect={() => { setLocal('three'); set((x) => setBonusMode(x, 'three', opts.map((o) => o.id))); }} />
+        {six
+          ? <ChoiceTile title="+1 to three" body="Three different scores +1" selected={mode === 'three'} onSelect={() => { setLocal('three'); if (mode !== 'three') set((x) => setBonusMode(x, 'three', opts.map((o) => o.id))); }} />
+          : <ChoiceTile title="+1 to all three" body={opts.map((o) => abilityName(o.ab as Ability)).join(', ')} selected={mode === 'three'} onSelect={() => { setLocal('three'); set((x) => setBonusMode(x, 'three', opts.map((o) => o.id))); }} />}
       </div>
+      {mode === 'three' && six && (
+        <div className="tile-grid">
+          {opts.map((o) => <ChoiceTile key={o.id} title={abilityName(o.ab as Ability)} selected={picks.includes(o.id)} onSelect={() => set((x) => toggleBonusThree(x, o.id))} />)}
+        </div>
+      )}
       {mode === 'two' && opts.map((o) => (
         <div key={o.id} className="row wrap gap-6" style={{ alignItems: 'center' }}>
           <span style={{ minWidth: 110 }}>{abilityName(o.ab as Ability)}</span>

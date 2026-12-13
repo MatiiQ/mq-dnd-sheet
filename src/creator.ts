@@ -153,21 +153,35 @@ export function assignScore(a: CreatorAnswers, ab: Ability, value: number): Crea
 }
 
 // The background's ability bonus (bgFlow[''].picks.abil, option ids of its abil choice): "+2 and +1" stores the +2's id
-// twice and the +1's once; "+1 to three" stores three ids. A partial pick can only come from "+2 and +1".
+// twice and the +1's once; "+1 to three" stores three different ids, and two while being answered. One pick is read as
+// "+2 and +1" (the mode the screen's player tapped wins over it).
 export function bonusMode(picks?: string[]): 'two' | 'three' | null {
   if (!picks?.length) return null;
-  return new Set(picks).size === 3 && picks.length === 3 ? 'three' : 'two';
+  return new Set(picks).size === picks.length && picks.length >= 2 ? 'three' : 'two';
 }
 const withAbil = (a: CreatorAnswers, abil: string[]): CreatorAnswers => {
   const n = a.bgFlow[''] ?? { picks: {}, counted: {}, links: {} };
   return { ...a, bgFlow: { ...a.bgFlow, '': { ...n, picks: { ...n.picks, abil } } } };
 };
-export const setBonusMode = (a: CreatorAnswers, mode: 'two' | 'three', optionIds: string[]): CreatorAnswers => withAbil(a, mode === 'three' ? optionIds.slice(0, 3) : []);
+// "+1 to three" takes every option of a background with three or fewer; one that offers more lets the player pick them.
+// A single pick is +1 to one score in both modes, so a switch keeps it; any other answer starts over.
+export function setBonusMode(a: CreatorAnswers, mode: 'two' | 'three', optionIds: string[]): CreatorAnswers {
+  const cur = a.bgFlow['']?.picks.abil ?? [];
+  return withAbil(a, mode === 'three' && optionIds.length <= 3 ? optionIds : cur.length === 1 ? cur : []);
+}
 export function setBonusPick(a: CreatorAnswers, opt: string, plus: 1 | 2): CreatorAnswers {
   const cur = a.bgFlow['']?.picks.abil ?? [];
   let two = cur.find((x, i) => cur.indexOf(x) !== i), one = cur.find((x) => x !== two);
   if (plus === 2) { two = opt; if (one === opt) one = undefined; } else { one = opt; if (two === opt) two = undefined; }
   return withAbil(a, [...(two ? [two, two] : []), ...(one ? [one] : [])]);
+}
+// +1 to three different scores (PHB p.38): a tap adds the option or takes it away; a fourth is refused. A "+2 and +1"
+// answer (a repeated id) starts over from this pick.
+export function toggleBonusThree(a: CreatorAnswers, opt: string): CreatorAnswers {
+  const cur = a.bgFlow['']?.picks.abil ?? [];
+  if (new Set(cur).size !== cur.length) return withAbil(a, [opt]);
+  if (cur.includes(opt)) return withAbil(a, cur.filter((x) => x !== opt));
+  return cur.length < 3 ? withAbil(a, [...cur, opt]) : a;
 }
 
 // The answers of level i + 2 before the player has touched it: the class of the level before, nothing answered.
@@ -282,8 +296,9 @@ const abilChoice = (e: Entry | undefined) => (e ? choicesOf(e).find((ch) => ch.i
 const ORIGIN_OPTS = { skipChoices: ['abil'], noCounts: true, noLinks: true, noEquip: true };
 
 // The origin, in this order: background, species, languages, the class's starting equipment, the scores.
-// fill (the creator's preview): an unfinished background bonus replays as "+1 to all three", an unanswered package as
-// none, so the background is on the preview before Abilities and Equipment; the stored answers never change.
+// fill (the creator's preview): an unfinished background bonus replays as "+1 to all three" for a background with three
+// abilities or fewer and as no bonus for one that offers more, an unanswered package as none, so the background is on the
+// preview before Abilities and Equipment; the stored answers never change.
 // originFor: the characters the Origin screens read (before the background, before the species, the whole origin).
 // failed: a background, species or language that can't be added although its own questions are answered.
 export function replayOrigin(cat: Catalog, a: CreatorAnswers, opts: { fill?: boolean } = {}): {
@@ -298,14 +313,19 @@ export function replayOrigin(cat: Catalog, a: CreatorAnswers, opts: { fill?: boo
     const e = cat.byId.get(id);
     if (!e) { dropped.push(label + ': not in the loaded catalog'); failed[which] = `${id.split('/').pop()} no longer fits: not in the loaded catalog`; continue; }
     let flow = uncount(flow0);
+    let use: Entry = e;
     if (opts.fill && which === 'background') {
       const node = flow[''] ?? { picks: {}, counted: {}, links: {} };
       const ch = abilChoice(e);
       const picks = { ...node.picks };
-      if (ch && validPicks(ch, picks.abil ?? []).length < ch.pick) picks.abil = (ch.options ?? []).map((o) => o.id).slice(0, 3);
+      if (ch && validPicks(ch, picks.abil ?? []).length < ch.pick) {
+        const ids = (ch.options ?? []).map((o) => o.id);
+        if (ids.length <= 3) picks.abil = ids;   // +1 to all of them
+        else if (e.kind === 'background') use = { ...e, grants: (e.grants ?? []).filter((g) => g.id !== 'abil') };   // no bonus; the kind check narrows the type
+      }
       flow = { ...flow, '': { ...node, picks, ...(e.kind === 'background' && e.equipA !== undefined && !node.equip ? { equip: 'none' as const } : {}) } };
     }
-    try { c = addFromCatalog(c, cat, e, buildChoices(cat, c, e, flow, {}, { noCounts: true, noLinks: true })); }
+    try { c = addFromCatalog(c, cat, use, buildChoices(cat, c, use, flow, {}, { noCounts: true, noLinks: true })); }
     catch (err) {
       // A throw while a question of its own is still open is the unfinished flow, not a misfit: while filling (the
       // creator's preview) it is neither reported nor a failure; Create's replay still reports it.
