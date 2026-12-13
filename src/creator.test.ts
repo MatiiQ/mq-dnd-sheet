@@ -2,11 +2,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mergeCatalog } from './catalog/merge';
 import srdEntries from './data/srd/index';
-import type { ChoiceSpec, ClassEntry, Entry, FeatureEntry, GrantSpec } from './catalog/schema';
+import { ABILITY_KEYS, type ChoiceSpec, type ClassEntry, type Entry, type FeatureEntry, type GrantSpec } from './catalog/schema';
 import { creatorCatalog, creatorScreens, dropLevelTicks, firstOpen, nextOpen, replayOrigin, replaySteps, setBooks, stepperModel, type Screen } from './creator';
-import { applyRolled, arrayFill, assignScore, bonusMode, chooseClass, classArray, classTileText, clearDraft, DRAFT_KEY, dropLowest, ensureLevel, isAnswers, languageOptions, OLD_STEP_KEYS, parseTotals, pointsSpent, readDraft, replay, setBonusMode, setBonusPick, setFirst, setLevelAns, setLevelPick, setMethod, setStart, stageName, STANDARD_ARRAY, staleStep, toAnswerPick, writeDraft, type CreatorAnswers } from './creator';
+import { applyRolled, arrayFill, assignScore, bonusMode, chooseClass, classArray, classTileText, clearDraft, DRAFT_KEY, dropLowest, ensureLevel, isAnswers, languageOptions, OLD_STEP_KEYS, parseTotals, pointsSpent, readDraft, replay, setBonusMode, setBonusPick, setFirst, setLevelAns, setLevelPick, setMethod, setStart, stageName, STANDARD_ARRAY, staleStep, toAnswerPick, toggleBonusThree, writeDraft, type CreatorAnswers } from './creator';
 import { isActive } from './links';
-import { maxHpOf, skillLevel } from './logic';
+import { effScore, maxHpOf, skillLevel } from './logic';
 import type { Character } from './types';
 import { noIds } from './test-fixtures';
 
@@ -250,6 +250,25 @@ describe('answers and draft', () => {
     expect(bonusMode(['o1', 'o2', 'o3'])).toBe('three');
     expect(bonusMode([])).toBeNull();
   });
+  const SIX = ['o1', 'o2', 'o3', 'o4', 'o5', 'o6'];
+  it('six options: "+1 to three" clears, toggles add and remove, a fourth is refused', () => {
+    expect(setBonusMode(withPicks(['o1', 'o1', 'o2']), 'three', SIX).bgFlow[''].picks.abil).toEqual([]);
+    let a = toggleBonusThree(withPicks([]), 'o4');
+    a = toggleBonusThree(a, 'o6');
+    a = toggleBonusThree(a, 'o1');
+    expect(a.bgFlow[''].picks.abil).toEqual(['o4', 'o6', 'o1']);
+    expect(toggleBonusThree(a, 'o2').bgFlow[''].picks.abil).toEqual(['o4', 'o6', 'o1']);
+    expect(toggleBonusThree(a, 'o6').bgFlow[''].picks.abil).toEqual(['o4', 'o1']);
+    expect(toggleBonusThree(withPicks(['o1', 'o1']), 'o2').bgFlow[''].picks.abil).toEqual(['o2']);
+    expect(setBonusMode(withPicks([]), 'three', ['o1', 'o2']).bgFlow[''].picks.abil).toEqual(['o1', 'o2']);   // fewer than three: as today
+    expect(setBonusMode(withPicks(['o4']), 'three', SIX).bgFlow[''].picks.abil).toEqual(['o4']);   // a lone +1 survives the switch both ways
+    expect(setBonusMode(withPicks(['o4']), 'two', SIX).bgFlow[''].picks.abil).toEqual(['o4']);
+  });
+  it('bonusMode: two different picks are "+1 to three", a repeat or a single pick "+2 and +1"', () => {
+    expect(bonusMode(['o4', 'o6'])).toBe('three');
+    expect(bonusMode(['o4', 'o4'])).toBe('two');
+    expect(bonusMode(['o4'])).toBe('two');
+  });
   it('setBonusPick: +2 is the repeated id, +1 another; the same ability for both moves it', () => {
     let a = setBonusPick(withPicks([]), 'o1', 2);
     expect(a.bgFlow[''].picks.abil).toEqual(['o1', 'o1']);
@@ -371,6 +390,26 @@ describe('creatorScreens', () => {
     expect(JSON.stringify(a)).toBe(copy);
     expect(replay(cat2, a).dropped.some((d) => d.startsWith('Background'))).toBe(true);
     expect(screen(r, 'abilities/bonus')).toMatchObject({ ready: false, missing: 'Choose your background bonus' });
+  });
+  const drifter = { ...soldier, id: 'background/drifter', name: 'Drifter', grants: [
+    { kind: 'choice', id: 'abil', name: 'Ability scores', pick: 3, repeat: true,
+      options: ABILITY_KEYS.map((ab, i): GrantSpec => ({ id: 'o' + (i + 1), kind: 'abil', name: ab.toUpperCase() + ' +1', ab, val: '1', cap: 20 })) },
+    { id: 'g1', kind: 'prof', name: 'Insight', cat: 'skill', target: 'insight' }] } as Entry;
+  const cat3 = mergeCatalog([...entries, ...extra, drifter], null);
+  const finals = (c: Character) => ABILITY_KEYS.map((k) => effScore(c, k));   // the fighterBase scores are 15, 14, 13, 12, 10, 8
+  it('fill: an unfinished six-option bonus adds no bonus but keeps the background', () => {
+    const a = fighterBase({ background: 'background/drifter', bgFlow: flow({ abil: ['o4'] }) });
+    const r = replaySteps(cat3, a, { fill: true });
+    expect(r.failed.background).toBeUndefined();
+    expect(r.dropped).toEqual([]);
+    expect(finals(r.originFor.full)).toEqual([15, 14, 13, 12, 10, 8]);          // no +1 anywhere
+    expect(skillLevel(r.originFor.full, 'insight').level).toBe(1);
+    expect(JSON.stringify(a.bgFlow)).toBe(JSON.stringify(flow({ abil: ['o4'] })));   // the answers are not changed
+    expect(replay(cat3, a).dropped.some((d) => d.startsWith('Background'))).toBe(true);   // Create's replay still asks for the bonus
+  });
+  it('fill: an unfinished three-option bonus still replays as +1 to all three', () => {
+    const a = fighterBase({ background: 'background/soldier', bgFlow: {} });
+    expect(finals(replaySteps(cat3, a, { fill: true }).originFor.full)).toEqual([16, 15, 14, 12, 10, 8]);
   });
   it('partial bonus [o1, o1] still replays the background', () => {
     const a = fighterBase({ background: 'background/soldier', bgFlow: { '': { picks: { abil: ['o1', 'o1'] }, counted: {}, links: {} } } });
