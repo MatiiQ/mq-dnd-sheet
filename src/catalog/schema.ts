@@ -15,6 +15,7 @@ export const SOURCES = {
   srd: { name: 'SRD', tag: '', cite: 'SRD', rules: 2024 },
   phb: { name: 'PHB data', tag: '', cite: 'PHB', rules: 2024 },
   au: { name: 'Arcana Unleashed', tag: 'AU', cite: 'AU', rules: 2024 },
+  dmg: { name: 'Dungeon Master’s Guide', tag: 'DMG', cite: 'DMG', rules: 2024 },
   tce: { name: 'Tasha’s Cauldron of Everything', tag: 'TCE', cite: 'TCE', rules: 2014 }
 } as const;
 export type Src = keyof typeof SOURCES;
