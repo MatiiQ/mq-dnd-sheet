@@ -269,6 +269,13 @@ describe('entry fields', () => {
     expect(migrate({ spells: [{ ...sp, acOther: true }] }).spells[0].acOther).toBe(true);
     expect(migrate({ spells: [{ ...sp, acOther: 'yes' }] }).spells[0]).not.toHaveProperty('acOther');
   });
+  it('keeps a sense and drops a bad rangeV', () => {
+    const c = migrate({ ...sampleCharacter(), senses: [{ id: 's1', name: 'Tremorsense', range: '20 ft', rangeV: '1:20,5:30' },
+      { id: 's2', name: 'X', range: '5 ft', rangeV: 5 }, { id: 's3', name: 'Y', range: '5 ft', rangeV: 'kite' }] });
+    expect(c.senses.map((x) => [x.id, x.range, x.rangeV])).toEqual([['s1', '20 ft', '1:20,5:30'], ['s2', '5 ft', undefined], ['s3', '5 ft', undefined]]);
+    expect(c.senses[1]).not.toHaveProperty('rangeV');
+    expect(c.senses[2]).not.toHaveProperty('rangeV');
+  });
   it('keeps a sense\'s plus flag and a skill grant\'s orExpert through a save', () => {
     const c = migrate({ ...sampleCharacter(), senses: [{ id: 's', name: 'Darkvision', range: '60 ft', plus: true }],
       grants: [{ id: 'g', kind: 'prof', name: 'Keen', cat: 'skill', target: 'arcana', orExpert: true, from: 'feature:f10' }] });

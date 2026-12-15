@@ -15,11 +15,11 @@ export function BooksGroup({ title, cat, books, onChange }: { title: string; cat
         return (
           <label key={src} className="check" style={{ alignSelf: 'stretch' }}>
             <input type="checkbox" style={{ flexShrink: 0 }} checked={bookOn(src, books)} disabled={!later} onChange={(e) => onChange(setBook(books, src, e.target.checked))} />
-            <span>{name + (rules === 2014 ? ' (2014 rules)' : '') + (later && !loaded.includes(src) ? ' · not in your book data' : '')}</span>
+            <span>{name + (rules === 2014 ? ' (2014 rules)' : '') + ('off' in SOURCES[src] ? ' (homebrew)' : '') + (later && !loaded.includes(src) ? ' · not in your book data' : '')}</span>
           </label>
         );
       })}
-      <span className="small">A hidden book isn’t offered. What is already on the sheet stays. Books with 2014 rules are hidden until you tick them.</span>
+      <span className="small">A hidden book isn’t offered. What is already on the sheet stays. Books with 2014 rules and homebrew are hidden until you tick them.</span>
     </div>
   );
 }

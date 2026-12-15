@@ -4,17 +4,40 @@ import type { GrantSpec } from './catalog/schema';
 import srdEntries from './data/srd/index';
 import { mergeCatalog } from './catalog/merge';
 import { addFromCatalog } from './catalog/copy';
-import { readManual, castAbOf, removeChip, grantChips, addGrants, findUnlinked, removalChain, removalSummary, normalize, mergedDefenses, removeRef, modeSpeed, effScore, armorClass, longRest, activeAuras, preparedCount, saveMod, spellUsable } from './logic';
+import { readManual, castAbOf, removeChip, grantChips, addGrants, findUnlinked, removalChain, removalSummary, normalize, mergedDefenses, mergedSenses, removeRef, modeSpeed, effScore, armorClass, longRest, activeAuras, preparedCount, saveMod, spellUsable } from './logic';
 import { migrate } from './migrate';
 import { inactiveReason, isActive } from './links';
 import type { Character, Grant, Item, Spell } from './types';
-import { AOP, haAura, holyAvenger, paladin, withClass, make, ac, it_ } from './test-fixtures';
+import { AOP, haAura, holyAvenger, paladin, withClass, withClasses, make, ac, it_ } from './test-fixtures';
 
 describe('grants and links', () => {
   describe('adding grants', () => {
     const custom = (c: Character, id = 'fx'): Character => ({ ...c, feats: [...c.feats, { id, g: 'other', name: 'Custom Gift', desc: '' }] });
     const spec = (p: Partial<GrantSpec> & Pick<GrantSpec, 'kind'>): Omit<GrantSpec, 'opt'> => ({ id: 'g-' + p.kind, name: 'G ' + p.kind, ...p } as Omit<GrantSpec, 'opt'>);
     const LISTS = ['senses', 'defenses', 'res', 'spells', 'grants'] as const;
+    it('a sense grant with a level table follows the character level', () => {
+      // The level is set before the grant is added: make() is a level 5 Ranger, and range holds the value at adding time.
+      const c1 = addGrants(withClass(custom(make()), { lvl: 1 }), 'feature:fx', [{ spec: spec({ kind: 'sense', name: 'Tremorsense', range: '1:20,5:30,9:40,13:50,17:60' }) }]);
+      const ft = (c: Character) => mergedSenses(c).find((s) => s.name === 'Tremorsense')!.range;
+      expect(c1.senses.at(-1)).toMatchObject({ range: '20 ft', rangeV: '1:20,5:30,9:40,13:50,17:60' });
+      expect([ft(c1), ft(withClass(c1, { lvl: 4 })), ft(withClass(c1, { lvl: 5 })), ft(withClass(c1, { lvl: 17 }))]).toEqual(['20 ft', '20 ft', '30 ft', '60 ft']);
+      expect(ft(withClasses(c1, [{ lvl: 3 }, { lvl: 2 }]))).toBe('30 ft');   // character level 5
+    });
+    it('a sense grant with a plain number stores no rangeV', () => {
+      const c = addGrants(custom(make()), 'feature:fx', [{ spec: spec({ kind: 'sense', name: 'Tremorsense', range: '30' }) }]);
+      expect(c.senses.at(-1)!.range).toBe('30 ft');
+      expect(c.senses.at(-1)).not.toHaveProperty('rangeV');
+    });
+    it('a hand-typed range replaces the live range', () => {
+      const c1 = addGrants(withClass(custom(make()), { lvl: 1 }), 'feature:fx', [{ spec: spec({ kind: 'sense', name: 'Tremorsense', range: '1:20,5:30,9:40,13:50,17:60' }) }]);
+      const id = c1.senses.at(-1)!.id;
+      const typed = withClass({ ...c1, senses: c1.senses.map((x) => (x.id === id ? { ...x, range: '45 ft', rangeV: undefined } : x)) }, { lvl: 17 });
+      expect(mergedSenses(typed).find((s) => s.name === 'Tremorsense')!.range).toBe('45 ft');
+    });
+    it('a burrow speed table follows the character level', () => {
+      const c1 = addGrants(withClass(custom(make()), { lvl: 1 }), 'feature:fx', [{ spec: spec({ kind: 'speed', name: 'Burrow', mode: 'burrow', val: '1:10,5:15,9:20,13:25,17:30' }) }]);
+      expect([1, 5, 17].map((lvl) => modeSpeed(withClass(c1, { lvl }), 'burrow').base)).toEqual([10, 15, 30]);
+    });
     it('puts each grant in its list with the source set, and removing the source takes them back', () => {
       const c = custom(make());
       const n = addGrants(c, 'feature:fx', [

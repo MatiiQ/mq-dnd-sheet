@@ -4,6 +4,7 @@ import { isLaterBook, SOURCES, validateEntry, type Entry, type ItemEntry, type S
 import { copyBase } from '../srd/items.ts';
 import { parseClassMd, parseEquipmentMd, parseFeatsMd, parseOriginsMd, parseSpellsMd } from './parse.ts';
 import { parseDmgItemsMd } from './parse-dmg.ts';
+import { parseBhbMd } from './parse-bhb.ts';
 import { parseAuBackgroundsMd, parseAuFeatsMd, parseAuItemsMd, parseAuSpellsMd, parseAuSubclassesMd } from './parse-au.ts';
 import { parseXgeFeatsMd, parseXgeInvocationsMd, parseXgeItemsMd, parseXgeSpellsMd, parseXgeSubclassesMd } from './parse-xge.ts';
 import { parseTceFeatsMd, parseTceItemsMd, parseTceOptionalMd, parseTceOptionsMd, parseTceSpellsMd, parseTceSubclassesMd } from './parse-tce.ts';
@@ -26,6 +27,8 @@ export function parseReference(read: (path: string) => string, list: (dir: strin
     ...parseAuItemsMd(read('arcana-unleashed/07-magic-items.md')),
     // Dungeon Master's Guide (chapter 7, Magic Items A–Z).
     ...['a-c', 'd-h', 'i-q', 'r-s', 't-z'].flatMap((p) => parseDmgItemsMd(read(`dmg/01-items-${p}.md`))),
+    // Bolo: HomeBrew (homebrew, 2024 rules, off by default): spells, magic items, species, a background and an Epic Boon.
+    ...parseBhbMd(read('bolo-homebrew/05-spells.md'), read('bolo-homebrew/06-magic-items.md'), read('bolo-homebrew/07-origins.md')),
     // Tasha's Cauldron of Everything (chapters 1 and 3): spells, feats, magic items, and the optional features,
     // options for existing pools (maneuvers, invocations, a fighting style) and subclasses of the PHB's classes. The Artificer isn't in the app, and its file is never read.
     ...parseTceSpellsMd(read('tasha/03-spells.md')),
@@ -54,7 +57,7 @@ function xgeSubclasses(read: (path: string) => string): Entry[] {
 
 // Books whose entries parseReference reads. The audit's coverageChecks counts only these: a book that is all authored
 // entries has no parser that could stop working.
-export const PARSED: Src[] = ['srd', 'phb', 'au', 'dmg', 'tce', 'xge'];
+export const PARSED: Src[] = ['srd', 'phb', 'au', 'dmg', 'bhb', 'tce', 'xge'];
 
 // A later book's entry that an earlier book or the SRD has under another name: its id → the id that is kept.
 const REPRINT_OF: Record<string, string> = {

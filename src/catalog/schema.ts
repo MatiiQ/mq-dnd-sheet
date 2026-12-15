@@ -10,13 +10,15 @@ export const KINDS: Kind[] = ['spell', 'item', 'feat', 'background', 'species', 
 
 // Every book the catalog knows, in order of precedence: the first one that has an entry wins. tag: shown after an entry's
 // name; cite: its page citations; rules: its edition. A 2014 book is hidden until the player turns it on, and stands below
-// every 2024 book.
+// every 2024 book. A row with off (a homebrew book) is hidden until the player turns it on too, and a homebrew row stands
+// below the published 2024 books.
 export const SOURCES = {
   srd: { name: 'SRD', tag: '', cite: 'SRD', rules: 2024 },
   phb: { name: 'PHB data', tag: '', cite: 'PHB', rules: 2024 },
   au: { name: 'Arcana Unleashed', tag: 'AU', cite: 'AU', rules: 2024 },
   dmg: { name: 'Dungeon Master’s Guide', tag: 'DMG', cite: 'DMG', rules: 2024 },
   hof: { name: 'Heroes of Faerûn', tag: 'HoF', cite: 'HoF', rules: 2024 },
+  bhb: { name: 'Bolo: HomeBrew', tag: 'bHB', cite: 'bHB', rules: 2024, off: true },
   tce: { name: 'Tasha’s Cauldron of Everything', tag: 'TCE', cite: 'TCE', rules: 2014 },
   aag: { name: 'Astral Adventurer’s Guide', tag: 'AAG', cite: 'AAG', rules: 2014 },
   mpmm: { name: 'Mordenkainen Presents: Monsters of the Multiverse', tag: 'MPMM', cite: 'MPMM', rules: 2014 },

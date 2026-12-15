@@ -15,7 +15,8 @@ const FILES: Record<string, string> = {
   'arcana-unleashed/04-spells.md': 'au-spells.md', 'arcana-unleashed/07-magic-items.md': 'au-items.md', 'dmg/01-items-a-c.md': 'dmg-items.md',
   'tasha/03-spells.md': 'tce-spells.md', 'tasha/01-feats.md': 'tce-feats.md', 'tasha/04-magic-items.md': 'tce-items.md', 'tasha/classes/rogue.md': 'tce-subclasses.md',
   'xanathar/07-spells.md': 'xge-spells.md', 'xanathar/03-racial-feats.md': 'xge-feats.md',
-  'xanathar/06-magic-items.md': 'xge-items.md', 'xanathar/01-subclasses-b.md': 'xge-subclasses.md'
+  'xanathar/06-magic-items.md': 'xge-items.md', 'xanathar/01-subclasses-b.md': 'xge-subclasses.md',
+  'bolo-homebrew/05-spells.md': 'bhb-spells.md', 'bolo-homebrew/06-magic-items.md': 'bhb-items.md', 'bolo-homebrew/07-origins.md': 'bhb-origins.md'
 };
 const EMPTY = ['xanathar/01-subclasses-a.md', '07-spells-b.md', 'dmg/01-items-d-h.md', 'dmg/01-items-i-q.md', 'dmg/01-items-r-s.md', 'dmg/01-items-t-z.md'];
 const read = (p: string) => (p in FILES ? fx(FILES[p]) : EMPTY.includes(p) ? '' : (() => { throw new Error('unexpected read ' + p); })());
@@ -29,11 +30,12 @@ describe('parseReference', () => {
   });
   it('adds the later books after the PHB, in the order of SOURCES', () => {
     const all = parseReference(read, list), order = all.map((e) => e.src).filter((s, i, a) => s !== a[i - 1]);
-    expect(order).toEqual(['phb', 'au', 'dmg', 'tce', 'xge']);
+    expect(order).toEqual(['phb', 'au', 'dmg', 'bhb', 'tce', 'xge']);
     const kinds = (src: string) => new Set(all.filter((e) => e.src === src).map((e) => e.kind));
     expect(kinds('au')).toEqual(new Set(['subclass', 'feature', 'background', 'feat', 'spell', 'item']));
     expect(kinds('tce')).toEqual(new Set(['spell', 'feat', 'item', 'subclass', 'feature']));
     expect(kinds('dmg')).toEqual(new Set(['item']));
+    expect(kinds('bhb')).toEqual(new Set(['spell', 'item', 'species', 'trait', 'background', 'feat']));
   });
   it('names the class file a parse error comes from', () => {
     expect(() => parseReference((p) => (p === 'classes/x.md' ? '# broken' : read(p)), list)).toThrow(/^x\.md: /);

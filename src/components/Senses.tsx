@@ -2,7 +2,7 @@ import { hasSenseRule, senseRule } from '../catalog/copy';
 import { RuleNotes } from './RuleNotes';
 import { SourcePicker } from './SourcePicker';
 import { useState } from 'react';
-import { mergedSenses, passiveNotes, passiveParts, passiveScore, removeRef } from '../logic';
+import { mergedSenses, passiveNotes, senseRange, passiveParts, passiveScore, removeRef } from '../logic';
 import { saveEntry, useEntryForm, useSheet } from '../sheet';
 import type { Sense, SrcKind } from '../types';
 import { AddButton, EntryForm, EntryRow, PartTiles } from './ui';
@@ -21,7 +21,10 @@ export function Senses() {
       name, range: r ? (/^\d+$/.test(r) ? r + ' ft' : r) : '—', desc: f.draft.desc.trim() || undefined,
       from: f.draft.from, srcKind: f.draft.srcKind, srcName: f.draft.srcName?.trim() || undefined
     };
-    update((p) => ({ senses: saveEntry<Sense>(p.senses, built, f.editingId) }));
+    // A typed range replaces a live one (a level table); unchanged text keeps it.
+    const was = f.editingId ? c.senses.find((se) => se.id === f.editingId) : undefined;
+    const patch = was && built.range !== senseRange(c, was) ? { ...built, rangeV: undefined } : built;
+    update((p) => ({ senses: saveEntry<Sense>(p.senses, patch, f.editingId) }));
     f.close();
   };
   // One row per sense name (mergedSenses). Edit and Remove act on the row's hand entry; a row only grants hold acts on
@@ -63,7 +66,7 @@ export function Senses() {
               {sources.length > 0 && <span className="muted">Source: {sources.join(', ')}</span>}
             </>}
             onEdit={() => f.openEdit(se.id, {
-              name: se.name, range: se.range === '—' ? '' : se.range, desc: se.desc || '', from: se.from, srcKind: se.srcKind, srcName: se.srcName
+              name: se.name, range: se.range === '—' ? '' : senseRange(c, se), desc: se.desc || '', from: se.from, srcKind: se.srcKind, srcName: se.srcName
             })}
             onRemove={() => update((p) => (hand.length ? hand : all).reduce((x, y) => removeRef(x, { kind: 'sense', id: y.id }), p))} />
         )))}

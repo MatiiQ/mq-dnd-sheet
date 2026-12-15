@@ -41,7 +41,9 @@ export type Grant = Omit<GrantSpec, 'opt' | 'lvl' | 'slotLvl'> & { from: string;
 export interface Prof { id: string; cat: ProfCat; name: string }
 // A resistance, vulnerability, immunity or Advantage on saves. Several with one name show once (mergedDefenses).
 export interface Defense extends Linked { id: string; kind: DefenseKind; name: string }
-export interface Sense extends Linked { id: string; name: string; range: string; desc?: string; plus?: boolean }
+// rangeV: a Value the range is read from on every render (a level table); range holds its value when it was added, for an
+// older copy of the app.
+export interface Sense extends Linked { id: string; name: string; range: string; rangeV?: string; desc?: string; plus?: boolean }
 // A counter that refills. No max and no maxV = no maximum; a computed 0 (maxV) is a real maximum of 0. regain: a Value
 // (number or die) added on regainOn instead of a full refill.
 export interface Counter { count: number; max?: number; maxV?: string; recharge?: Recharge; regain?: string; regainOn?: RegainOn }
