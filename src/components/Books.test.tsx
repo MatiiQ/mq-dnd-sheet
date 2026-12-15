@@ -34,8 +34,12 @@ beforeEach(() => localStorage.clear());
 describe('Books in the menu', () => {
   it('lists the SRD and PHB as fixed, 2024 books on, 2014 books off', async () => {
     await openMenu(catOf('srd', 'phb', 'au', 'dmg', 'tce'));
-    expect(rows()).toEqual([['SRD', true, true], ['PHB data', true, true], ['Arcana Unleashed', true, false], ['Dungeon Master’s Guide', true, false], ['Heroes of Faerûn · not in your book data', true, false], ['Tasha’s Cauldron of Everything (2014 rules)', false, false], ['Astral Adventurer’s Guide (2014 rules) · not in your book data', false, false], ['Mordenkainen Presents: Monsters of the Multiverse (2014 rules) · not in your book data', false, false], ['Xanathar’s Guide to Everything (2014 rules) · not in your book data', false, false]]);
-    expect(document.body.textContent).toContain('A hidden book isn’t offered. What is already on the sheet stays. Books with 2014 rules are hidden until you tick them.');
+    expect(rows()).toEqual([['SRD', true, true], ['PHB data', true, true], ['Arcana Unleashed', true, false], ['Dungeon Master’s Guide', true, false], ['Heroes of Faerûn · not in your book data', true, false], ['Bolo: HomeBrew (homebrew) · not in your book data', false, false], ['Tasha’s Cauldron of Everything (2014 rules)', false, false], ['Astral Adventurer’s Guide (2014 rules) · not in your book data', false, false], ['Mordenkainen Presents: Monsters of the Multiverse (2014 rules) · not in your book data', false, false], ['Xanathar’s Guide to Everything (2014 rules) · not in your book data', false, false]]);
+    expect(document.body.textContent).toContain('A hidden book isn’t offered. What is already on the sheet stays. Books with 2014 rules and homebrew are hidden until you tick them.');
+  });
+  it('labels a homebrew book', async () => {
+    await openMenu(catOf('srd', 'phb', 'bhb'));
+    expect(rows().find((r) => String(r[0]).startsWith('Bolo'))).toEqual(['Bolo: HomeBrew (homebrew)', false, false]);
   });
   it('says when a book is not in the loaded data', async () => {
     await openMenu(catOf('srd', 'phb', 'au'));

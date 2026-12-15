@@ -6,7 +6,7 @@ import type { ProfCat } from './catalog/names';
 import { canLoad, setHands } from './hands';
 import { fixCreatures } from './creatures';
 import { activeGrants, charLevel, classLevel, dropLinkOnly, hasActiveEffect, highestSlot, INCAPACITATING, inactiveReason, isActive, isEquipped, isOn, LINKED_LISTS, srcKindOfLink, type SourceKind, linkOf, parseLink, sourceLabel, sourceOf, SRC_KINDS } from './links';
-import type { AcEffect, Ability, ArmorKind, CastAbility, Character, ClassRow, Coin, Creature, Die, Concentration, Counter, DefenseKind, Econ, FxState, Grant, HpSnapshot, Item, Linked, Recharge, Resource, Size, Spell, SpeedKind, SpellSort, Tab, Unarmored } from './types';
+import type { AcEffect, Ability, ArmorKind, CastAbility, Character, ClassRow, Coin, Creature, Die, Concentration, Counter, DefenseKind, Econ, FxState, Grant, HpSnapshot, Item, Linked, Recharge, Resource, Sense, Size, Spell, SpeedKind, SpellSort, Tab, Unarmored } from './types';
 
 export const ABILITIES: [Ability, string][] = [
   ['str', 'Strength'], ['dex', 'Dexterity'], ['con', 'Constitution'],
@@ -1135,11 +1135,14 @@ function merged<T extends Linked & { id: string; name: string }>(c: Character, l
   }
   return out;
 }
+// A sense's range as shown: its level table read now, else the stored text.
+export const senseRange = (c: Character, x: Sense): string => (x.rangeV ? num(c, x.rangeV, x) + ' ft' : x.range);
 const sourcesOf = (c: Character, all: Linked[]) => [...new Set(all.map((x) => sourceLabel(c, x)).filter((s): s is string => !!s))];
 // One row per sense name. Ranges compare by their leading number and the longest wins; when any range has no number,
 // the distinct ranges show together rather than guess.
 export function mergedSenses(c: Character): { key: string; name: string; range: string; ids: string[]; sources: string[] }[] {
-  return merged(c, c.senses).map(({ key, first, all }) => {
+  return merged(c, c.senses).map(({ key, first, all: senses }) => {
+    const all = senses.map((x) => ({ ...x, range: senseRange(c, x) }));
     const n = (r: string) => r.match(/^\s*(\d+)/)?.[1];
     // "If you already have Darkvision, its range increases by 60 feet" (Umbral Sight, PHB p.126; also p.55, p.105): a
     // `plus` sense adds to the longest other range, and the first of them gives the range when there is none.
@@ -1220,7 +1223,7 @@ export function addGrants(c: Character, from: string, inputs: GrantInput[]): Cha
   for (const input of inputs) {
     const s = input.spec, id = ids.get(input)!;
     if (s.kind === 'sense') {
-      out.senses = [...out.senses, { id, name: s.name.replace(/\s*\d+\s*ft\.?$/i, '').trim() || s.name, range: num(c, s.range) + ' ft', ...(s.plus ? { plus: true } : {}), ...base, ...common(s) }];
+      out.senses = [...out.senses, { id, name: s.name.replace(/\s*\d+\s*ft\.?$/i, '').trim() || s.name, range: num(c, s.range) + ' ft', ...(s.range && !/^\d+$/.test(s.range) ? { rangeV: s.range } : {}), ...(s.plus ? { plus: true } : {}), ...base, ...common(s) }];
     } else if (s.kind === 'defense') {
       out.defenses = [...out.defenses, { id, kind: s.def!, name: s.target ?? s.name, ...base, ...common(s) }];
     } else if (s.kind === 'resource') {
@@ -1438,7 +1441,7 @@ export function grantChips(c: Character, link: string): Chip[] {
     out.push({ label: label + (counted ? ' (counted)' : ''), ref: { kind, id: x.id }, target, active: why === null, ...(why ? { why } : {}), ...(counted ? { counted } : {}) });
   };
   const mine = <T extends Linked>(list: T[]) => list.filter((x) => x.from === link);
-  for (const x of mine(c.senses)) add(x, 'sense', x.name + ' ' + x.range, { sec: 'sec-senses' });
+  for (const x of mine(c.senses)) add(x, 'sense', x.name + ' ' + senseRange(c, x), { sec: 'sec-senses' });
   for (const x of mine(c.defenses)) add(x, 'defense', DEF_NAMES[x.kind] + ' · ' + x.name, { sec: 'sec-defenses' });
   for (const x of mine(c.spells)) add(x, 'spell', x.name, { tab: 'spells' });
   for (const x of mine(c.feats)) add(x, 'feature', x.name, { tab: 'features' });

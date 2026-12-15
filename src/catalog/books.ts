@@ -7,8 +7,9 @@ import { isLaterBook, SOURCES, type Entry, type Src } from './schema';
 
 export type Books = Record<string, boolean>;
 
-// A pack stored by a newer app can hold a book that an older offline copy has no row for: it counts as hidden.
-const byDefault = (src: Src) => SOURCES[src]?.rules === 2024;
+// A 2024 book is on unless its row says off. A pack stored by a newer app can hold a book that an older offline copy has
+// no row for: it counts as hidden.
+const byDefault = (src: Src) => { const row = SOURCES[src]; return row?.rules === 2024 && !('off' in row); };
 // The SRD and the PHB can't be hidden, whatever is stored.
 export const bookOn = (src: Src, books?: Books): boolean => !isLaterBook(src) || (books?.[src] ?? byDefault(src));
 const booksOf = (e: Entry) => [e.src, ...(e.also ? (e.also.split(',') as Src[]) : [])];

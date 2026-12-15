@@ -169,8 +169,9 @@ function cleanCreature(x: Raw): Creature {
     atk: cleanAtk(atk), conds: isObj(conds) ? Object.fromEntries(Object.entries(conds).filter(([, b]) => typeof b === 'boolean')) as Record<string, boolean> : {}
   } as Creature;
 }
-const cleanSense = ({ desc, plus, ...se }: Sense): Sense =>
-  cleanLinked({ ...texts(se, ['range']), ...(typeof desc === 'string' ? { desc } : {}), ...(typeof plus === 'boolean' ? { plus } : {}) });
+const cleanSense = ({ desc, plus, rangeV, ...se }: Sense): Sense =>
+  cleanLinked({ ...texts(se, ['range']), ...(typeof desc === 'string' ? { desc } : {}), ...(typeof plus === 'boolean' ? { plus } : {}),
+    ...(typeof rangeV === 'string' && isValue(rangeV) ? { rangeV } : {}) });
 // A named section once per id (the first stays); `in` only as a string (fixContainers checks the bag).
 const cleanSections = (list: Section[]): Section[] =>
   list.filter((x, i, all) => typeof x.name === 'string' && x.name.trim() !== '' && all.findIndex((y) => y.id === x.id) === i)

@@ -32,6 +32,11 @@ describe('defaults and stored values', () => {
     expect([bookOn('hof'), bookOn('hof', { hof: false })]).toEqual([true, false]);
     expect([bookOn('mpmm'), bookOn('mpmm', { mpmm: true })]).toEqual([false, true]);
   });
+  it('a homebrew book is off by default, even with other books stored', () => {
+    expect([bookOn('bhb'), bookOn('bhb', { tce: true }), bookOn('bhb', { bhb: true })]).toEqual([false, false, true]);
+    expect(setBook(undefined, 'bhb', true)).toEqual({ bhb: true });
+    expect(setBook({ bhb: true }, 'bhb', false)).toBeUndefined();
+  });
   it('the SRD and the PHB are always on', () => {
     expect([bookOn('srd', { srd: false }), bookOn('phb', { phb: false })]).toEqual([true, true]);
   });
@@ -88,6 +93,11 @@ describe('visibleCatalog', () => {
   it('keeps the traits of a species on the sheet', () => {
     expect(seen({ feats: on('species/mothfolk') })).toEqual(expect.arrayContaining(['species/mothfolk', 'trait/mothfolk/wings']));
   });
+  it('hides a homebrew book’s entries until the book is turned on', () => {
+    const k = catOf([E('species/kite', 'bhb'), E('feat/kite', 'au')]);
+    expect(ids(visibleCatalog(k, blankCharacter()))).toEqual(['feat/kite']);
+    expect(ids(visibleCatalog(k, { ...blankCharacter(), books: { bhb: true } }))).toEqual(['feat/kite', 'species/kite']);
+  });
   it('keeps a hidden book’s spell on the spell list of a class on the sheet only', () => {
     expect(seen({}, { name: 'Witch', clsId: 'class/witch' })).toContain('spell/moth');
     expect(seen({})).not.toContain('spell/moth');
@@ -99,6 +109,12 @@ describe('onlyBooks', () => {
     const k = onlyBooks(cat, undefined, []);
     expect([k.byId.has('feat/gunner'), k.byId.has('feat/au-gift'), k.byId.size]).toEqual([false, true, k.list.length]);
     expect(onlyBooks(cat, { tce: true }, [])).toBe(cat);
+  });
+  it('leaves a homebrew book out until it is turned on', () => {
+    const k = catOf([E('species/kite', 'bhb'), E('feat/kite', 'au')]);
+    const off = onlyBooks(k, undefined, []), on = onlyBooks(k, { bhb: true }, []);
+    expect([ids(off).includes('species/kite'), off.byId.has('species/kite')]).toEqual([false, false]);
+    expect([ids(on).includes('species/kite'), on.byId.has('species/kite')]).toEqual([true, true]);
   });
   it('keeps the spell list of a picked class while the class’s own book is on', () => {
     expect(onlyBooks(cat, undefined, ['class/witch']).byId.has('spell/moth')).toBe(true);
