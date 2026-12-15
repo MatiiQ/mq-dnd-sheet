@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
-import { useState } from 'react';
+import { act, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { mergeCatalog } from '../catalog/merge';
+import srdEntries from '../data/srd/index';
 import type { ClassEntry, Entry, FeatureEntry } from '../catalog/schema';
 import { blankCharacter } from '../defaults';
-import { btn as button, mount, tap, type, unmount } from '../test-dom';
+import { btn as button, label, mount, tap, type, unmount } from '../test-dom';
 import { withClass, withClasses } from '../test-fixtures';
 import type { Character } from '../types';
-import { applyLevel, levelPlan, levelScreens, withLevel, type LevelAnswers, type LevelScreenSpec } from '../levelup';
+import { applyLevel, emptyCharacter, levelPlan, levelScreens, withLevel, type LevelAnswers, type LevelScreenSpec, type Step } from '../levelup';
 import { addFromCatalog } from '../catalog/copy';
 import type { CatalogState } from '../catalog/useCatalog';
 
@@ -190,14 +191,14 @@ describe('LevelUpWizard', () => {
 });
 
 describe('SpellScreen', () => {
-  const spell = (n: string, lvl: number): Entry => ({ id: 'spell/' + n, kind: 'spell', name: n, src: 'srd', desc: '', lvl, school: 'Evocation', time: 'Action', range: 'Self', classes: 'cleric' } as Entry);
-  const scat = mergeCatalog([...entries, spell('light', 0), spell('bless', 1), spell('cure', 1)], null);
-  const show = (kind: 'cantrips' | 'prepare') => {
+  const spell = (n: string, lvl: number, classes = 'cleric'): Entry => ({ id: 'spell/' + n, kind: 'spell', name: n, src: 'srd', desc: '', lvl, school: 'Evocation', time: 'Action', range: 'Self', classes } as Entry);
+  const scat = mergeCatalog([...entries, spell('light', 0), spell('bless', 1), spell('cure', 1), spell('verse', 1, 'bard')], null);
+  const show = (kind: 'cantrips' | 'prepare', over: Partial<Step> = {}, spells: Record<string, string[]> = {}) => {
     const c = withClass({ ...blankCharacter(), maxHp: 10, hp: 10 }, { name: 'Ranger', clsId: 'class/ranger', hd: 10, lvl: 1 }), plan = levelPlan(c, { row: c.classes[0].id }, scat, { flows: {}, spells: {} })!;
-    const step = { key: kind + ':x', kind, title: 'Cleric ' + kind, owed: 2, list: 'cleric', maxLvl: kind === 'cantrips' ? 0 : 1, source: 'From the Cleric table at Cleric level 1.' };
+    const step: Step = { key: kind + ':x', kind, title: 'Cleric ' + kind, owed: 2, list: 'cleric', maxLvl: kind === 'cantrips' ? 0 : 1, source: 'From the Cleric table at Cleric level 1.', ...over };
     const screen: LevelScreenSpec = { kind: 'step', key: step.key, title: step.title, ready: false, step };
     function H() {
-      const [a, setA] = useState<LevelAnswers>({ flows: {}, spells: {} });
+      const [a, setA] = useState<LevelAnswers>({ flows: {}, spells });
       return <LevelScreen cat={scat} c={c} plan={plan} screen={screen} answers={a} set={setA} />;
     }
     mount(<H />);
@@ -215,6 +216,60 @@ describe('SpellScreen', () => {
     show('cantrips');
     expect(heads()).toEqual(['Cantrips']);
     expect([...document.querySelectorAll('.tile-pick .small')][0].textContent!.startsWith('Cantrip')).toBe(true);
+  });
+  const tile = (n: string) => [...document.querySelectorAll('.tile-pick')].find((b) => b.textContent?.startsWith(n));
+  const pickList = (v: string) => act(() => {
+    const sel = label('Spell list') as HTMLSelectElement;
+    sel.value = v;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  it('has no Spell list selector with one list', () => { show('prepare'); expect(label('Spell list')).toBeNull(); });
+  it('a Spell list selector changes the spells shown and keeps the picks of every list', () => {
+    show('prepare', { list: 'bard', lists: ['bard', 'cleric'], owed: 2 });
+    expect([!!tile('verse'), !!tile('bless')]).toEqual([true, false]);
+    tap(tile('verse'));
+    pickList('cleric');
+    expect([!!tile('verse'), !!tile('bless')]).toEqual([false, true]);
+    tap(tile('bless'));
+    expect(document.body.textContent).toContain('2 of 2 chosen');
+    pickList('bard');
+    expect(tile('verse')!.getAttribute('aria-pressed')).toBe('true');
+  });
+  it('a pick the step no longer offers neither counts nor holds a slot', () => {
+    show('prepare', { list: 'bard', owed: 1 }, { 'prepare:x': ['spell/bless'] });   // bless is Cleric-only: its subclass answer changed
+    expect(document.body.textContent).toContain('0 of 1 chosen');
+    tap(tile('verse'));
+    expect(tile('verse')!.getAttribute('aria-pressed')).toBe('true');
+    expect(document.body.textContent).toContain('1 of 1 chosen');
+  });
+});
+
+describe('a Bard 9 → 10 picks a Cleric spell (SRD 5.2.1 Magical Secrets)', () => {
+  it('the spell lands tied to the Bard row with the Bard casting ability', () => {
+    const scat = mergeCatalog(srdEntries, null), hp: LevelAnswers = { flows: {}, spells: {}, hp: { mode: 'fixed', val: 5 } };
+    const start = { ...emptyCharacter(), abil: { ...emptyCharacter().abil, cha: 16 } };
+    let c = applyLevel(start, levelPlan(start, { cls: 'class/bard' }, scat, hp)!, hp, scat).c;
+    while (c.classes[0].lvl < 9) c = applyLevel(c, levelPlan(c, { row: c.classes[0].id }, scat, hp)!, hp, scat).c;
+    const onApply = vi.fn();
+    render(c, onApply, scat);
+    const tiles = () => [...document.querySelectorAll('.tile-pick')];
+    for (let i = 0; i < 20 && !button('Finish'); i++) {
+      const fixed = [...document.querySelectorAll('button.pick-opt')].find((b) => b.textContent?.startsWith('Fixed'));
+      if (fixed) tap(fixed);
+      const sel = document.querySelector('[aria-label="Spell list"]') as HTMLSelectElement | null;
+      if (sel) {
+        act(() => { sel.value = 'cleric'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+        tap(tiles().find((b) => b.textContent?.startsWith('Spiritual Weapon')));
+      } else if (document.body.textContent?.includes(' chosen.')) {
+        for (const t of tiles()) if (button('Next')?.getAttribute('aria-disabled') === 'true' && t.getAttribute('aria-pressed') !== 'true') tap(t);
+      }
+      next();
+    }
+    tap(button('Finish'));
+    const out: Character = onApply.mock.calls[0][0], sw = out.spells.find((s) => s.cid === 'spell/spiritual-weapon');
+    expect(sw?.cls).toBe(out.classes[0].id);
+    expect(sw?.castAb).toBe('cha');
+    expect(out.classes[0].lvl).toBe(10);
   });
 });
 

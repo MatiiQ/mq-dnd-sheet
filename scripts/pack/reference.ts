@@ -5,6 +5,7 @@ import { copyBase } from '../srd/items.ts';
 import { parseClassMd, parseEquipmentMd, parseFeatsMd, parseOriginsMd, parseSpellsMd } from './parse.ts';
 import { parseDmgItemsMd } from './parse-dmg.ts';
 import { parseAuBackgroundsMd, parseAuFeatsMd, parseAuItemsMd, parseAuSpellsMd, parseAuSubclassesMd } from './parse-au.ts';
+import { parseXgeFeatsMd, parseXgeInvocationsMd, parseXgeItemsMd, parseXgeSpellsMd, parseXgeSubclassesMd } from './parse-xge.ts';
 import { parseTceFeatsMd, parseTceItemsMd, parseTceOptionalMd, parseTceOptionsMd, parseTceSpellsMd, parseTceSubclassesMd } from './parse-tce.ts';
 
 export function parseReference(read: (path: string) => string, list: (dir: string) => string[]): Entry[] {
@@ -33,13 +34,27 @@ export function parseReference(read: (path: string) => string, list: (dir: strin
     ...list('tasha/classes/').filter((f) => f.endsWith('.md') && f !== 'artificer.md').sort().flatMap((f) => {
       const path = `tasha/classes/${f}`, cls = f.slice(0, -'.md'.length);
       try { const md = read(path); return [...parseTceOptionalMd(md, cls), ...parseTceOptionsMd(md, cls), ...parseTceSubclassesMd(md, cls).flat()]; } catch (e) { throw new Error(`${path}: ${e instanceof Error ? e.message : e}`); }
-    })
+    }),
+    // Xanathar's Guide to Everything (chapters 1 to 3): spells, racial feats, common magic items, subclasses, invocations.
+    ...parseXgeSpellsMd(read('xanathar/07-spells.md')),
+    ...parseXgeFeatsMd(read('xanathar/03-racial-feats.md')),
+    ...parseXgeItemsMd(read('xanathar/06-magic-items.md')),
+    ...xgeSubclasses(read),
+    ...parseXgeInvocationsMd(read('xanathar/01-subclasses-b.md'))
   ];
+}
+
+// Xanathar's subclasses (chapter 1), from both files, with the parse error naming its file.
+function xgeSubclasses(read: (path: string) => string): Entry[] {
+  return ['a', 'b'].flatMap((p) => {
+    const path = `xanathar/01-subclasses-${p}.md`;
+    try { return parseXgeSubclassesMd(read(path)).flat(); } catch (e) { throw new Error(`${path}: ${e instanceof Error ? e.message : e}`); }
+  });
 }
 
 // Books whose entries parseReference reads. The audit's coverageChecks counts only these: a book that is all authored
 // entries has no parser that could stop working.
-export const PARSED: Src[] = ['srd', 'phb', 'au', 'dmg', 'tce'];
+export const PARSED: Src[] = ['srd', 'phb', 'au', 'dmg', 'tce', 'xge'];
 
 // A later book's entry that an earlier book or the SRD has under another name: its id → the id that is kept.
 const REPRINT_OF: Record<string, string> = {
@@ -47,6 +62,8 @@ const REPRINT_OF: Record<string, string> = {
   'subclass/monk/way-of-mercy': 'subclass/monk/warrior-of-mercy',
   'subclass/sorcerer/aberrant-mind': 'subclass/sorcerer/aberrant-sorcery',
   'subclass/sorcerer/clockwork-soul': 'subclass/sorcerer/clockwork-sorcery',
+  // Xanathar's patron, which the 2024 PHB renamed.
+  'subclass/warlock/the-celestial': 'subclass/warlock/celestial-patron',
   // The DMG's magic items that the SRD 5.2.1 prints without the name of their maker.
   'item/apparatus-of-kwalish': 'item/apparatus-of-the-crab',
   'item/daerns-instant-fortress': 'item/instant-fortress',

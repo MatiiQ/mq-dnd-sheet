@@ -4,7 +4,7 @@
 // until Finish.
 import { useState, type ReactNode } from 'react';
 import { visibleCatalog } from '../catalog/books';
-import { blocksPick, choicesOf, poolOptions, type PoolOption } from '../catalog/copy';
+import { blocksPick, choicesOf, poolOptions, titled, type PoolOption } from '../catalog/copy';
 import { togglePick, type FlowAnswers } from '../catalog/flow';
 import { entriesOf, type Catalog } from '../catalog/merge';
 import type { ChoiceSpec, ClassEntry } from '../catalog/schema';
@@ -314,32 +314,46 @@ function AsiScreen({ cat, raised, step, value, onChange }: { cat: Catalog; raise
   );
 }
 
-// New cantrips or spells to prepare: the class's list up to the highest level it prepares on its own (PHB p.45),
-// grouped by level, with a search above 12.
+// New cantrips or spells to prepare: the class's list, and the lists a feature adds (one shown at a time), up to the
+// highest level it prepares on its own (PHB p.45), grouped by level, with a search above 12.
 function SpellScreen({ cat, step, value, onChange }: { cat: Catalog | null; step: Step; value: string[]; onChange: (ids: string[]) => void }) {
   const { c } = useSheet();
   const [query, setQuery] = useState('');
+  const lists = step.lists ?? [step.list ?? ''];
+  // The state carries over to the next spell step, so a list that step doesn't offer falls back to its own.
+  const [pickedList, setList] = useState(lists[0]);
+  const list = lists.includes(pickedList) ? pickedList : lists[0];
   const spells = levelSpellOptions(cat, c, step);
+  // Only picks the step still offers count and hold a slot (a subclass answer that changed drops its list).
+  const offered = new Set(spells.map((e) => e.id)), chosen = value.filter((id) => offered.has(id));
+  const onList = lists.length > 1 ? spells.filter((e) => e.classes.split(',').includes(list)) : spells;
   const q = normName(query);
-  const shown = q ? spells.filter((e) => normName(e.name).includes(q)) : spells;
-  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : value.length < (step.owed ?? 0) ? [...value, id] : value);
+  const shown = q ? onList.filter((e) => normName(e.name).includes(q)) : onList;
+  const toggle = (id: string) => onChange(chosen.includes(id) ? chosen.filter((x) => x !== id) : chosen.length < (step.owed ?? 0) ? [...chosen, id] : chosen);
   const levels = [...new Set(shown.map((e) => e.lvl))].sort((x, y) => x - y);
   return (
     <div className="col gap-8">
       <h3 className="block-title">{step.title}</h3>
       {step.source && <span className="small">{step.source}</span>}
       {step.warn && <span className="small">{step.warn}</span>}
-      <span className="muted">{value.length} of {step.owed} chosen. You can also add spells later in the Spells tab.</span>
+      <span className="muted">{chosen.length} of {step.owed} chosen. You can also add spells later in the Spells tab.</span>
+      {lists.length > 1 && (
+        <label className="field">Spell list
+          <select className="input" aria-label="Spell list" value={list} onChange={(e) => setList(e.target.value)}>
+            {lists.map((k) => <option key={k} value={k}>{cat?.byId.get('class/' + k)?.name ?? titled(k)}</option>)}
+          </select>
+        </label>
+      )}
       {spells.length > 12 && <input type="search" className="input" aria-label="Search the spells" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />}
       {levels.map((l) => {
-        // Counted over every spell of the level, never the filtered ones: a search must not hide the count.
-        const k = spells.filter((e) => e.lvl === l && value.includes(e.id)).length;
+        // Counted over every offered spell of the level (all lists), never the filtered ones: a search must not hide the count.
+        const k = spells.filter((e) => e.lvl === l && chosen.includes(e.id)).length;
         return (
         <div key={l} className="col gap-6">
           <h4 className="block-title">{l === 0 ? 'Cantrips' : `Level ${l} spells`}{k ? ` · ${k} chosen` : ''}</h4>
           <div className="tile-grid">
             {shown.filter((e) => e.lvl === l).map((e) => (
-              <ChoiceTile key={e.id} title={e.name} src={e.src} selected={value.includes(e.id)} onSelect={() => toggle(e.id)}
+              <ChoiceTile key={e.id} title={e.name} src={e.src} selected={chosen.includes(e.id)} onSelect={() => toggle(e.id)}
                 meta={[e.lvl === 0 ? 'Cantrip' : 'Level ' + e.lvl, e.school, e.time, e.range, e.conc && 'Concentration', e.ritual && 'Ritual'].filter(Boolean).join(' · ')}
                 {...descTile(e.desc, e.higher)} />
             ))}

@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import { isCountable } from '../catalog/copy';
-import { catalogId, DAMAGE_TYPES, grantErrors, type GrantKind, type GrantSpec } from '../catalog/schema';
+import { catalogId, CLASS_SLUGS, DAMAGE_TYPES, grantErrors, type GrantKind, type GrantSpec } from '../catalog/schema';
 import type { SourceKind } from '../links';
 import { ABILITIES, SIZES, SKILLS, findUnlinked, newId, type GrantInput } from '../logic';
 import { useSheet } from '../sheet';
@@ -25,7 +25,7 @@ export const GRANT_KINDS: [GrantKind, string][] = [
   ['unarmed', 'Unarmed Strike'], ['atkBonus', 'Attack bonus'], ['dmgBonus', 'Damage bonus'], ['lightExtra', 'Light weapon extra attack'],
   ['atkAbil', 'Attack ability'], ['crit', 'Critical hit range'],
   ['spellAtk', 'Spell attack bonus'], ['spellDc', 'Spell save DC bonus'], ['checkAdv', 'Advantage on checks'], ['aura', 'Aura'],
-  ['tempHp', 'Temporary HP when switched on']
+  ['tempHp', 'Temporary HP when switched on'], ['lists', 'Spell lists for a class']
 ];
 const WEAPON_FIELDS = [v('val', 'Bonus'), sel('wrange', 'Weapon', RANGE), sel('amode', 'Attack', RANGE), t('prop', 'Weapon property'), t('weapon', 'Weapon name'), b('oneHand', 'One-handed only')];
 export const GRANT_FIELDS: Record<GrantKind, FieldDef[]> = {
@@ -61,6 +61,7 @@ export const GRANT_FIELDS: Record<GrantKind, FieldDef[]> = {
   spellDc: [v('val', 'Bonus')],
   aura: [v('range', 'Range (ft)'), t('note', 'Affects'), b('incap', 'Ends while Incapacitated')],
   tempHp: [v('val', 'Temporary HP'), t('note', 'Also (e.g. under Bless)')],
+  lists: [sel('target', 'Class', CLASS_SLUGS.map((k) => [k, k[0].toUpperCase() + k.slice(1)])), t('list', 'Lists to add, e.g. cleric,wizard'), b('lvlOnly', 'Leveled spells only')],
   checkAdv: [t('target', 'Skill or ability'), sel('adv', 'Kind', [['adv', 'Advantage'], ['dis', 'Disadvantage']]), b('always', 'Always applies'), t('note', 'When (e.g. relies on sight)')]
 };
 import { LINKABLE } from '../catalog/flow';

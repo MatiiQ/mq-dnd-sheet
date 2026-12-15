@@ -500,6 +500,18 @@
       }
     ]
   },
+  "feature/bard/magical-secrets": {
+    "grants": [
+      {
+        "id": "g1",
+        "kind": "lists",
+        "name": "Magical Secrets: Cleric, Druid and Wizard spells",
+        "target": "bard",
+        "list": "cleric,druid,wizard",
+        "lvlOnly": true
+      }
+    ]
+  },
   "feature/bard/superior-inspiration": {
     "grants": [
       {

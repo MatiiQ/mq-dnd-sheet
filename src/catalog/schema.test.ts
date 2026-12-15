@@ -70,7 +70,7 @@ describe('validateEntry', () => {
       trait, feature, wood, order, feat, spell, orb, venom, itemN,
       { ...venom, grants: [{ id: 'g1', kind: 'spell', name: 'x', spell: 'spell/fireball', dc: '15', atkB: '7', chg: 1, chgMax: 3, castLvl: 5 }] },
       { ...wood, of: 'trait/elf/elven-lineage' }, { ...feature, again: '8,12,16' }, { ...feature, optional: true },
-      { ...feat, prereq: 'lvl>=4;feature=spellcasting|pact-magic' }, { ...feat, prereq: 'lvl>=4;armor=heavy;str>=13' }, { ...feat, prereq: 'prof=martial' },
+      { ...feat, prereq: 'lvl>=4;feature=spellcasting|pact-magic' }, { ...feat, prereq: 'lvl>=4;armor=heavy;str>=13' }, { ...feat, prereq: 'prof=martial' }, { ...feat, prereq: 'species=elf|eladrin|sea-elf' }, { ...feat, prereq: 'species=dwarf|duergar|small' },
       ...[20, 25, 30].map((cap) => ({ ...feature, grants: [{ ...abil, cap }] })),
       { ...feature, grants: [ek] }, { ...trait, grants: [{ id: 'g1', kind: 'speed', name: 'x', mode: 'climb', val: 'walk' }] },
       { ...feature, grants: [{ id: 'g1', kind: 'action', name: 'Woe', econ: 'reaction', dice: '-1d6' }] },
@@ -87,6 +87,8 @@ describe('validateEntry', () => {
   it('refuses a malformed entry', () => {
     const bad: [string, unknown][] = [
       ['id off the rule', { ...trait, id: 'darkvision' }],
+      ['species without a slug', { ...feat, prereq: 'species=' }],
+      ['species with a space', { ...feat, prereq: 'species=sea elf' }],
       ['unknown grant kind', { ...trait, grants: [{ id: 'g1', kind: 'glow', name: 'x' }] }],
       ['regain on the recharge', { ...trait, grants: [{ id: 'g1', kind: 'resource', name: 'x', max: '2', recharge: 'short', regain: '1', regainOn: 'short' }] }],
       ['repeats out of order', { ...feature, again: '8,4' }],
@@ -239,6 +241,17 @@ describe('needAura and needHand on a catalog grant', () => {
   it('accepts needAura, refuses needHand on a feat', () => {
     expect(feature({ needHand: true })).not.toEqual([]);
     expect(feature({ needAura: 'feature/paladin/aura-of-protection' })).toEqual([]);
+  });
+});
+describe('lists grant', () => {
+  const feature = { id: 'feature/bard/x', kind: 'feature', name: 'X', src: 'srd', desc: '', cls: 'bard', lvl: 10, grants: [] };
+  it('a lists grant names a class and the class lists it adds', () => {
+    const f = (g: object) => validateEntry({ ...feature, grants: [{ id: 'g1', kind: 'lists', name: 'Magical Secrets', ...g }] } as never);
+    expect(f({ target: 'bard', list: 'cleric,druid,wizard', lvlOnly: true })).toEqual([]);
+    expect(f({ target: 'sorcerer', list: 'cleric' })).toEqual([]);
+    expect(f({ target: 'bard', list: 'cleric,artificer' }).join()).toMatch(/list/);
+    expect(f({ target: 'kite', list: 'cleric' }).join()).toMatch(/target/);
+    expect(f({ list: 'cleric' }).join()).toMatch(/target/);
   });
 });
 

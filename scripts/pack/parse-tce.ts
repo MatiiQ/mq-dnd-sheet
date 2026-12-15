@@ -5,14 +5,16 @@
 import { catalogId, DAMAGE_TYPES, slug, type FeatEntry, type FeatureEntry, type ItemEntry, type SpellEntry, type SubclassEntry } from '../../src/catalog/schema.ts';
 import { ab, atkOrSave, blocks, clean, DAMAGE, fields, named, none, plain, prereqMd, table, under } from './parse.ts';
 
-const upper = (s: string) => s[0].toUpperCase() + s.slice(1);
-const join = (lines: (string | undefined)[]) => lines.filter(Boolean).join('\n');
+export const upper = (s: string) => s[0].toUpperCase() + s.slice(1);
+export const join = (lines: (string | undefined)[]) => lines.filter(Boolean).join('\n');
 
 // ---- Spells (TCE p.105–117) ----
 
 const LEVEL = /^(?:(\d)(?:st|nd|rd|th)-level (\w+)|(\w+) cantrip)$/;
 const SPELL_FIELDS = ['Level/School', 'Classes', 'Casting Time', 'Range', 'Components', 'Duration', 'Effect'];
-const DAMAGE_ANY_CASE = new RegExp(DAMAGE.source, 'i');
+export const DAMAGE_ANY_CASE = new RegExp(DAMAGE.source, 'i');
+// "1 bonus action" → "Bonus Action": the catalog's spelling, which econOf reads.
+export const castTime = (t: string) => t.replace(/^1 (bonus action|action|reaction)/, (_, x: string) => x.split(' ').map(upper).join(' '));
 export function parseTceSpellsMd(md: string): SpellEntry[] {
   const all = blocks(md), out: SpellEntry[] = [];
   const summon = all.find((b) => b.title === 'Shared summon rules');
@@ -38,7 +40,7 @@ export function parseTceSpellsMd(md: string): SpellEntry[] {
         id: catalogId('spell', b.title), kind: 'spell', name: b.title, src: 'tce',
         desc: join([...(shared ? plain(summon!.lines) : []), effect, ...plain(b.lines.filter((l) => !/^- \*\*.+?:\*\*/.test(l))),
           upgrade && `Cantrip Upgrade: ${upgrade}`, higher && `Higher Levels: ${higher}`]),
-        lvl, school: upper(ls[2] ?? ls[3]), classes, time: f['Casting Time'].replace(/^1 (bonus action|action|reaction)/, (_, t: string) => t.split(' ').map(upper).join(' ')),
+        lvl, school: upper(ls[2] ?? ls[3]), classes, time: castTime(f['Casting Time']),
         range: f.Range, comp: f.Components, dur: f.Duration, conc: /^Concentration/.test(f.Duration), ritual: false, fx: dmg ? 'damage' : 'other'
       };
       if (!byWeapon) Object.assign(e, atkOrSave(effect));

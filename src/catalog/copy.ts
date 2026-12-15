@@ -1,7 +1,7 @@
 // Copying catalog entries onto a character, and the custom forms that build the same fields by hand. Pure functions:
 // the pickers and forms call them, then save through update().
 import { linkOf, srcKindOfLink } from '../links';
-import { ABILITIES, addGrants, charLevel, levelIn, capital, detectArmor, effScore, hasProf, maxFields, maxKindOf, maxOf, newId, normName, num, parseWeight, profList, regainEvent, SKILLS, skillLevel, type GrantInput, type MaxKind } from '../logic';
+import { ABILITIES, addGrants, charLevel, levelIn, capital, detectArmor, effScore, hasProf, maxFields, maxKindOf, maxOf, newId, normName, num, parseWeight, profList, regainEvent, sizeOf, SKILLS, skillLevel, type GrantInput, type MaxKind } from '../logic';
 import type { AcEffect, Ability, ArmorKind, Character, ClassRow, Feature, FeatureGroup, Item, Linked, Recharge, Size, Spell, SrcKind } from '../types';
 import { entriesOf, type Catalog } from './merge';
 import { slug, type BackgroundEntry, type ChoiceSpec, type ClassEntry, type Entry, type Spec, type FeatEntry, type FeatureEntry, type GrantSpec, type ItemEntry, type ProfEntry, type RuleEntry, type SpellEntry, type SpellPart, type TraitEntry } from './schema';
@@ -403,7 +403,7 @@ export function poolOptions(cat: Catalog, c: Character, pool: string, picks: Rec
     case 'feat':
       // feat:any: "another feat you qualify for" names no category, so any counts (PHB p.199). Unmet feats stay
       // selectable, marked; a taken feat is marked and can't be picked (blocksPick); a repeatable feat is never "on the sheet".
-      return (filter === 'any' ? entriesOf(cat, 'feat') : filtered(entriesOf(cat, 'feat'), filter, ['cat'])).map((e) => {
+      return (filter === 'any' ? entriesOf(cat, 'feat') : filtered(entriesOf(cat, 'feat'), filter, ['cat', 'id'])).map((e) => {
         const { missing } = prereqMet(c, e.prereq, adding);
         return { ...ent(e, !e.repeat && hasFeature(c, e)), ...(missing.length ? { unmet: missing } : {}) };
       }).sort(byName);
@@ -432,8 +432,25 @@ export function poolOptions(cat: Catalog, c: Character, pool: string, picks: Rec
       const list = filter === 'any' ? tools : tools.filter((e) => filter.split('|').some((g) => TOOL_GROUPS[g]?.includes(e.id)));
       return list.map((e) => prof('tool', e)).sort(byName);
     }
-    case 'weapon':
-      return filter === 'any' ? profsOf(cat, 'weapon').filter((e) => !WEAPON_CATEGORIES.includes(e.id)).map((e) => ({ value: e.name, label: e.name, entry: e })) : [];
+    case 'weapon': {
+      const all = profsOf(cat, 'weapon').filter((e) => !WEAPON_CATEGORIES.includes(e.id));
+      if (filter === 'any') return all.map((e) => ({ value: e.name, label: e.name, entry: e }));
+      // The Kensei and Hex Warrior picks (XGE p.34, p.55): melee, ranged, no<property>, -<weapon> left out, +<weapon> added
+      // whatever the rest says. Firearms are left out by name, because the 2014 rule predates them.
+      const ts = filter.split(';');
+      if (!ts.every((t) => /^(melee|ranged|[+-][a-z0-9-]+)$/.test(t) || (t.startsWith('no') && (WEAPON_PROPS as readonly string[]).includes(t.slice(2))))) return [];
+      const plus = ts.filter((t) => t[0] === '+').map((t) => t.slice(1)), minus = ts.filter((t) => t[0] === '-').map((t) => t.slice(1));
+      const fits = (e: ProfEntry) => {
+        const sl = slug(e.name), it = cat.byId.get('item/' + sl);
+        if (plus.includes(sl)) return true;
+        if (minus.includes(sl) || it?.kind !== 'item') return false;
+        const props = it.props ? it.props.split(',') : [];
+        return ts.every((t) => (t === 'melee' || t === 'ranged' ? it.wrange === t : t.startsWith('no') ? !props.includes(t.slice(2)) : true));
+      };
+      // shortcut: a weapon already picked on another Kensei feature is only marked, not blocked; block it if players pick twice by mistake
+      const picked = new Set(c.grants.filter((g) => g.kind === 'atkAbil').flatMap((g) => (g.weapons ?? '').split(',').map((w) => slug(w))));
+      return all.filter(fits).map((e) => ({ value: e.name, label: e.name, entry: e, ...(picked.has(slug(e.name)) ? { taken: true } : {}) }));
+    }
     case 'ability':
       return words.filter((k) => k in ABILITY_NAME).map((k) => ({ value: k, label: ABILITY_NAME[k as Ability] }));
     case 'list':
@@ -596,6 +613,8 @@ export function optDesc(entry: Entry, choice: ChoiceSpec, opt: string): string {
   return text + also;
 }
 export const titled = (s: string) => s.split(/[-\s]/).map(capital).join(' ');
+// Species names titled() gets wrong.
+const SPECIES_NAME: Record<string, string> = { 'shadar-kai': 'Shadar-kai' };
 // cls: an option's class (an invocation's level is the Warlock level); without it, the character level.
 export function prereqMet(c: Character, prereq: string | undefined, adding: Entry[] = [], cls?: string): { ok: boolean; missing: string[] } {
   const missing: string[] = [];
@@ -611,6 +630,15 @@ export function prereqMet(c: Character, prereq: string | undefined, adding: Entr
         // Fighting Initiate gives one style itself, so it counts only while that is picked, not once on the sheet (TCE p.80).
         adding.some((e) => e.id.endsWith('/' + sl) || (sl === 'fighting-style' && e.id === 'feat/fighting-initiate'));
       if (!slugs.some(has)) missing.push(`${slugs.map(titled).join(' or ')} feature`);
+    } else if ((m = /^species=(.+)$/.exec(t))) {
+      // A racial feat's race: the 2024 species and the kin that count as it. small: Squat Nimbleness asks for a Dwarf or a
+      // Small race (XGE p.75). A species typed by hand counts, as feature= counts a row's name.
+      const slugs = m[1].split('|'), typed = slug(c.ch.species ?? '');
+      const has = (sl: string) => (sl === 'small' ? sizeOf(c) === 'small' : typed === sl || c.feats.some((f) => f.cid === 'species/' + sl));
+      if (!slugs.some(has)) {
+        const names = slugs.map((sl) => (sl === 'small' ? 'a Small species' : SPECIES_NAME[sl] ?? titled(sl)));
+        missing.push(names.length > 1 ? names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1] : names[0]);
+      }
     } else if ((m = /^armor=(\w+)$/.exec(t))) {
       if (!hasProf(c, 'armor', ARMOR_PROF[m[1]] ?? m[1])) missing.push(`${ARMOR_PROF[m[1]] ?? m[1]} training`);
     } else if (t === 'prof=martial') {
