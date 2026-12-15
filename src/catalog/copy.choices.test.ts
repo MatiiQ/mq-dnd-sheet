@@ -6,7 +6,7 @@ import { effScore, skillLevel } from '../logic';
 import type { Character, ClassRow } from '../types';
 import { entriesOf, mergeCatalog } from './merge';
 import type { ClassEntry, Entry, FeatureEntry, SpellEntry } from './schema';
-import { featBenefits, firstSentence, optDesc, atLevel, choiceActive, featureName, addFromCatalog, featureCandidates, countedDefault, choicesOf, classIdOf, matchId, subclassIdOf, type AddChoices, freeText, missingPicks, needed, optionGroups, poolOptions, prereqMet, resolveChoices, validPicks } from './copy';
+import { blocksPick, featBenefits, firstSentence, optDesc, atLevel, choiceActive, featureName, addFromCatalog, featureCandidates, countedDefault, choicesOf, classIdOf, matchId, subclassIdOf, type AddChoices, freeText, missingPicks, needed, optionGroups, poolOptions, prereqMet, resolveChoices, validPicks } from './copy';
 
 const cat = mergeCatalog(srdEntries, null);
 // ---- Choices and prerequisites ----
@@ -190,6 +190,24 @@ describe('resolveChoices', () => {
 describe('prereqMet', () => {
   const ilyra = sampleCharacter();
   const named = (name: string, cid?: string): Character => ({ ...blankCharacter(), feats: [{ id: 'x', g: 'class', name, desc: '', ...(cid ? { cid } : {}) }] });
+  it('species= is met by a species on the sheet, and small by a Small size (XGE p.73–75)', () => {
+    const elfish = 'species=elf|eladrin|sea-elf|shadar-kai|astral-elf';
+    expect(prereqMet(named('Eladrin', 'species/eladrin'), elfish).ok).toBe(true);
+    expect(prereqMet(named('Human', 'species/human'), elfish)).toEqual({ ok: false, missing: ['Elf, Eladrin, Sea Elf, Shadar-kai or Astral Elf'] });
+    const squat = 'species=dwarf|duergar|small';
+    expect(prereqMet({ ...named('Human', 'species/human'), size: 'small' }, squat).ok).toBe(true);
+    expect(prereqMet({ ...named('Human', 'species/human'), size: 'medium' }, squat)).toEqual({ ok: false, missing: ['Dwarf, Duergar or a Small species'] });
+    expect(prereqMet(named('Dwarf', 'species/dwarf'), squat).ok).toBe(true);
+  });
+  it('species= reads a species typed by hand', () => {
+    const typed = (species: string): Character => ({ ...blankCharacter(), ch: { ...blankCharacter().ch, species } });
+    expect(prereqMet(typed('Sea Elf'), 'species=elf|sea-elf').ok).toBe(true);
+    expect(prereqMet(typed('Human'), 'species=elf|sea-elf').ok).toBe(false);
+  });
+  it('a lineage feat needs that 2024 Elf lineage (XGE p.74)', () => {
+    expect(prereqMet(named('Drow', 'trait/elf/drow'), 'feature=drow').ok).toBe(true);
+    expect(prereqMet(named('Wood Elf', 'trait/elf/wood-elf'), 'feature=drow').ok).toBe(false);
+  });
   it('reads features by catalog id, or by name when they have none', () => {
     expect(prereqMet(ilyra, 'feature=spellcasting').ok).toBe(true);
     expect(prereqMet(ilyra, 'feature=fighting-style').ok).toBe(true);
@@ -506,3 +524,38 @@ describe('repeated picks become one grant', () => {
   });
 });
 
+
+describe('weapon pool filters', () => {
+  const names = (pool: string, c: Character = blankCharacter()) => poolOptions(cat, c, pool, {}).map((o) => o.value);
+  it('melee;noheavy offers no Heavy and no ranged weapon (XGE p.34)', () => {
+    const n = names('weapon:melee;noheavy');
+    expect(n).toContain('Longsword'); expect(n).toContain('Dagger');
+    expect(n).not.toContain('Greatsword'); expect(n).not.toContain('Lance'); expect(n).not.toContain('Shortbow');
+  });
+  it('+longbow adds the Longbow although it is Heavy; -musket and -pistol leave the firearms out', () => {
+    const n = names('weapon:ranged;noheavy;-musket;-pistol;+longbow');
+    expect(n).toContain('Longbow'); expect(n).toContain('Shortbow'); expect(n).not.toContain('Heavy Crossbow'); expect(n).not.toContain('Dagger');
+    expect(n).not.toContain('Musket'); expect(n).not.toContain('Pistol');
+    expect(names('weapon:ranged;noheavy')).toContain('Pistol');   // the firearms are only out where a pool says so
+    expect(names('weapon:ranged;-longbow;+longbow')).toContain('Longbow');   // + wins over -
+  });
+  it('notwo-handed leaves out Two-Handed weapons (XGE p.55)', () => {
+    const n = names('weapon:notwo-handed;-pistol');
+    expect(n).not.toContain('Greataxe'); expect(n).not.toContain('Pistol'); expect(n).toContain('Longsword');
+  });
+  it('any is unchanged, an unknown word offers nothing', () => {
+    expect(names('weapon:any').length).toBeGreaterThan(30);
+    expect(names('weapon:kite')).toEqual([]);
+    expect(names('weapon:nokite')).toEqual([]);
+  });
+  it('a weapon an atkAbil grant already names is marked taken; one merely proficient is not', () => {
+    const c: Character = { ...blankCharacter(), profs: [{ id: 'p1', cat: 'weapon', name: 'Dagger' }],
+      grants: [{ id: 'g1', kind: 'atkAbil', name: 'Kensei Weapon', ab: 'dex', weapons: 'Longsword', from: 'feature:x' }] };
+    const opts = poolOptions(cat, c, 'weapon:melee;noheavy', {}), o = (n: string) => opts.find((x) => x.value === n)!;
+    expect([o('Longsword').taken, o('Dagger').taken]).toEqual([true, undefined]);
+    expect(blocksPick('Longsword', { option: o('Longsword') })).toBe(false);
+    expect(poolOptions(cat, c, 'weapon:any', {}).some((x) => x.taken)).toBe(false);
+  });
+});
+it('a feat pool narrowed by id (XGE p.15)', () =>
+  expect(poolOptions(cat, blankCharacter(), 'feat:cat=style;id=feat/archery|feat/two-weapon-fighting', {}).map((o) => o.value)).toEqual(['feat/archery', 'feat/two-weapon-fighting']));

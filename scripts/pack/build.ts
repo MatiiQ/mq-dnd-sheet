@@ -2,11 +2,12 @@
 // device from the menu, and reference/build/check-phrases.json for the pre-push PHB check. Run from the repo root: npm run pack.
 // Nothing here may write under the repo: the pack is PHB data.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import type { Entry } from '../../src/catalog/schema.ts';
+import type { Entry, FeatureEntry } from '../../src/catalog/schema.ts';
 import { applyOverlay, bookOverlays, type Overlay } from '../lib/overlay.ts';
 import { normText } from '../lib/text.ts';
 import { checkEntries } from '../lib/write.ts';
 import { parseClassTablesMd } from './parse.ts';
+import { checkSheetNotes } from './parse-xge.ts';
 import { buildReference, checkRefs } from './reference.ts';
 
 const app = new URL('../../', import.meta.url);
@@ -22,6 +23,8 @@ for (const src of new Set(reprints.map((r) => r.entry.src))) {
   const of = reprints.filter((r) => r.entry.src === src);
   console.log(`reprints ${src}: ${of.length} dropped: ${of.map((r) => r.entry.id + (r.of ? ` → ${r.of}` : '')).join(', ')}`);
 }
+// Xanathar's sheet notes span two files, so they are checked here, on the real files, kept and dropped features alike.
+checkSheetNotes([...all, ...reprints.map((r) => r.entry)].filter((e): e is FeatureEntry => e.kind === 'feature' && e.src === 'xge'));
 // The overlays: grants, fields, replace: true.
 const overlays = jsonFiles(ref('authored/')).map((u): [string, Overlay] => [u.pathname.split('/').pop()!, JSON.parse(read(u))]);
 const entries = applyOverlay(all, bookOverlays(overlays, all));

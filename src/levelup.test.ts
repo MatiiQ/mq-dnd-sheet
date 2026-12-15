@@ -7,7 +7,7 @@ import { laterLevel } from './links';
 import { abilityMod, hdSpent, longRest, maxHpOf, removeRef } from './logic';
 import { migrate } from './migrate';
 import { visibleCatalog } from './catalog/books';
-import { addFromCatalog, poolOptions } from './catalog/copy';
+import { addFromCatalog, choicesOf, poolOptions } from './catalog/copy';
 import { blankCharacter } from './defaults';
 import type { Character } from './types';
 import { noIds, withClass } from './test-fixtures';
@@ -899,5 +899,98 @@ describe('optional class features', () => {
     const c = addFromCatalog(levelTo(ranger1(), 'class/ranger', 2), cat, trick, { picks: {}, counted: {}, links: {} });
     const waits = (x: Character) => laterLevel(x, x.feats.find((f) => f.cid === trick.id)!);
     expect([waits(c), waits(undoLevel(c))]).toEqual([0, 2]);
+  });
+});
+
+describe('spell steps with other class lists', () => {
+  const catSrd = mergeCatalog(srdEntries, null);
+  const bard = (n: number) => {
+    let b = applyLevel(fresh({ cha: 16 }), levelPlan(fresh({ cha: 16 }), { cls: 'class/bard' }, catSrd, fixed())!, fixed(), catSrd).c;
+    while (b.classes[0].lvl < n) b = applyLevel(b, levelPlan(b, { row: b.classes[0].id }, catSrd, fixed())!, fixed(), catSrd).c;
+    return b;
+  };
+  it('Bard 9 prepares from the Bard list only', () => {
+    const b = bard(8), p = levelPlan(b, { row: b.classes[0].id }, catSrd)!;
+    expect(p.steps.find((s) => s.kind === 'prepare')?.lists).toEqual(['bard']);
+  });
+  it('Bard 10 prepares from Bard, Cleric, Druid and Wizard; its cantrips stay Bard (SRD 5.2.1 Magical Secrets)', () => {
+    const b = bard(9), p = levelPlan(b, { row: b.classes[0].id }, catSrd)!;
+    const prep = p.steps.find((s) => s.kind === 'prepare')!, can = p.steps.find((s) => s.kind === 'cantrips')!;
+    expect(prep.lists).toEqual(['bard', 'cleric', 'druid', 'wizard']);
+    expect(levelSpellOptions(catSrd, b, prep).map((e) => e.id)).toContain('spell/spiritual-weapon');   // Cleric only
+    expect(can.lists).toEqual(['bard']);   // the SRD Bard gains a cantrip at 10 (1:2,4:3,10:4)
+  });
+
+  // A hand-made Sorcerer whose subclass adds the Cleric list (shaped like a Divine Soul; invented names).
+  const lists = (lvlOnly: boolean): Entry[] => [
+    cls('Sorcerer', 6, { primary: 'cha', ...tables('class/sorcerer'), cantrips: '1:4,3:5' }),
+    feat('sorcerer', 'sorcerer-subclass', 3, { grants: [{ kind: 'choice', id: 'sub', name: 'Subclass', pick: 1, pool: 'subclass:cls=sorcerer' }] }),
+    sub('sorcerer', 'soul'), sub('sorcerer', 'plain'),
+    feat('sorcerer', 'soul/magic', 3, { sub: 'soul', grants: [{ id: 'g1', kind: 'lists', name: 'Cleric list', target: 'sorcerer', list: 'cleric', ...(lvlOnly ? { lvlOnly: true } : {}) }] }),
+    ...([['kite', 0, 'cleric'], ['rain', 1, 'cleric'], ['spark', 1, 'sorcerer']] as const)
+      .map(([n, lvl, classes]) => ({ id: 'spell/' + n, kind: 'spell', name: n, src: 'srd', desc: '', lvl, school: 'x', time: 'Action', range: 'Self', classes }) as Entry)
+  ];
+  const prepKey = 'prepare:class/sorcerer@3';
+  const sorc2 = (lc: ReturnType<typeof mergeCatalog>) => {
+    let c = applyLevel(fresh({ cha: 16 }), levelPlan(fresh({ cha: 16 }), { cls: 'class/sorcerer' }, lc, fixed())!, fixed(), lc).c;
+    c = applyLevel(c, levelPlan(c, { row: c.classes[0].id }, lc, fixed())!, fixed(), lc).c;
+    return c;
+  };
+  it('a lists grant without lvlOnly widens the cantrips step too', () => {
+    for (const lvlOnly of [false, true]) {
+      const lc = mergeCatalog(lists(lvlOnly), null), c = sorc2(lc);
+      const p = levelPlan(c, { row: c.classes[0].id }, lc, fixed({ sub: 'subclass/sorcerer/soul' }))!;
+      expect(p.steps.find((s) => s.kind === 'prepare')?.lists).toEqual(['sorcerer', 'cleric']);
+      expect(p.steps.find((s) => s.kind === 'cantrips')?.lists).toEqual(lvlOnly ? ['sorcerer'] : ['sorcerer', 'cleric']);
+    }
+  });
+  it('a subclass picked at this level widens the step, and a spell from the added list is dropped when the pick changes', () => {
+    const lc = mergeCatalog(lists(false), null), c = sorc2(lc), pick = { row: c.classes[0].id };
+    const go = (sub: string, spells: string[]) => {
+      const ans = fixed({ sub, spells: { [prepKey]: spells } }), plan = levelPlan(c, pick, lc, ans)!;
+      const step = plan.steps.find((s) => s.key === prepKey)!;
+      const res = applyLevel(c, plan, ans, lc).c;
+      return { step, ready: levelStepReady(lc, c, step, ans).ready, offered: levelSpellOptions(lc, c, step).map((e) => e.id),
+        has: (id: string) => res.spells.some((sp) => sp.cid === id), sp: (id: string) => res.spells.find((s) => s.cid === id), rec: res.levels.at(-1)!.picks[prepKey], row: res.classes[0].id };
+    };
+    const plain = go('subclass/sorcerer/plain', ['spell/rain']);
+    expect(plain.offered).toEqual(['spell/spark']);
+    expect(plain.ready).toBe(false);
+    expect(plain.has('spell/rain')).toBe(false);
+    expect(plain.rec ?? []).not.toContain('spell/rain');
+    const both = go('subclass/sorcerer/plain', ['spell/rain', 'spell/spark']);
+    expect(both.ready).toBe(true);
+    expect([both.has('spell/spark'), both.has('spell/rain')]).toEqual([true, false]);
+    expect(both.rec).toEqual(['spell/spark']);
+    const soul = go('subclass/sorcerer/soul', ['spell/rain', 'spell/spark']);
+    expect(soul.sp('spell/rain')?.cls).toBe(soul.row);
+  });
+});
+
+describe('a weapon pick on each of several subclass features', () => {
+  // A Monk subclass shaped like the Kensei (invented names): two picks at 3rd, one more at 6, 11 and 17 (XGE p.34–35).
+  const pick = (id: string, pool: string) => [{ kind: 'choice', id, name: id, pick: 1, pool } as ChoiceSpec,
+    { id: 'p-' + id, kind: 'prof', name: 'Weapon', cat: 'weapon', target: '$' + id }, { id: 'a-' + id, kind: 'atkAbil', name: 'Weapon', ab: 'dex', weapons: '$' + id }];
+  const mcat = mergeCatalog([
+    cls('Monk', 8, { primary: 'dex|wis' }),
+    feat('monk', 'monk-subclass', 3, { grants: [{ kind: 'choice', id: 'sub', name: 'Subclass', pick: 1, pool: 'subclass:cls=monk' }] }),
+    sub('monk', 'blade'),
+    feat('monk', 'blade/path', 3, { sub: 'blade', grants: [...pick('melee', 'weapon:melee;noheavy'), ...pick('ranged', 'weapon:ranged;noheavy;+longbow')] as never }),
+    ...[6, 11, 17].map((l) => feat('monk', 'blade/edge-' + l, l, { sub: 'blade', grants: pick('w', 'weapon:noheavy;+longbow') as never }))
+  ], null);
+  const upM = (c: Character, ans = fixed()) => applyLevel(c, levelPlan(c, { row: c.classes[0].id }, mcat, ans)!, ans, mcat).c;
+  const asked = (c: Character) => levelPlan(c, { row: c.classes[0].id }, mcat, fixed({ sub: 'subclass/monk/blade' }))!.steps
+    .filter((s) => s.kind === 'feature' && s.entry?.id.startsWith('feature/monk/blade/')).map((s) => [s.entry!.id, choicesOf(s.entry!).map((ch) => ch.id)]);
+  it('a Kensei-like subclass asks two weapons at 3rd and one more at 6, 11 and 17 (XGE p.34–35)', () => {
+    let c = applyLevel(fresh(), levelPlan(fresh(), { cls: 'class/monk' }, mcat, fixed())!, fixed(), mcat).c;
+    c = upM(c);
+    expect(asked(c)).toEqual([['feature/monk/blade/path', ['melee', 'ranged']]]);
+    c = upM(c, fixed({ sub: 'subclass/monk/blade' }));
+    while (c.classes[0].lvl < 16) {
+      const n = c.classes[0].lvl + 1;
+      if ([6, 11].includes(n)) expect(asked(c), String(n)).toEqual([[`feature/monk/blade/edge-${n}`, ['w']]]);
+      c = upM(c);
+    }
+    expect(asked(c)).toEqual([['feature/monk/blade/edge-17', ['w']]]);
   });
 });

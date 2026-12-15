@@ -22,7 +22,8 @@ export type StepKind = 'prereq' | 'hp' | 'profs' | 'feature' | 'subclass' | 'cho
 // '<kind>:<entry catalog id>@<class level>' ('feature:feature/ranger/deft-explorer@1'), plus '/<choice id>' for a choice
 // step, and fixed names for hp, prereq, profs ('profs/<choice id>'), subclass, asi, cantrips, prepare, mastery.
 // A swap step: 'swap:<entry catalog id>/<choice id>@<class level>'; held: the options known before this level.
-export interface Step { key: string; kind: StepKind; title: string; entry?: Entry; choice?: ChoiceSpec; owed?: number; held?: string[]; onSheet?: string; warn?: string; list?: string; maxLvl?: number; source?: string; from?: string }
+export interface Step { key: string; kind: StepKind; title: string; entry?: Entry; choice?: ChoiceSpec; owed?: number; held?: string[]; onSheet?: string; warn?: string; list?: string; maxLvl?: number; source?: string; from?: string;
+  lists?: string[] }                                                               // lists: the class lists a cantrips or prepare step offers, its own first
 export interface Plan { pick: ClassPick; cls?: ClassEntry; n: number; clsLvl: number; steps: Step[] }
 export interface LevelAnswers {
   hp?: { mode: 'fixed' | 'roll'; val: number };  // absent only at total level 1
@@ -236,8 +237,13 @@ export function levelPlan(c: Character, pick: ClassPick, cat: Catalog | null, an
     const list = cls.castAb ? short : (activeGrants(x, 'casting').find((g) => g.ab === ct.ab)?.list ?? short);
     const maxLvl = cls.pact ? pactFor(x, cat).lvl : ct.maxLvl;
     const source = `From the ${ct.who} table at ${r.name} level ${r.lvl}.`;
-    if (cantrips > 0) steps.push({ key: 'cantrips:' + cls.id + '@' + r.lvl, kind: 'cantrips', title: `${ct.who} cantrips: pick ${cantrips}`, owed: cantrips, list, maxLvl: 0, source });
-    if (prepared > 0) steps.push({ key: 'prepare:' + cls.id + '@' + r.lvl, kind: 'prepare', title: `${ct.who} spells: prepare ${prepared} more`, owed: prepared, list, maxLvl, source,
+    // Lists another feature adds for this class; a feature gained at this level counts ("including this level",
+    // Magical Secrets, SRD 5.2.1), so the features this level adds are read too.
+    const added = [...activeGrants(x, 'lists'), ...steps.flatMap((s) => (s.kind === 'feature' && !s.onSheet && s.entry && 'grants' in s.entry ? (s.entry.grants ?? []) : []))
+      .filter((g): g is GrantSpec => g.kind === 'lists')].filter((g) => g.target === short);
+    const listsFor = (cantrip: boolean) => [...new Set([list, ...added.filter((g) => !(cantrip && g.lvlOnly)).flatMap((g) => (g.list ?? '').split(','))])];
+    if (cantrips > 0) steps.push({ key: 'cantrips:' + cls.id + '@' + r.lvl, kind: 'cantrips', title: `${ct.who} cantrips: pick ${cantrips}`, owed: cantrips, list, lists: listsFor(true), maxLvl: 0, source });
+    if (prepared > 0) steps.push({ key: 'prepare:' + cls.id + '@' + r.lvl, kind: 'prepare', title: `${ct.who} spells: prepare ${prepared} more`, owed: prepared, list, lists: listsFor(false), maxLvl, source,
       ...(short === 'wizard' ? { warn: 'The whole Wizard list is offered: check your spellbook.' } : {}) });
   }
   // Growing choices: entries on the sheet whose count follows the level or PB, not handled above.
@@ -289,10 +295,11 @@ export function stepEntry(plan: Plan, step: Step): Entry {
   return { ...base, grants: [step.choice!] } as Entry;
 }
 
-// The spells a cantrips or prepare step offers: the class's list up to the highest level it prepares on its own
-// (PHB p.45), without the ones already on the sheet (they would be added twice).
+// The spells a cantrips or prepare step offers: the class's list, and the lists a feature adds, up to the highest level
+// it prepares on its own (PHB p.45), without the ones already on the sheet (they would be added twice).
 export function levelSpellOptions(cat: Catalog | null, c: Character, step: Step): SpellEntry[] {
-  return cat ? entriesOf(cat, 'spell').filter((e) => !hasSpell(c, e) && e.classes.split(',').includes(step.list ?? '') && (step.kind === 'cantrips' ? e.lvl === 0 : e.lvl >= 1 && e.lvl <= (step.maxLvl ?? 0))) : [];
+  const lists = step.lists ?? [step.list ?? ''];
+  return cat ? entriesOf(cat, 'spell').filter((e) => !hasSpell(c, e) && e.classes.split(',').some((k) => lists.includes(k)) && (step.kind === 'cantrips' ? e.lvl === 0 : e.lvl >= 1 && e.lvl <= (step.maxLvl ?? 0))) : [];
 }
 // The weapon kinds a Weapon Mastery step offers (the Weapon Mastery rules, PHB p.91).
 export function masteryOptions(cat: Catalog | null): { id: string; name: string }[] {
@@ -547,14 +554,18 @@ export function applyLevel(c: Character, plan: Plan, ans: LevelAnswers, cat: Cat
     // Spells picked for the cantrip and prepare steps: tied to this class, with its ability; prepared ones prepared.
     const rr = x.classes.find((y) => y.id === row)!;
     for (const s of plan.steps.filter((y) => y.kind === 'cantrips' || y.kind === 'prepare')) {
+      // An answer the step no longer offers (its subclass answer changed) is not applied.
+      const offered = new Set(levelSpellOptions(cat, c, s).map((e) => e.id)), done: string[] = [];
       for (const id of ans.spells[s.key] ?? []) {
+        if (!offered.has(id)) continue;
+        done.push(id);
         const e = cat.byId.get(id);
         if (e?.kind !== 'spell' || hasSpell(x, e)) continue;
         const ids = new Set(x.spells.map((sp) => sp.id));
         x = addFromCatalog(x, cat, e, { picks: {}, counted: {}, links: {} });
         x = { ...x, spells: x.spells.map((sp) => (ids.has(sp.id) ? sp : { ...spellForRow(sp, rr), ...(sp.lvl > 0 ? { prep: true } : {}) })) };
       }
-      if (ans.spells[s.key]?.length) picks[s.key] = ans.spells[s.key];
+      if (done.length) picks[s.key] = done;
     }
   }
   // HP last, with the final CON (PHB p.42). Level 1 of the first class is the die's maximum; a new character starts at

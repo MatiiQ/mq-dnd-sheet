@@ -19,7 +19,8 @@ export const SOURCES = {
   hof: { name: 'Heroes of Faerûn', tag: 'HoF', cite: 'HoF', rules: 2024 },
   tce: { name: 'Tasha’s Cauldron of Everything', tag: 'TCE', cite: 'TCE', rules: 2014 },
   aag: { name: 'Astral Adventurer’s Guide', tag: 'AAG', cite: 'AAG', rules: 2014 },
-  mpmm: { name: 'Mordenkainen Presents: Monsters of the Multiverse', tag: 'MPMM', cite: 'MPMM', rules: 2014 }
+  mpmm: { name: 'Mordenkainen Presents: Monsters of the Multiverse', tag: 'MPMM', cite: 'MPMM', rules: 2014 },
+  xge: { name: 'Xanathar’s Guide to Everything', tag: 'XGE', cite: 'XGE', rules: 2014 }
 } as const;
 export type Src = keyof typeof SOURCES;
 // A book after the SRD and the PHB, which are the base the others build on.
@@ -111,7 +112,7 @@ export type Spec = GrantSpec | ChoiceSpec;
 export interface ChoiceSpec { kind: 'choice'; id: string; name: string; pick: number; pickAt?: string; orExpert?: boolean; repeat?: boolean; options?: GrantSpec[]; pool?: string; ifPick?: string; swapOn?: 'pick' | 'level' }
 export type GrantKind = 'sense' | 'resource' | 'defense' | 'abil' | 'abilSet' | 'prof' | 'saveBonus' | 'checkBonus' | 'spell' | 'speed' | 'ac'
   | 'init' | 'hpLvl' | 'hpFlat' | 'size' | 'carryUp' | 'action' | 'xdmg' | 'attacks' | 'unarmed' | 'atkBonus' | 'dmgBonus' | 'lightExtra' | 'atkAbil'
-  | 'casting' | 'crit' | 'spellAtk' | 'spellDc' | 'checkAdv' | 'aura' | 'tempHp';
+  | 'casting' | 'crit' | 'spellAtk' | 'spellDc' | 'checkAdv' | 'aura' | 'tempHp' | 'lists';
 // Every grant is flat, so a character can store it as a plain entry. Fields that take a Value also accept '$<choiceId>'.
 export interface GrantSpec {
   id: string; kind: GrantKind; name: string;
@@ -147,11 +148,13 @@ export interface GrantSpec {
   addMod?: boolean; anyMelee?: boolean;                                             // lightExtra (also weapon: addMod only with these)
   weapons?: string;                                                                 // atkAbil
   list?: string; cantrips?: string; prepared?: string;                              // casting: spell list, counts by level
+  lvlOnly?: boolean;                                                                // lists: leveled spells only, no cantrips
   s1?: string; s2?: string; s3?: string; s4?: string; s5?: string;                 // casting: slots of each level by class level
 }
 
 // Copies of the app's lists (types.ts, logic.ts) so validateEntry has their values at run time; schema.test.ts keeps them in step.
 export const ABILITY_KEYS: Ability[] = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+export const CLASS_SLUGS = ['barbarian', 'bard', 'cleric', 'druid', 'fighter', 'monk', 'paladin', 'ranger', 'rogue', 'sorcerer', 'warlock', 'wizard'];
 export const ARMOR_KINDS: ArmorKind[] = ['light', 'medium', 'heavy', 'shield'];
 export const AC_EFFECTS: AcEffect[] = ['bonus', 'base', 'floor'];
 // The damage types (PHB p.360-361). The only list: logic.ts re-exports it, the builders build their regex from it.
@@ -243,7 +246,9 @@ const GRANTS: Record<GrantKind, Record<string, [Check, boolean]>> = {
   crit: { val: [value, true] },
   // A bonus to spell attack rolls, or to the spell save DC (Wand of the War Mage, Robe of the Archmagi).
   spellAtk: { val: [value, true] },
-  spellDc: { val: [value, true] }
+  spellDc: { val: [value, true] },
+  // A feature that lets a class prepare spells from other class lists; they count as the target class's spells (Magical Secrets, SRD 5.2.1).
+  lists: { target: [oneOf(...CLASS_SLUGS), true], list: [(v) => typeof v === 'string' && v.split(',').every((s) => CLASS_SLUGS.includes(s)), true], lvlOnly: [bool, false] }
 };
 const COMMON: Record<string, [Check, boolean]> = { id: [str, true], kind: [str, true], name: [str, true], when: [WHEN, false], lvl: [whole(1, 20), false], needEq: [bool, false], needAtt: [bool, false],
   needAura: [FEATURE_ID, false], needHand: [bool, false] };
@@ -287,7 +292,7 @@ export const isDtypes = (v: unknown): boolean => {
   const xs = v.split(',');
   return xs.length >= 2 && new Set(xs).size === xs.length && xs.every((x) => DAMAGE_TYPES.includes(x));
 };
-const PREREQ_TERM = /^(lvl>=\d+|(str|dex|con|int|wis|cha)(\|(str|dex|con|int|wis|cha))*>=\d+|feature=[a-z0-9-]+(\|[a-z0-9-]+)*|armor=(light|medium|heavy|shield)|prof=martial)$/;
+const PREREQ_TERM = /^(lvl>=\d+|(str|dex|con|int|wis|cha)(\|(str|dex|con|int|wis|cha))*>=\d+|feature=[a-z0-9-]+(\|[a-z0-9-]+)*|species=[a-z0-9-]+(\|[a-z0-9-]+)*|armor=(light|medium|heavy|shield)|prof=martial)$/;
 const stdArray: Check = (v) => isObj(v) && Object.keys(v).length === 6 && ABILITY_KEYS.every((k) => k in v)
   && [...Object.values(v)].sort((a, b) => Number(b) - Number(a)).every((n, i) => n === SCHEMA_STANDARD_ARRAY[i]);
 const slotRows: Check = (v) => Array.isArray(v) && (v.length === 0 || (v.length === 20 && v.every((r) => Array.isArray(r) && r.length === 9 && r.every(whole(0, 9)))));

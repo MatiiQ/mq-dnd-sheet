@@ -281,6 +281,18 @@ an unknown book. What the sheet doesn't do:
 - Potion of Fire Breath's three exhalations aren't counted.
 - Artifacts, sentient items and curses are text, apart from their weapon base, bonus and charges.
 
+**Xanathar's Guide to Everything: private and optional, in the same pack.** `npm run pack` also reads the spells, racial
+feats, common magic items, subclasses and invocations of `reference/xanathar/` (79 spells, 15 racial feats, 3 common items, 26 subclasses and 12 invocations, all that the SRD and
+the other books don't have, with overlays in `reference/authored/xge-*.json`). It is a 2014-rules book, so its entries are
+off until the player ticks the book in a character's Books group; they show an **XGE** tag. A racial feat asks for the 2024
+species that stands in for its race: Half-elf has no species, Half-orc is the Orc, and the kin of an Elf, Gnome or Dwarf
+count as it. What the sheet doesn't do:
+
+- The wands' actions don't spend a charge: tick it on the wand.
+- Features that spend ki points use the 2024 Focus Points, and sorcery points the Sorcery Points. Storm Aura is switched on by
+  hand while you rage, the Hexblade's weapon is changed by hand after a Long Rest, and Improved Pact Weapon's +1 is switched on by hand.
+- Spells that summon a creature give a companion card whose stats you type; the Monster Manual stat blocks aren't in the app.
+
 **Tasha's Cauldron of Everything: private and optional, in the same pack.** `npm run pack` also reads the feats, spells,
 magic items, subclasses, optional class features and options of `reference/tasha/` (5 feats, 12 spells, 46 magic items, 18 subclasses
 with 99 features and the Rune Knight's 6 runes, 10 optional class features, 3 maneuvers and 6 invocations, all that the SRD and the PHB don't have, with overlays in `reference/authored/tce-*.json`). It is a 2014-rules book, so its entries are off until the player ticks the book in a

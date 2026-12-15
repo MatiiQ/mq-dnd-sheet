@@ -1426,7 +1426,7 @@ function grantTarget(g: Grant): PillTarget {
   if (g.kind === 'checkAdv') return g.target === 'spellAtk' ? { tab: 'spells' } : { sec: 'sec-senses' };
   if (g.kind === 'aura') return { sec: 'sec-conditions' };
   if (g.kind === 'hpLvl' || g.kind === 'hpFlat' || g.kind === 'tempHp') return { sec: 'sec-hp' };
-  if (g.kind === 'casting' || g.kind === 'spell' || g.kind === 'spellAtk' || g.kind === 'spellDc') return { tab: 'spells' };
+  if (g.kind === 'casting' || g.kind === 'spell' || g.kind === 'spellAtk' || g.kind === 'spellDc' || g.kind === 'lists') return { tab: 'spells' };
   return { tab: 'actions' };
 }
 // Everything whose `from` is this link, linked entries included: senses, defenses, spells, features, attacks, grants,
