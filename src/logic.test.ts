@@ -652,3 +652,9 @@ describe('permanentScore (PHB p.38)', () => {
   });
 });
 
+
+it('a Long Rest opens every locked pick and keeps the picks', () => {
+  const f = { g: 'class' as const, name: 'Ward', desc: '' };
+  const c = longRest(make({ feats: [{ ...f, id: 'a', locked: true, pickId: 's1' }, { ...f, id: 'b' }] }));
+  expect(c.feats).toEqual([{ ...f, id: 'a', pickId: 's1' }, { ...f, id: 'b' }]);
+});

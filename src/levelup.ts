@@ -1,11 +1,11 @@
 // The level engine: what the next level of one class gives (levelPlan), applying it (applyLevel) and taking
 // the last level back (undoLevel). Pure. The wizards are UI over these functions; the creator replays its stored answers
 // through applyLevel, so its preview and its result are the same function.
-import { addFromCatalog, addChoicePicks, blocksPick, choicesOf, classProfInputs, hasSpell, poolOptions, prereqMet, resolveChoices, titled, type AddChoices, type PoolOption } from './catalog/copy';
+import { addFromCatalog, addChoicePicks, blocksPick, choiceActive, choicesOf, classProfInputs, hasSpell, poolOptions, prereqMet, repeats, resolveChoices, titled, validPicks, type AddChoices, type PoolOption } from './catalog/copy';
 import { valueAt } from './catalog/value';
 import { masterySlots } from './actions';
 import { activeGrants } from './links';
-import { buildChoices, choiceKey, choiceStepReady, choiceSteps, type ChoiceOpts, type ChoiceStep, type FlowAnswers } from './catalog/flow';
+import { buildChoices, choiceKey, choiceStepReady, choiceSteps, flowNodes, type ChoiceOpts, type ChoiceStep, type FlowAnswers } from './catalog/flow';
 import { entriesOf, type Catalog } from './catalog/merge';
 import type { ChoiceSpec, ClassEntry, Entry, FeatureEntry, GrantSpec, SpellEntry } from './catalog/schema';
 import { atLevel } from './catalog/copy';
@@ -75,7 +75,7 @@ function featuresAt(cat: Catalog, r: ClassRow, short: string): FeatureEntry[] {
 
 // The picks a choice of a feature already holds on the sheet: the catalog ids (or granted values) of what the feature
 // added, among the choice's pool. Counted from the sheet, not from the level history, so a v1 character's or a
-// hand-added pick counts too.
+// hand-added pick counts too. A repeatable option counts once per copy (Lessons of the First Ones, PHB p.156).
 export function heldPicks(c: Character, cat: Catalog, featureId: string, choice: ChoiceSpec): string[] {
   if (!choice.pool) return [];
   const from = 'feature:' + featureId;
@@ -84,7 +84,7 @@ export function heldPicks(c: Character, cat: Catalog, featureId: string, choice:
     .filter((v): v is string => !!v);
   const kind = choice.pool.split(':')[0];
   const ok = kind === 'skill' ? new Set(SKILLS.map(([k]) => k)) : new Set(poolOptions(cat, c, choice.pool, {}).map((o) => o.value));
-  return [...new Set(vals.filter((v) => ok.has(v)))];
+  return vals.filter((v, i) => ok.has(v) && (repeats(cat.byId.get(v)) || vals.indexOf(v) === i));
 }
 // What a choice owes now: a pickAt choice (Metamagic, Ritual Caster) its count at the class level minus what the sheet
 // holds; a fixed choice (Expertise, Mystic Arcanum) its own pick per occurrence, whatever is held.
@@ -301,6 +301,57 @@ export function levelSpellOptions(cat: Catalog | null, c: Character, step: Step)
   const lists = step.lists ?? [step.list ?? ''];
   return cat ? entriesOf(cat, 'spell').filter((e) => !hasSpell(c, e) && e.classes.split(',').some((k) => lists.includes(k)) && (step.kind === 'cantrips' ? e.lvl === 0 : e.lvl >= 1 && e.lvl <= (step.maxLvl ?? 0))) : [];
 }
+
+// ---- One spell per level ----
+
+// Whether the picks of an entry's choice are spells it gives (Magic Initiate), not the name of one already known
+// (Agonizing Blast's cantrip, PHB p.155).
+const addsSpell = (e: Entry | undefined, ch: ChoiceSpec) => !!e && 'grants' in e && !!e.grants?.some((g) => g.kind === 'spell' && g.spell === '$' + ch.id);
+// The entry whose grants say so: a choice or grow step's wrapper (stepEntry) holds only the choice.
+const spellPicker = (s: Step, f: { node: { key: string; entry: Entry }; choice: ChoiceSpec }) =>
+  addsSpell((s.kind === 'choice' || s.kind === 'grow') && f.node.key === '' ? s.entry : f.node.entry, f.choice);
+// Whether two features can offer the same options (invocations, maneuvers): one is known once, whichever feature gave it.
+const optionPicker = (ch: ChoiceSpec) => !!ch.pool?.startsWith('feature:of=');
+
+// The spells and options each step gives under the current answers: granted by what it adds, or picked. A feature already
+// on the sheet adds nothing; a granted spell counts even when it waits for a later level, a repeatable option never does.
+function stepSpells(cat: Catalog, c: Character, plan: Plan, answers: LevelAnswers): { step: Step; id: string; granted: boolean }[] {
+  const out: { step: Step; id: string; granted: boolean }[] = [];
+  const walk = (step: Step, entry: Entry, flow: FlowAnswers) => {
+    for (const node of flowNodes(cat, c, entry, flow)) {
+      const picked = choicesOf(node.entry).filter((ch) => choiceActive(node.entry, ch, node.picks) && (spellPicker(step, { node, choice: ch }) || optionPicker(ch))).flatMap((ch) => validPicks(ch, node.picks[ch.id] ?? [])).filter((id) => !repeats(cat.byId.get(id)));
+      for (const id of picked) out.push({ step, id, granted: false });
+      for (const g of resolveChoices(cat, node.entry, node.picks, c).specs)
+        if (g.kind === 'spell' && g.spell && cat.byId.has(g.spell) && !picked.includes(g.spell)) out.push({ step, id: g.spell, granted: true });
+    }
+  };
+  for (const s of plan.steps) {
+    if (s.kind === 'feature' ? !s.onSheet && s.entry : (s.kind === 'choice' || s.kind === 'grow') && s.choice) walk(s, stepEntry(plan, s), answers.flows[s.key] ?? {});
+    else if (s.kind === 'asi') { const e = answers.asi && cat.byId.get(answers.asi.feat); if (e) walk(s, e, answers.asi!.flow); }
+    else if (s.kind === 'swap') { const e = cat.byId.get(answers.swaps?.[s.key]?.in ?? ''); if (e) { if (!repeats(e)) out.push({ step: s, id: e.id, granted: false }); walk(s, e, {}); } }
+    else if (s.kind === 'cantrips' || s.kind === 'prepare') {
+      const offered = new Set(levelSpellOptions(cat, c, s).map((e) => e.id));
+      for (const id of answers.spells[s.key] ?? []) if (offered.has(id)) out.push({ step: s, id, granted: false });
+    }
+  }
+  return out;
+}
+// The spells and options the level's other steps give (catalog id → that step's title), so that none is picked twice. above: only
+// those that rank before the picks of the step `key`: every granted spell, then the picks of the steps before it, the
+// cantrips and prepare steps last. Of two steps with the same pick, so, only the lower one asks for another.
+// all: the level's stepSpells, when the caller has them.
+export function takenSpells(cat: Catalog, c: Character, plan: Plan, answers: LevelAnswers, key: string, above = false, all = stepSpells(cat, c, plan, answers)): Map<string, string> {
+  const rank = (s: Step) => plan.steps.indexOf(s) + (s.kind === 'cantrips' || s.kind === 'prepare' ? plan.steps.length : 0);
+  const own = plan.steps.find((s) => s.key === key), out = new Map<string, string>();
+  for (const t of all)
+    if (t.step.key !== key && (!above || t.granted || !own || rank(t.step) < rank(own)) && !out.has(t.id)) out.set(t.id, t.step.title);
+  return out;
+}
+const gainedTwice = (cat: Catalog, ids: string[], above: Map<string, string>) => {
+  const id = ids.find((x) => above.has(x));
+  return id === undefined ? undefined : { ready: false, missing: 'Already gained on this level: ' + (cat.byId.get(id)?.name ?? id) };
+};
+
 // The weapon kinds a Weapon Mastery step offers (the Weapon Mastery rules, PHB p.91).
 export function masteryOptions(cat: Catalog | null): { id: string; name: string }[] {
   return cat ? entriesOf(cat, 'item').filter((e) => e.cat === 'weapon' && e.mastery).map((e) => ({ id: e.id.split('/')[1], name: e.name })) : [];
@@ -324,7 +375,7 @@ export function swapIn(step: Step, answers: LevelAnswers): string | undefined {
 // new pick names as its prerequisite (PHB p.153) and without one holding answers of its own (a swap never loses nested
 // answers). in: the
 // pool's options the character doesn't have and qualifies for, read without the answered `out`, never `out` itself,
-// never one this level's new-pick step took, and none that asks questions of its own.
+// never one this level's new-pick step took unless it is repeatable, and none that asks questions of its own.
 export function swapOptions(cat: Catalog, c: Character, step: Step, answers: LevelAnswers): { out: PoolOption[]; in: PoolOption[] } {
   const pool = step.choice?.pool, held = step.held ?? [];
   if (!pool) return { out: [], in: [] };
@@ -336,7 +387,7 @@ export function swapOptions(cat: Catalog, c: Character, step: Step, answers: Lev
   const a = answers.swaps?.[step.key];
   const gone = a?.out ? c.feats.find((f) => f.from === 'feature:' + step.onSheet && f.cid === a.out) : undefined;
   const cNoOut = gone ? removeRef(c, { kind: 'feature', id: gone.id }) : c;
-  const into = poolOptions(cat, cNoOut, pool, {}).filter((o) => !o.taken && !o.unmet && plain(o) && !taken.includes(o.value) && o.value !== a?.out);
+  const into = poolOptions(cat, cNoOut, pool, {}).filter((o) => !o.taken && !o.unmet && plain(o) && (!taken.includes(o.value) || repeats(o.entry)) && o.value !== a?.out);
   return { out, in: into };
 }
 
@@ -344,7 +395,8 @@ const pickMissing = (need: number, have: number) => (have >= need ? { ready: tru
 
 // Whether a step of the level is answered. The counts a spell or mastery step owes are capped by what it offers, so a
 // short list never strands a level; with nothing offered the step is ready. Flow steps (choices) are read per screen.
-export function levelStepReady(cat: Catalog | null, c: Character, step: Step, answers: LevelAnswers): { ready: boolean; missing?: string } {
+// With the plan, a spell another step of the level gives (takenSpells) is not offered.
+export function levelStepReady(cat: Catalog | null, c: Character, step: Step, answers: LevelAnswers, plan?: Plan, all?: ReturnType<typeof stepSpells>): { ready: boolean; missing?: string } {
   switch (step.kind) {
     case 'hp': return answers.hp ? { ready: true } : { ready: false, missing: 'Choose fixed or rolled hit points' };
     case 'subclass': return answers.sub ? { ready: true } : { ready: false, missing: 'Choose a subclass' };
@@ -356,8 +408,14 @@ export function levelStepReady(cat: Catalog | null, c: Character, step: Step, an
     }
     case 'cantrips': case 'prepare': {
       const offered = new Set(levelSpellOptions(cat, c, step).map((e) => e.id));
-      const have = (answers.spells[step.key] ?? []).filter((id) => offered.has(id)).length;
-      return pickMissing(Math.min(step.owed ?? 0, offered.size), have);
+      const have = (answers.spells[step.key] ?? []).filter((id) => offered.has(id));
+      if (cat && plan) {
+        all ??= stepSpells(cat, c, plan, answers);
+        const twice = gainedTwice(cat, have, takenSpells(cat, c, plan, answers, step.key, true, all));
+        if (twice) return twice;
+        for (const id of takenSpells(cat, c, plan, answers, step.key, false, all).keys()) if (!have.includes(id)) offered.delete(id);
+      }
+      return pickMissing(Math.min(step.owed ?? 0, offered.size), have.length);
     }
     case 'mastery': {
       const held = step.held ?? [], all = masteryOptions(cat);
@@ -373,7 +431,9 @@ export function levelStepReady(cat: Catalog | null, c: Character, step: Step, an
       const name = (v: string) => cat.byId.get(v)?.name ?? v;
       if (!a.out || !a.in) return { ready: false, missing: a.out ? 'Choose the new option' : 'Choose the option to replace' };
       if (a.in === a.out) return { ready: false, missing: 'Choose a different option' };
-      if (newPicksOf(step, answers).includes(a.in)) return { ready: false, missing: 'Already picked on this level: ' + name(a.in) };
+      if (newPicksOf(step, answers).includes(a.in) && !repeats(cat.byId.get(a.in))) return { ready: false, missing: 'Already picked on this level: ' + name(a.in) };
+      const twice = plan && gainedTwice(cat, [a.in], takenSpells(cat, c, plan, answers, step.key, true, all));
+      if (twice) return twice;
       const o = swapOptions(cat, c, step, answers);
       if (!o.out.some((x) => x.value === a.out)) return { ready: false, missing: name(a.out) + ' can’t be replaced' };
       if (!o.in.some((x) => x.value === a.in)) return { ready: false, missing: name(a.in) + ' can’t be picked' };
@@ -384,8 +444,9 @@ export function levelStepReady(cat: Catalog | null, c: Character, step: Step, an
 }
 
 // A screen of a level: what the level brings (features), a step of the plan, one step of a ChoiceFlow (the step's own
-// choices in answers.flows[step.key], or the ASI feat's in answers.asi.flow), or the summary.
-export type LevelScreenSpec = ({ kind: 'features' } | { kind: 'step'; step: Step } | { kind: 'flow'; step: Step; entry: Entry; flow: ChoiceStep; at: string; store: 'flows' | 'asi' } | { kind: 'summary' })
+// choices in answers.flows[step.key], or the ASI feat's in answers.asi.flow), or the summary. held: the options a flow
+// screen strikes through: those known before the level, and the spells its other steps give.
+export type LevelScreenSpec = ({ kind: 'features' } | { kind: 'step'; step: Step } | { kind: 'flow'; step: Step; entry: Entry; flow: ChoiceStep; at: string; store: 'flows' | 'asi'; held?: string[] } | { kind: 'summary' })
   & { key: string; title: string; ready: boolean; missing?: string };
 
 const flowTitle = (f: ChoiceStep) => (f.kind === 'choice' ? f.choice.name : f.kind === 'equip' ? 'Starting equipment' : 'Already counted');
@@ -398,15 +459,25 @@ export function levelScreens(c: Character, plan: Plan, cat: Catalog | null, answ
   const prereq = plan.steps.find((s) => s.kind === 'prereq');
   const gate = prereq?.warn && !answers.anyway ? prereq.warn : undefined;
   const out: LevelScreenSpec[] = [{ kind: 'features', key: 'features', title: 'Features', ready: !gate, ...(gate ? { missing: gate } : {}) }];
+  const all = cat ? stepSpells(cat, c, plan, answers) : [];
   const flows = (step: Step, entry: Entry, fa: FlowAnswers, o: ChoiceOpts, store: 'flows' | 'asi') => {
     for (const f of choiceSteps(cat!, c, entry, fa, o)) {
       const at = choiceKey(f);
-      out.push({ kind: 'flow', step, entry, flow: f, at, store, key: step.key + '/' + at, title: flowTitle(f), ...choiceStepReady(cat!, c, f, fa, o) });
+      let held = o.held, own = o, twice: ReturnType<typeof gainedTwice>;
+      if (f.kind === 'choice' && (spellPicker(step, f) || optionPicker(f.choice))) {
+        const taken = [...takenSpells(cat!, c, plan, answers, step.key, false, all).keys()], above = takenSpells(cat!, c, plan, answers, step.key, true, all);
+        const mine = validPicks(f.choice, f.node.picks[f.choice.id] ?? []);
+        held = [...(o.held ?? []), ...taken];
+        // Its own pick still counts while no step above it gives the spell: then the other step asks for the change.
+        own = { ...o, held: [...(o.held ?? []), ...taken.filter((id) => above.has(id) || !mine.includes(id))] };
+        twice = gainedTwice(cat!, mine, above);
+      }
+      out.push({ kind: 'flow', step, entry, flow: f, at, store, key: step.key + '/' + at, title: flowTitle(f), ...(held ? { held } : {}), ...(twice ?? choiceStepReady(cat!, c, f, fa, own)) });
     }
   };
   for (let s of plan.steps.filter((x) => asks(x) && !opts.skip?.(x))) {
     if (s.kind === 'hp' || s.kind === 'subclass' || s.kind === 'asi' || s.kind === 'cantrips' || s.kind === 'prepare' || s.kind === 'mastery' || s.kind === 'swap') {
-      out.push({ kind: 'step', step: s, key: s.key, title: s.title, ...levelStepReady(cat, c, s, answers) });
+      out.push({ kind: 'step', step: s, key: s.key, title: s.title, ...levelStepReady(cat, c, s, answers, plan, all) });
       const feat = s.kind === 'asi' && cat && answers.asi ? cat.byId.get(answers.asi.feat) : undefined;
       if (feat) flows(s, feat, answers.asi!.flow, { noCounts: !review, noLinks: !review }, 'asi');
       continue;
@@ -616,7 +687,7 @@ function canRestore(c: Character, cat: Catalog | null, sw: { owner: string; old:
   if (!e) return { lost: name + ' can’t be restored: its catalog entry isn’t on this device' };
   if (!c.feats.some((f) => f.id === sw.owner)) return { lost: name + ' can’t be restored: the feature it came from is gone' };
   if (choicesOf(e).length) return { lost: name + ' can’t be restored: it now asks questions of its own' };
-  if (c.feats.some((f) => f.cid === sw.old && f.from === 'feature:' + sw.owner)) return { lost: name + ' can’t be restored: it is on your sheet already' };
+  if (!repeats(e) && c.feats.some((f) => f.cid === sw.old && f.from === 'feature:' + sw.owner)) return { lost: name + ' can’t be restored: it is on your sheet already' };
   return { entry: e };
 }
 

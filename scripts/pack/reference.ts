@@ -27,8 +27,10 @@ export function parseReference(read: (path: string) => string, list: (dir: strin
     ...parseAuItemsMd(read('arcana-unleashed/07-magic-items.md')),
     // Dungeon Master's Guide (chapter 7, Magic Items A–Z).
     ...['a-c', 'd-h', 'i-q', 'r-s', 't-z'].flatMap((p) => parseDmgItemsMd(read(`dmg/01-items-${p}.md`))),
-    // Bolo: HomeBrew (homebrew, 2024 rules, off by default): spells, magic items, species, a background and an Epic Boon.
-    ...parseBhbMd(read('bolo-homebrew/05-spells.md'), read('bolo-homebrew/06-magic-items.md'), read('bolo-homebrew/07-origins.md')),
+    // Bolo: HomeBrew (homebrew, 2024 rules, off by default): spells, magic items, species, a background, an Epic Boon,
+    // subclasses of the PHB's classes, and the Witch with its Covens and its Charms and Curses.
+    ...parseBhbMd(read('bolo-homebrew/05-spells.md'), read('bolo-homebrew/06-magic-items.md'), read('bolo-homebrew/07-origins.md'), read('bolo-homebrew/04-other-subclasses.md'),
+      { cls: read('bolo-homebrew/01-witch.md'), covens: read('bolo-homebrew/02-witch-covens.md'), hexes: read('bolo-homebrew/03-charms-and-curses.md') }),
     // Tasha's Cauldron of Everything (chapters 1 and 3): spells, feats, magic items, and the optional features,
     // options for existing pools (maneuvers, invocations, a fighting style) and subclasses of the PHB's classes. The Artificer isn't in the app, and its file is never read.
     ...parseTceSpellsMd(read('tasha/03-spells.md')),

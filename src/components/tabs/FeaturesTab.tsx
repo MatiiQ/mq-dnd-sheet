@@ -9,6 +9,8 @@ import { removeEntry, saveEntry, useEntryForm, useSheet } from '../../sheet';
 import type { Character, Feature, FeatureGroup, SrcKind } from '../../types';
 import { GrantList, removalNote, SourceChips } from '../Chips';
 import { SummonStep, summonStart } from '../Companions';
+import { repicksOf } from '../../catalog/repick';
+import { RepickCard } from '../RepickCard';
 import { FeaturePicker } from '../pickers/FeaturePicker';
 import { SourcePicker } from '../SourcePicker';
 import { jumpTo } from '../nav';
@@ -53,7 +55,7 @@ export function FeaturesTab() {
     ['species', 'Species · ' + (c.ch.species || '')], ['training', 'Training & proficiencies'], ['other', 'Other']
   ];
   const d = f.draft;
-  const masteryAt = firstMasteryFeature(c);
+  const masteryAt = firstMasteryFeature(c), repicks = repicksOf(c);
   // A feature's Summon: no slot level; the same step as a spell's cast.
   const summonFrom = (x: Feature) => {
     const s = summonStart(c, x, linkOf('feature', x.id));
@@ -116,6 +118,7 @@ export function FeaturesTab() {
         onRemove={() => update((p) => removeRef(p, { kind: 'feature', id: x.id }))}
         removeConfirm={removalNote(c, { kind: 'feature', id: x.id })}>
         {grantChips(c, link).length > 0 && <SourceChips link={link} />}
+        {repicks.filter((r) => r.featureId === x.id).map((r) => <RepickCard key={r.grant.id} r={r} />)}
         {x.makes && <SummonStep link={link} src={x} />}
       </EntryRow>
     );

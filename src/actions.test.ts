@@ -528,6 +528,25 @@ describe('a feature row that spends another feature\'s counter', () => {
   });
 });
 
+describe('a feature row that spends Hit Point Dice', () => {
+  const c = (g: Partial<Grant>): Character => withClass({ ...blankCharacter(), hdUsed: { 8: 1 }, feats: [{ id: 'a', g: 'feat', name: 'A', desc: '' }],
+    grants: [{ id: 'x', kind: 'action', name: 'A', econ: 'bonus', from: 'feature:a', ...g } as Grant] }, { lvl: 3, hd: 8 });
+  it('carries the pools and which button it has', () => {
+    const pools = [{ die: 8, size: 3, used: 1 }];
+    expect(featureActions(c({ hd: 'any' }))[0].hd).toEqual({ pools, regain: false, at0: false });
+    expect(featureActions(c({ hd: 'any', hdAt0: true }))[0].hd).toEqual({ pools, regain: false, at0: true });
+    expect(featureActions(c({ hd: 'any', hdDo: 'regain' }))[0].hd).toMatchObject({ regain: true });
+    expect(featureActions(c({}))[0].hd).toBeUndefined();
+  });
+  it('Lifedrinker keeps its extra damage and spends a Warlock die (PHB p.156)', () => {
+    const base = withClass(blankCharacter(), { name: 'Warlock', clsId: 'class/warlock', hd: 8, lvl: 9 });
+    const two = { ...base, classes: [...base.classes, { ...base.classes[0], id: 'f', name: 'Fighter', clsId: 'class/fighter', hd: 10, lvl: 2 }] } as Character;
+    const x = normalize(addFromCatalog(two, cat, cat.byId.get('feature/warlock/lifedrinker')!, { picks: {}, counted: {}, links: {} }));
+    expect(extraDamage(x).map((e) => e.dice)).toEqual(['1d6']);
+    expect(featureActions(x).map((a) => a.hd)).toEqual([{ pools: [{ die: 8, size: 9, used: 0 }], regain: false, at0: false }]);
+  });
+});
+
 describe('a feature row\'s save DC', () => {
   it('shows the DC when the grant has one', () => {
     const c: Character = withClass({ ...blankCharacter(), abil: { ...blankCharacter().abil, wis: 16 }, feats: [{ id: 'a', g: 'class', name: 'A', desc: '' }],

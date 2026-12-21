@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
-  removeRef, ABILITIES, castingRows, itemOfSpell, scrollNote, scrollOf, setFxItem, pactLeft, clamp, CAST_NAMES, newId, ORDINAL, ownFreeCasts, setOwnFreeCast, SPELL_SORTS, acAfterEdit, castRitual, castSpell, concAfterEdit, detectAcSpell, effectsAfterEdit, fmt, preparedCount, setConc, setSlotUsed,
-  slotsLeft, sortSpells, spellAtkAdv, advWord, spellAttack, spellAttackParts, spellDcParts, spellSaveDC, spellUsable, freeCastsOf, spellAttackFor, spellSaveDcFor
+  removeRef, ABILITIES, castingRows, itemOfSpell, scrollNote, scrollOf, setFxItem, pactLeft, clamp, CAST_NAMES, newId, ORDINAL, ownFreeCasts, setOwnFreeCast, SPELL_SORTS, acAfterEdit, castRitual, castSpell, concAfterEdit, detectAcSpell, effectsAfterEdit, fmt, preparedCount, prepLimitOf, setConc, setSlotUsed,
+  slotsLeft, sortSpells, spellAtkAdv, advWord, spellAttack, spellAttackParts, spellDcParts, spellSaveDC, spellUsable, freeCastsOf, spellAttackFor, spellSaveDcFor, SOUL_DICE, soulCast, soulLevels
 } from '../../logic';
+import { diceRange } from '../../catalog/value';
 import { hasActiveEffect, inactiveReason, isOn, linkOf, sourceLabel } from '../../links';
 import { BLANK_SPELL, draftFromSpell, keepPrep, spellFromForm, type SpellDraft } from '../../catalog/copy';
 import { patchEntry, saveEntry, useEntryForm, useSheet } from '../../sheet';
@@ -151,23 +152,28 @@ export function SpellsTab() {
             {casters.length === 0
               ? <span style={{ fontSize: 20, fontWeight: 700 }}>{prepCount}</span>
               : <span style={{ fontSize: 20, fontWeight: 700 }}>{casters.map((r, i) => {
-                const n = preparedCount(c, r);
-                return <span key={r.id} style={{ color: r.prep && n > r.prep ? 'var(--danger)' : 'var(--text)' }}>{(i ? ' · ' : '') + rowName(r) + ' ' + n + (r.prep ? '/' + r.prep : '')}</span>;
+                const n = preparedCount(c, r), { limit } = prepLimitOf(c, r);
+                return <span key={r.id} style={{ color: limit && n > limit ? 'var(--danger)' : 'var(--text)' }}>{(i ? ' · ' : '') + rowName(r) + ' ' + n + (limit ? '/' + limit : '')}</span>;
               })}</span>}
-            {edit && c.classes.map((r) => (
+            {edit && c.classes.map((r) => {
+              const set = prepLimitOf(c, r);
+              return (
               <div key={r.id} className="row wrap gap-6" style={{ marginTop: 4 }}>
                 <div role="group" aria-label={'Maximum prepared, ' + rowName(r)} className="row gap-6">
                   <span className="small">{rowName(r)} max</span>
-                  <Step small label={'Lower maximum prepared, ' + rowName(r)} onClick={() => setRow(r.id, (x) => ({ ...x, prep: clamp(x.prep - 1, 0, 40) }))}>−</Step>
-                  <span style={{ minWidth: 24, textAlign: 'center', fontWeight: 700 }}>{r.prep}</span>
-                  <Step small label={'Raise maximum prepared, ' + rowName(r)} onClick={() => setRow(r.id, (x) => ({ ...x, prep: clamp(x.prep + 1, 0, 40) }))}>+</Step>
+                  {set.from ? <span style={{ fontWeight: 700 }}>{set.limit + ' · ' + set.from}</span> : <>
+                    <Step small label={'Lower maximum prepared, ' + rowName(r)} onClick={() => setRow(r.id, (x) => ({ ...x, prep: clamp(x.prep - 1, 0, 40) }))}>−</Step>
+                    <span style={{ minWidth: 24, textAlign: 'center', fontWeight: 700 }}>{r.prep}</span>
+                    <Step small label={'Raise maximum prepared, ' + rowName(r)} onClick={() => setRow(r.id, (x) => ({ ...x, prep: clamp(x.prep + 1, 0, 40) }))}>+</Step>
+                  </>}
                 </div>
                 <select className="input" aria-label={'Spellcasting ability, ' + rowName(r)} value={r.castAb ?? 'none'}
                   onChange={(e) => setRow(r.id, (x) => { const { castAb: _, ...rest } = x; return e.target.value === 'none' ? rest : { ...rest, castAb: e.target.value as Ability }; })}>
                   {Object.entries(CAST_NAMES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                 </select>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -368,6 +374,8 @@ function SpellRow({ sp, picking, setPicking, onEdit }: { sp: Spell; picking: boo
     if (focus?.id === 'spell-' + sp.id && focus.cast && !focus.used) setPicking(true);
   }, [focus?.n]);
   const summonOpen = openForm?.kind === 'summon' && openForm.id === link;
+  const souls = soulLevels(c, sp);
+  const [soulOpen, setSoulOpen] = useState(false);
   // A pact slot casts any spell up to the pact level (PHB p.45).
   const pact = lvl > 0 && c.pactMax > 0 && c.pactLvl >= lvl ? pactLeft(c) : null;
 
@@ -449,10 +457,16 @@ function SpellRow({ sp, picking, setPicking, onEdit }: { sp: Spell; picking: boo
           )}
         </div>
       )}
+      {souls.length > 0 && (
+        <button type="button" aria-expanded={soulOpen} aria-label={'Soul cast ' + sp.name} className="btn btn-sm row gap-4"
+          style={{ border: '1px solid var(--line-2)', background: 'transparent', color: 'var(--text-2)' }} onClick={() => setSoulOpen(!soulOpen)}>
+          Soul cast<Caret open={soulOpen} />
+        </button>
+      )}
     </div>
   );
 
-  const noSlots = !fromItem && lvl > 0 && !frees.some((r) => r.count > 0) && !first && !pact && usable;
+  const noSlots = !fromItem && lvl > 0 && !frees.some((r) => r.count > 0) && !first && !pact && !souls.length && usable;
   return (
     <EntryRow id={'spell-' + sp.id} name={sp.name} before={before} head={head} side={side}
       body={sp.desc || sourceLabel(c, sp) ? <>
@@ -460,7 +474,7 @@ function SpellRow({ sp, picking, setPicking, onEdit }: { sp: Spell; picking: boo
         {sourceLabel(c, sp) && <span className="muted">Source: {sourceLabel(c, sp)}</span>}
       </> : undefined}
       onEdit={onEdit} onRemove={() => update((p) => removeRef(p, { kind: 'spell', id: sp.id }))} removeConfirm={removalNote(c, { kind: 'spell', id: sp.id })}>
-      {(picking && upcasts.length > 0 || noSlots || summonOpen) && <>
+      {(picking && upcasts.length > 0 || soulOpen && souls.length > 0 || noSlots || summonOpen) && <>
         <SummonStep link={link} src={sp} />
         {picking && upcasts.length > 0 && (
           <div role="group" aria-label={'Higher slot levels for ' + sp.name} className="row wrap gap-6" style={{ padding: 8, borderRadius: 12, background: 'var(--raised)' }}>
@@ -472,8 +486,38 @@ function SpellRow({ sp, picking, setPicking, onEdit }: { sp: Spell; picking: boo
             ))}
           </div>
         )}
+        {soulOpen && souls.length > 0 && <SoulCastStep sp={sp} levels={souls}
+          onCast={(l, cost) => { applyCast(update, soulCast(c, sp, l, cost), l, afterCast); setSoulOpen(false); }} />}
         {noSlots && <span style={{ fontSize: 13, color: 'var(--danger)' }}>No slots of this level or higher</span>}
       </>}
     </EntryRow>
+  );
+}
+
+// A soul cast's level, then the HP cost the player rolled: Cast works only while the number fits the dice.
+function SoulCastStep({ sp, levels, onCast }: { sp: Spell; levels: number[]; onCast: (l: number, cost: number) => void }) {
+  const [lvl, setLvl] = useState<number | null>(null);
+  const [rolled, setRolled] = useState('');
+  const l = lvl !== null && levels.includes(lvl) ? lvl : null;
+  const [lo, hi] = l ? diceRange(SOUL_DICE[l])! : [0, 0];
+  const cost = Number(rolled), ok = rolled !== '' && cost >= lo && cost <= hi;
+  const text = 'HP cost you rolled (' + lo + '–' + hi + ')';
+  return (
+    <div role="group" aria-label={'Soul cast levels for ' + sp.name} className="row wrap gap-6" style={{ padding: 8, borderRadius: 12, background: 'var(--raised)' }}>
+      <span className="muted" style={{ flex: '1 1 100%' }}>Cast {sp.name} with HP instead of a slot. HP and max HP fall by the cost until a Long Rest:</span>
+      {levels.map((x) => (
+        <button key={x} type="button" aria-pressed={x === l} aria-label={'Soul cast ' + sp.name + ' at level ' + x} className="btn btn-sm toggle-btn"
+          onClick={() => { setLvl(x); setRolled(''); }}>{ORDINAL[x]}</button>
+      ))}
+      {l && (
+        <div className="row wrap gap-8" style={{ flex: '1 1 100%' }}>
+          <DieBadge value={SOUL_DICE[l]} />
+          <label className="row gap-6 muted">{text}
+            <input type="text" inputMode="numeric" className="input input-num" aria-label={text} value={rolled} onChange={(e) => setRolled(e.target.value.replace(/[^0-9]/g, '').slice(0, 3))} />
+          </label>
+          <button type="button" className="btn" aria-disabled={!ok} aria-label={'Cast ' + sp.name + ' for this HP cost'} onClick={() => { if (ok) onCast(l, cost); }}>Cast</button>
+        </div>
+      )}
+    </div>
   );
 }

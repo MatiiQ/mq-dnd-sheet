@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { withClass } from '../test-fixtures';
+import { withClass, withClasses } from '../test-fixtures';
 import srdEntries from '../data/srd/index';
 import { blankCharacter, sampleCharacter } from '../defaults';
 import { effScore, skillLevel } from '../logic';
 import type { Character, ClassRow } from '../types';
 import { entriesOf, mergeCatalog } from './merge';
-import type { ClassEntry, Entry, FeatureEntry, SpellEntry } from './schema';
-import { blocksPick, featBenefits, firstSentence, optDesc, atLevel, choiceActive, featureName, addFromCatalog, featureCandidates, countedDefault, choicesOf, classIdOf, matchId, subclassIdOf, type AddChoices, freeText, missingPicks, needed, optionGroups, poolOptions, prereqMet, resolveChoices, validPicks } from './copy';
+import type { ChoiceSpec, ClassEntry, Entry, FeatureEntry, SpellEntry } from './schema';
+import { blocksPick, canDouble, classSlotLevel, featBenefits, firstSentence, optDesc, atLevel, choiceActive, featureName, addFromCatalog, featureCandidates, countedDefault, choicesOf, classIdOf, matchId, subclassIdOf, type AddChoices, freeText, missingPicks, needed, optionGroups, poolOptions, prereqMet, resolveChoices, validPicks } from './copy';
 
 const cat = mergeCatalog(srdEntries, null);
 // ---- Choices and prerequisites ----
@@ -31,6 +31,21 @@ describe('poolOptions', () => {
     for (const o of opts) expect(o.entry).toMatchObject({ school: 'Evocation', lvl: expect.any(Number), classes: expect.stringContaining('wizard') });
     expect(opts.every((o) => (o.entry as SpellEntry).lvl <= 2)).toBe(true);
     expect(opts.some((o) => (o.entry as SpellEntry).lvl === 0)).toBe(true);
+  });
+  it('a feature pool takes ids next to its kind', () => {
+    const warlock5 = withClass(blank, { clsId: 'class/warlock', lvl: 5 });
+    const v = poolOptions(cat, warlock5, 'feature:of=invocation;id=feature/warlock/agonizing-blast|feature/warlock/devils-sight', {}).map((o) => o.value);
+    expect(v).toEqual(['feature/warlock/agonizing-blast', 'feature/warlock/devils-sight']);
+  });
+  it('lvl<=slot-<class> reads that class’s own slots, not the combined ones', () => {
+    const c = withClasses(blank, [{ clsId: 'class/cleric', lvl: 5 }, { clsId: 'class/wizard', lvl: 3 }]);   // combined level 8 has level 4 slots
+    expect(classSlotLevel(cat, c, 'wizard')).toBe(2);
+    expect(classSlotLevel(cat, c, 'cleric')).toBe(3);
+    expect(classSlotLevel(cat, c, 'druid')).toBe(0);
+    expect(classSlotLevel(cat, withClass(blank, { clsId: 'class/warlock', lvl: 5 }), 'warlock')).toBe(3);
+    const lv = poolOptions(cat, c, 'spell:list=wizard;lvl>=1;lvl<=slot-wizard', {}).map((o) => (o.entry as SpellEntry).lvl);
+    expect(Math.max(...lv)).toBe(2);
+    expect(Math.min(...lv)).toBe(1);
   });
   it('gives nothing for a pool it can’t parse', () => {
     expect(poolOptions(cat, blank, 'spell:lvl~3', {})).toEqual([]);
@@ -122,6 +137,16 @@ describe('validPicks', () => {
     expect(validPicks(choice(acolyte, 'abil'), ['o2', 'o2', 'o2'])).toEqual(['o2', 'o2']);
     const grappler = cat.byId.get('feat/grappler')!;
     expect(validPicks(choice(grappler, 'c1'), ['o1', 'o1'])).toEqual(['o1']);
+  });
+  it('a value that doubles counts up to the choice’s pick', () => {
+    const inv2: ChoiceSpec = { kind: 'choice', id: 'inv', name: 'Invocations', pick: 2, pool: 'feature:of=invocation' };
+    expect(validPicks(inv2, ['a', 'a'], (v) => v === 'a')).toEqual(['a', 'a']);
+    expect(validPicks(inv2, ['a', 'a', 'a'], (v) => v === 'a')).toEqual(['a', 'a']);
+    expect(validPicks(inv2, ['a', 'a'], () => false)).toEqual(['a']);
+    const double = canDouble(cat);
+    expect(double('feature/warlock/repelling-blast')).toBe(true);
+    expect(double('feature/warlock/lessons-of-the-first-ones')).toBe(false);   // it asks a feat
+    expect(double('feature/warlock/devils-sight')).toBe(false);
   });
 });
 

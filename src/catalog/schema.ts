@@ -29,7 +29,7 @@ export type Src = keyof typeof SOURCES;
 export const isLaterBook = (src: Src) => src !== 'srd' && src !== 'phb';
 
 // The kinds of option a pool offers (feature:of=<kind>). A book with a new kind of pick adds its word here.
-export const OPTION_KINDS = ['invocation', 'maneuver', 'metamagic', 'arcane-shot', 'vestige-domain', 'rune'] as const;
+export const OPTION_KINDS = ['invocation', 'maneuver', 'metamagic', 'arcane-shot', 'vestige-domain', 'rune', 'hex'] as const;
 
 // replace: a pack entry that wins over the SRD entry with its id (merge.ts).
 // also: the other later books that print this entry ('tce,…'); it stays on offer while any of its books is shown.
@@ -114,7 +114,7 @@ export type Spec = GrantSpec | ChoiceSpec;
 export interface ChoiceSpec { kind: 'choice'; id: string; name: string; pick: number; pickAt?: string; orExpert?: boolean; repeat?: boolean; options?: GrantSpec[]; pool?: string; ifPick?: string; swapOn?: 'pick' | 'level' }
 export type GrantKind = 'sense' | 'resource' | 'defense' | 'abil' | 'abilSet' | 'prof' | 'saveBonus' | 'checkBonus' | 'spell' | 'speed' | 'ac'
   | 'init' | 'hpLvl' | 'hpFlat' | 'size' | 'carryUp' | 'action' | 'xdmg' | 'attacks' | 'unarmed' | 'atkBonus' | 'dmgBonus' | 'lightExtra' | 'atkAbil'
-  | 'casting' | 'crit' | 'spellAtk' | 'spellDc' | 'checkAdv' | 'aura' | 'tempHp' | 'lists';
+  | 'casting' | 'crit' | 'spellAtk' | 'spellDc' | 'checkAdv' | 'aura' | 'tempHp' | 'lists' | 'prepLimit' | 'repick' | 'soulCast';
 // Every grant is flat, so a character can store it as a plain entry. Fields that take a Value also accept '$<choiceId>'.
 export interface GrantSpec {
   id: string; kind: GrantKind; name: string;
@@ -137,6 +137,9 @@ export interface GrantSpec {
   econ?: 'action' | 'bonus' | 'reaction' | 'free' | 'other'; res?: string; note?: string;   // action (also dice)
   uses?: string;                                                                    // action: the feature whose counter it shows (a catalog id); res names one of the entry's own
   regainTo?: string;                                                                // action: tap to regain the counter up to this Value, or 'all'
+  // action: Hit Point Dice as the counter: the die of the feature's own class, or any pool. hdDo: a tap regains a
+  // die (absent: spends one); hdAt0: a die may be spent at 0 HP.
+  hd?: 'class' | 'any'; hdDo?: 'regain'; hdAt0?: boolean;
   dc?: string; dcAb?: string;                                                       // action: a save DC, a Value ('8+pb') plus the best of these abilities (a comma list, or '$<choiceId>')
   atkB?: string;                                                                    // spell (also dc): an item spell's fixed attack bonus and save DC, Values
   chg?: number; chgMax?: number; castLvl?: number;                                  // spell: charges per cast, most charges a cast spends, the level a cast at chg is
@@ -150,13 +153,14 @@ export interface GrantSpec {
   addMod?: boolean; anyMelee?: boolean;                                             // lightExtra (also weapon: addMod only with these)
   weapons?: string;                                                                 // atkAbil
   list?: string; cantrips?: string; prepared?: string;                              // casting: spell list, counts by level
+  pool?: string; opens?: 'long' | 'any';                                             // repick (also castAb): the options, and when the pick can change
   lvlOnly?: boolean;                                                                // lists: leveled spells only, no cantrips
   s1?: string; s2?: string; s3?: string; s4?: string; s5?: string;                 // casting: slots of each level by class level
 }
 
 // Copies of the app's lists (types.ts, logic.ts) so validateEntry has their values at run time; schema.test.ts keeps them in step.
 export const ABILITY_KEYS: Ability[] = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
-export const CLASS_SLUGS = ['barbarian', 'bard', 'cleric', 'druid', 'fighter', 'monk', 'paladin', 'ranger', 'rogue', 'sorcerer', 'warlock', 'wizard'];
+export const CLASS_SLUGS = ['barbarian', 'bard', 'cleric', 'druid', 'fighter', 'monk', 'paladin', 'ranger', 'rogue', 'sorcerer', 'warlock', 'wizard', 'witch'];
 export const ARMOR_KINDS: ArmorKind[] = ['light', 'medium', 'heavy', 'shield'];
 export const AC_EFFECTS: AcEffect[] = ['bonus', 'base', 'floor'];
 // The damage types (PHB p.360-361). The only list: logic.ts re-exports it, the builders build their regex from it.
@@ -232,6 +236,7 @@ const GRANTS: Record<GrantKind, Record<string, [Check, boolean]>> = {
   carryUp: {},
   action: { econ: [oneOf('action', 'bonus', 'reaction', 'free', 'other'), true], res: [str, false], note: [str, false], dice: [value, false],
     uses: [FEATURE_ID, false], regainTo: [or(value, oneOf('all')), false],
+    hd: [oneOf('class', 'any'), false], hdDo: [oneOf('regain'), false], hdAt0: [bool, false],
     dc: [value, false], dcAb: [or(list(ability), ref), false] },
   xdmg: { dice: [value, true], dtype: [str, false], on: [str, true], perTurn: [bool, false], swap: [str, false] },
   attacks: { val: [value, true] },
@@ -250,7 +255,14 @@ const GRANTS: Record<GrantKind, Record<string, [Check, boolean]>> = {
   spellAtk: { val: [value, true] },
   spellDc: { val: [value, true] },
   // A feature that lets a class prepare spells from other class lists; they count as the target class's spells (Magical Secrets, SRD 5.2.1).
-  lists: { target: [oneOf(...CLASS_SLUGS), true], list: [(v) => typeof v === 'string' && v.split(',').every((s) => CLASS_SLUGS.includes(s)), true], lvlOnly: [bool, false] }
+  lists: { target: [oneOf(...CLASS_SLUGS), true], list: [(v) => typeof v === 'string' && v.split(',').every((s) => CLASS_SLUGS.includes(s)), true], lvlOnly: [bool, false] },
+  // The number of spells the feature's class prepares, in place of its table's (Prepared Spells, PHB p.45).
+  prepLimit: { val: [value, true] },
+  // A pick made and changed on the sheet, not in the level-up: a spell from the pool, always prepared, or a skill
+  // proficiency. opens: after a Long Rest, or at any time.
+  repick: { pool: [(v) => typeof v === 'string' && /^(spell|skill):.+$/.test(v), true], opens: [oneOf('long', 'any'), true], castAb: [or(ability, ref), false] },
+  // Leveled spells can be cast for HP instead of a slot; val: the highest spell level, by class level.
+  soulCast: { val: [value, true] }
 };
 const COMMON: Record<string, [Check, boolean]> = { id: [str, true], kind: [str, true], name: [str, true], when: [WHEN, false], lvl: [whole(1, 20), false], needEq: [bool, false], needAtt: [bool, false],
   needAura: [FEATURE_ID, false], needHand: [bool, false] };
@@ -352,6 +364,9 @@ function checkGrant(g: unknown, e: Record<string, unknown>, where: string, errs:
   if ((g.needEq !== undefined || g.needAtt !== undefined || g.needHand !== undefined) && e.kind !== 'item') errs.push(`${where}: needEq/needAtt/needHand are for item grants`);
   if (g.kind === 'resource') checkRegain(g, where, errs);
   if (g.res !== undefined && g.uses !== undefined) errs.push(`${where}: res and uses together`);
+  if (g.hd !== undefined && (g.res !== undefined || g.uses !== undefined)) errs.push(`${where}: hd with res or uses`);
+  if (g.hd === undefined && (g.hdDo !== undefined || g.hdAt0 !== undefined)) errs.push(`${where}: hdDo and hdAt0 need hd`);
+  if (g.kind === 'repick' && g.castAb !== undefined && !String(g.pool).startsWith('spell:')) errs.push(`${where}: castAb is for spell: pools`);
   if (g.kind === 'speed' && g.mode === 'walk' && g.val === 'walk') errs.push(`${where}: a walk speed can't equal the walking Speed`);
   if (g.kind === 'spell' && (g.chgMax !== undefined || g.castLvl !== undefined) && g.chg === undefined) errs.push(`${where}: chgMax and castLvl need chg`);
   if (g.kind === 'spell' && typeof g.chg === 'number' && typeof g.chgMax === 'number' && g.chgMax < g.chg) errs.push(`${where}: chgMax below chg`);
@@ -411,6 +426,8 @@ export function validateEntry(x: unknown): string[] {
     const lv = e.again.split(',').map(Number);
     if (!lv.every((l, i) => Number.isInteger(l) && l > (i ? lv[i - 1] : e.lvl) && l <= 20)) errs.push(`${at}: bad again ${JSON.stringify(e.again)}`);
   }
+  // The pick's state is kept on the feature, so there is room for one.
+  if (specsOf(x).filter((g) => g.kind === 'repick').length > 1) errs.push(`${at}: more than one repick`);
   if (e.kind === 'feature' && e.optional && (e.sub || e.of)) errs.push(`${at}: only a class's own feature may be optional`);
   if (e.kind === 'background' && e.equipA !== undefined && (e.gpA === undefined || e.gpB === undefined)) errs.push(`${at}: equipA needs gpA and gpB`);
   if (e.kind === 'class') {

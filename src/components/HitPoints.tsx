@@ -21,7 +21,7 @@ export function HitPoints({ hdPrompt, setHdPrompt }: { hdPrompt: boolean; setHdP
   // The panel works with the CON part included (setMaxHp takes that value); the stored maxHp leaves it out.
   const conPart = conHpPart(c), typed = c.maxHp + conPart;
   const delta = c.maxHp - c.origHp;
-  const max = maxHpOf(c), origShown = maxHpOf({ ...c, maxHp: c.origHp });
+  const max = maxHpOf(c), origShown = maxHpOf({ ...c, maxHp: c.origHp, soulCost: undefined });
   const perLevel = [...activeGrants(c, 'hpLvl'), ...activeGrants(c, 'hpFlat')];
   const [maxOpen, setMaxOpen] = useState(false);
   // Hit Dice by die size (PHB p.45). The die to spend is UI state: the chosen pool while it has a die left, else the
@@ -90,6 +90,7 @@ export function HitPoints({ hdPrompt, setHdPrompt }: { hdPrompt: boolean; setHdP
             <span className="small">Base {c.maxHp}{conPart !== 0 ? ' · CON ×level ' + fmt(conPart) : ''}{perLevel.map((g) => ' · ' + g.name + ' ' + fmt(num(c, g.val, g) * classLevel(c, g)) + ' (' + fmt(num(c, g.val, g)) + ' × level ' + classLevel(c, g) + (sourceLabel(c, g) ? ', ' + sourceLabel(c, g) : '') + ')')}</span>
           )}
           {!edit && c.origOn && delta !== 0 && <span className="hp-delta" style={{ color: deltaColor }}>max {fmt(delta)} (original {origShown})</span>}
+          {!!c.soulCost && <span className="small">Soul cast {fmt(-c.soulCost)} until a Long Rest</span>}
         </div>
         {c.temp > 0 && <div className="hp-temp"><strong>+{c.temp}</strong>temp HP</div>}
       </div>

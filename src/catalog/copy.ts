@@ -245,17 +245,25 @@ export function withDetectedArmor(d: ItemDraft): ItemDraft {
 export interface PoolOption { value: string; label: string; entry?: Entry; taken?: boolean; unmet?: string[] }
 
 const BLOCKING_KINDS = ['feat', 'feature', 'trait', 'subclass'];
-// Whether a value can't be picked (only taken out again): held by the level-up wizard, or a taken entry option.
+// Whether an entry can be taken more than once (Repelling Blast, once per cantrip, PHB p.157).
+export const repeats = (e: Entry | undefined): boolean => !!e && 'repeat' in e && !!e.repeat;
+const doubles = (e: Entry | undefined): boolean => !!e && repeats(e) && choicesOf(e).length === 0;
+// Whether one step can take an option more than once: a repeatable entry that asks nothing. The answers of a nested entry
+// are kept by its id, so two copies that ask something would share them.
+export const canDouble = (cat: Catalog) => (value: string): boolean => doubles(cat.byId.get(value));
+// Whether a value can't be picked (only taken out again): held by the level-up wizard (a repeatable entry can be picked
+// again), or a taken entry option.
 export function blocksPick(value: string, o: { held?: string[]; option?: PoolOption }): boolean {
-  return !!o.held?.includes(value) || !!(o.option?.taken && o.option.entry && BLOCKING_KINDS.includes(o.option.entry.kind));
+  return (!!o.held?.includes(value) && !repeats(o.option?.entry)) || !!(o.option?.taken && o.option.entry && BLOCKING_KINDS.includes(o.option.entry.kind));
 }
 // A choice's need capped by what can still be picked: the unblocked options joined with the stored valid picks (a set
 // union, so a stored pick counts once). keepStored: false leaves out a stored pick that is itself blocked. A repeat
-// choice fills up to two picks per option (validPicks).
+// choice fills up to two picks per option, and an option that doubles all of them (validPicks).
 export function pickCap(choice: ChoiceSpec, base: number, opts: PoolOption[], stored: string[], held?: string[], keepStored = true): number {
   const pickable = new Set(opts.filter((o) => !blocksPick(o.value, { held, option: o })).map((o) => o.value));
   for (const v of validPicks(choice, stored)) if (keepStored || !blocksPick(v, { held, option: opts.find((o) => o.value === v) })) pickable.add(v);
-  return Math.min(base, choice.repeat ? 2 * pickable.size : pickable.size);
+  const room = [...pickable].reduce((t, v) => t + (doubles(opts.find((o) => o.value === v)?.entry) ? base : choice.repeat ? 2 : 1), 0);
+  return Math.min(base, room);
 }
 // The options a choice offers as PoolOptions: its option groups, or its pool's options; null for a typed pool.
 export function choiceOptions(cat: Catalog, c: Character, choice: ChoiceSpec, picks: Record<string, string[]>, adding: Entry[] = []): PoolOption[] | null {
@@ -303,13 +311,14 @@ export function optionGroups(choice: ChoiceSpec): { value: string; label: string
   return out;
 }
 
-// The picks that count: empty text dropped, an option at most once (twice with repeat), at most `pick` of them.
-export function validPicks(choice: ChoiceSpec, picks: string[]): string[] {
+// The picks that count: empty text dropped, an option at most once (twice with repeat, any number of times
+// when `double` says so: canDouble), at most `pick` of them.
+export function validPicks(choice: ChoiceSpec, picks: string[], double?: (v: string) => boolean): string[] {
   const out: string[] = [];
   for (const p of picks) {
     if (!p.trim() || out.length >= choice.pick) continue;
     const n = out.filter((x) => x === p).length;
-    if (n === 0 || (n === 1 && choice.repeat)) out.push(p);
+    if (n === 0 || (n === 1 && choice.repeat) || double?.(p)) out.push(p);
   }
   return out;
 }
@@ -387,8 +396,16 @@ function ownSkills(adding: Entry[], picks: Record<string, string[]>): string[] {
   return [...flat, ...picked];
 }
 
-// The options a pool offers this character. `adding`: the entry whose choice this is and those above it in the flow,
-// which count as on the sheet for feat prerequisites (a Fighting Style feature offering style feats).
+// The highest spell level a class has slots for at the character's level in it, from the class's own table and not the
+// combined multiclass slots (a class prepares spells as if single-classed, PHB p.45). 0 without that class or its slots.
+export function classSlotLevel(cat: Catalog, c: Character, cls: string): number {
+  const row = c.classes.find((r) => r.clsId === 'class/' + cls), e = cat.byId.get('class/' + cls);
+  const slots = row && e?.kind === 'class' ? e.slots?.[row.lvl - 1] ?? [] : [];
+  return slots.reduce((top, n, i) => (n > 0 ? i + 1 : top), 0);
+}
+// The options a pool offers this character. A spell pool's level may read 'slot-<class>': classSlotLevel. `adding`: the
+// entry whose choice this is and those above it in the flow, which count as on the sheet for feat prerequisites (a
+// Fighting Style feature offering style feats).
 export function poolOptions(cat: Catalog, c: Character, pool: string, picks: Record<string, string[]>, adding: Entry[] = []): PoolOption[] {
   const p = expandPool(pool, picks);
   if (!p) return [];
@@ -399,7 +416,7 @@ export function poolOptions(cat: Catalog, c: Character, pool: string, picks: Rec
   const skill = (k: string): PoolOption => ({ value: k, label: SKILL_NAME[k], ...(skillLevel(c, k).level >= 1 ? { taken: true } : {}) });
   switch (kind) {
     case 'spell':
-      return filtered(entriesOf(cat, 'spell'), filter, ['list', 'lvl', 'school', 'ritual']).map((e) => ent(e, hasSpell(c, e))).sort(byName);
+      return filtered(entriesOf(cat, 'spell'), filter.replace(/\bslot-([a-z-]+)/g, (_, cls: string) => String(classSlotLevel(cat, c, cls))), ['list', 'lvl', 'school', 'ritual']).map((e) => ent(e, hasSpell(c, e))).sort(byName);
     case 'feat':
       // feat:any: "another feat you qualify for" names no category, so any counts (PHB p.199). Unmet feats stay
       // selectable, marked; a taken feat is marked and can't be picked (blocksPick); a repeatable feat is never "on the sheet".
@@ -408,7 +425,7 @@ export function poolOptions(cat: Catalog, c: Character, pool: string, picks: Rec
         return { ...ent(e, !e.repeat && hasFeature(c, e)), ...(missing.length ? { unmet: missing } : {}) };
       }).sort(byName);
     case 'feature':
-      return filtered(entriesOf(cat, 'feature'), filter, ['of']).map((e) => {
+      return filtered(entriesOf(cat, 'feature'), filter, ['of', 'id']).map((e) => {
         const { missing } = prereqMet(c, e.prereq, adding, e.cls);
         return { ...ent(e, !e.repeat && hasFeature(c, e)), ...(missing.length ? { unmet: missing } : {}) };
       }).sort(byName);
@@ -493,7 +510,7 @@ export function livePicks(cat: Catalog, c: Character, choice: ChoiceSpec, picks:
 
 // The ids of the choices with fewer valid picks than they need.
 export function missingPicks(cat: Catalog, c: Character, e: Entry, picks: Record<string, string[]>): string[] {
-  return choicesOf(e).filter((ch) => choiceActive(e, ch, picks) && validPicks(ch, livePicks(cat, c, ch, picks, [e])).length < needed(cat, c, ch, picks, [e])).map((ch) => ch.id);
+  return choicesOf(e).filter((ch) => choiceActive(e, ch, picks) && validPicks(ch, livePicks(cat, c, ch, picks, [e]), canDouble(cat)).length < needed(cat, c, ch, picks, [e])).map((ch) => ch.id);
 }
 
 type Resolved = Omit<GrantSpec, 'opt'>;
@@ -508,7 +525,7 @@ type Nested = { entry: Entry; preset?: Record<string, string[]> };
 export function resolveChoices(cat: Catalog, e: Entry, picks: Record<string, string[]>, c?: Character):
   { specs: Resolved[]; entries: Nested[]; notes: string[] } {
   const choices = new Map(choicesOf(e).map((ch) => [ch.id, ch]));
-  const vp = (id: string) => { const ch = choices.get(id); return ch && choiceActive(e, ch, picks) ? validPicks(ch, c ? livePicks(cat, c, ch, picks, [e]) : picks[id] ?? []) : []; };
+  const vp = (id: string) => { const ch = choices.get(id); return ch && choiceActive(e, ch, picks) ? validPicks(ch, c ? livePicks(cat, c, ch, picks, [e]) : picks[id] ?? [], canDouble(cat)) : []; };
   const strip = ({ opt: _o, ...g }: GrantSpec): Resolved => g;
   const raw: Resolved[] = [];
   for (const s of grantsOf(e)) {
@@ -803,7 +820,7 @@ function inputsOf(cat: Catalog, e: Entry, ans: AddChoices, specs: Resolved[]): G
 }
 
 // Adds grants from `from`, then the own grants of every catalog spell they created or linked.
-function addWithSpells(c: Character, cat: Catalog, from: string, inputs: GrantInput[]): Character {
+export function addWithSpells(c: Character, cat: Catalog, from: string, inputs: GrantInput[]): Character {
   if (!inputs.length) return c;
   const before = new Set(c.spells.map((x) => x.id));
   let out = addGrants(c, from, inputs);

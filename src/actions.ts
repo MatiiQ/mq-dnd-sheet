@@ -6,7 +6,7 @@ import { slug, type SpellPart } from './catalog/schema';
 import { valueAt } from './catalog/value';
 import { hasProp, isWeapon, twoHanded, versatile, weaponKind, weaponMatches, weaponsHeld } from './hands';
 import { activeGrants, hasActiveEffect, isActive, isOn, linkOf, sourceLabel, sourceOf } from './links';
-import { ABILITIES, abilityMod, charLevel, abilityName, castAbOf, fmt, normName, num, partsTotal, profBonus, profList, hasProf, saveDc, spellAttackFor, spellSaveDcFor, spellUsable, toggleEffect, valueCtx, type AcPart } from './logic';
+import { ABILITIES, abilityMod, charLevel, abilityName, castAbOf, featureHdPools, fmt, normName, num, partsTotal, profBonus, profList, hasProf, saveDc, spellAttackFor, spellSaveDcFor, spellUsable, toggleEffect, valueCtx, type AcPart } from './logic';
 import type { Ability, Character, Econ, Feature, Grant, Item, Resource, Spell } from './types';
 
 // The "Weapons not held" list: weapons not in hand, equipped first. A weapon inside a container is left out: the player
@@ -358,7 +358,11 @@ function spellRow(c: Character, sp: Spell, r: RowFields): Omit<SpellAction, 'nam
 const valueText = (c: Character, v: string, g?: Grant) => String(valueAt(v, valueCtx(c, g))).replace(/-/g, '−');
 
 // effect: the source's link when the feature has an effect to switch on (Innate Sorcery, Rage); its row shows the switch.
-export interface FeatureAction { grantId: string; name: string; econ: Econ; dice?: string; resId?: string; effect?: string; regainTo?: number | 'all'; dc?: number; source?: string; note?: string }
+// hd: the Hit Point Dice pools the row counts and whether its button regains a die or spends one (at0: it may spend at 0 HP).
+export interface FeatureAction {
+  grantId: string; name: string; econ: Econ; dice?: string; resId?: string; effect?: string; regainTo?: number | 'all'; dc?: number; source?: string; note?: string;
+  hd?: { pools: ReturnType<typeof featureHdPools>; regain: boolean; at0: boolean };
+}
 // The counter of the feature with this catalog id (a Domain's option spends the class's Channel Divinity).
 export function resOfFeature(c: Character, cid: string): Resource | undefined {
   const f = c.feats.find((x) => x.cid === cid);
@@ -371,6 +375,7 @@ export const featureActions = (c: Character): FeatureAction[] => activeGrants(c,
   return {
     grantId: g.id, name: g.name, econ: g.econ ?? 'other', ...(g.dice ? { dice: valueText(c, g.dice, g) } : {}), ...(resId ? { resId } : {}),
     ...(g.dc ? { dc: saveDc(c, g) } : {}), ...(g.regainTo ? { regainTo: g.regainTo === 'all' ? 'all' as const : num(c, g.regainTo, g) } : {}),
+    ...(g.hd ? { hd: { pools: featureHdPools(c, g), regain: g.hdDo === 'regain', at0: !!g.hdAt0 } } : {}),
     ...(source ? { source } : {}), ...(g.note ? { note: g.note } : {}), ...(g.from && hasActiveEffect(c, g.from) ? { effect: g.from } : {})
   };
 });

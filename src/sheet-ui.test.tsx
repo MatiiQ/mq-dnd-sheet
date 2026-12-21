@@ -8,8 +8,9 @@ import { blankCharacter } from './defaults';
 import { modeSpeed, speedNow } from './logic';
 import srdEntries from './data/srd/index';
 import { addFromCatalog } from './catalog/copy';
+import { GRANT_FIELDS } from './components/GrantEditor';
 import { firstMasteryFeature } from './components/tabs/FeaturesTab';
-import { btnStarting, label, mount, tap, unmount } from './test-dom';
+import { btnStarting, label, mount, tap, type, unmount } from './test-dom';
 import { haAura, holyAvenger, paladin, withClass, withClasses } from './test-fixtures';
 import type { Character, Feature, Item } from './types';
 
@@ -437,6 +438,12 @@ describe('max HP with the CON part derived', () => {
   });
 });
 
+it('the grant form never names the homebrew class', () => {
+  const target = GRANT_FIELDS.lists.find((f) => f.key === 'target');
+  expect(target?.options).toHaveLength(12);
+  expect(target?.options?.map(([k]) => k)).not.toContain('witch');
+});
+
 describe('Hit Dice pools', () => {
   const two = () => withClasses({ ...blankCharacter(), maxHp: 60, hp: 30, hdUsed: {} }, [{ name: 'Ranger', lvl: 5, hd: 10 }, { name: 'Rogue', lvl: 2, hd: 8 }]);
   const button = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === text);
@@ -501,6 +508,15 @@ describe('prepared spells per class', () => {
     const sel = label('Spellcasting ability, Sorcerer') as HTMLSelectElement;
     act(() => { sel.value = 'int'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
     expect(saved().classes[1].castAb).toBe('int');
+  });
+  it('a feature that sets the maximum shows its number and name in place of the buttons', () => {
+    renderSheet({ ...withClass({ ...blankCharacter(), usePrep: true, spells: [sp('a')] }, { name: 'Wizard', clsId: 'class/wizard', lvl: 5, castAb: 'int', prep: 9 }),
+      feats: [{ id: 'fx', g: 'class', name: 'Scholar', desc: '', cid: 'feature/wizard/x' }], grants: [{ id: 'g', kind: 'prepLimit', name: 'Limit', val: 'lvl', from: 'feature:fx' }] });
+    tab('Spells');
+    expect(document.body.textContent).toContain('Wizard 1/5');
+    editMode();
+    expect(document.body.textContent).toContain('5 · Scholar');
+    expect(label('Raise maximum prepared, Wizard')).toBeNull();
   });
 });
 
@@ -659,3 +675,45 @@ describe('Later levels', () => {
   });
 });
 
+
+describe('soul cast', () => {
+  const button = (t: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === t);
+  const caster = (p: Partial<Character> = {}): Partial<Character> => ({ ...withClass(blankCharacter(), { clsId: 'class/wizard', name: 'Wizard', lvl: 11, castAb: 'int' }), hp: 55, maxHp: 55,
+    feats: [{ id: 'fx', g: 'class', name: 'Soul', desc: '', cid: 'feature/wizard/x' }], grants: [{ id: 'g', kind: 'soulCast', name: 'Soul', val: '10:5,11:6', from: 'feature:fx' }],
+    spells: [{ id: 's', name: 'Fireball', lvl: 3, time: 'Action', range: '150 ft', prep: true }], ...p });
+  it('asks the level and the rolled cost, and Cast works only while the number fits', () => {
+    renderSheet(caster());
+    tab('Spells');
+    expect(document.body.textContent).not.toContain('No slots of this level or higher');
+    tap(label('Soul cast Fireball'));
+    tap(label('Soul cast Fireball at level 3'));
+    expect(document.body.textContent).toContain('3d6');
+    const field = () => label('HP cost you rolled (3–18)');
+    const go = () => label('Cast Fireball for this HP cost');
+    expect(go()!.getAttribute('aria-disabled')).toBe('true');
+    tap(go());
+    expect(saved().hp).toBe(55);
+    type(field(), '19');
+    expect(go()!.getAttribute('aria-disabled')).toBe('true');
+    type(field(), '7');
+    expect(go()!.getAttribute('aria-disabled')).toBe('false');
+    tap(go());
+    expect([saved().hp, saved().soulCost]).toEqual([48, 7]);
+    expect(field()).toBeNull();
+    expect(document.body.textContent).toContain('Soul cast −7 until a Long Rest');
+    tap(button('Undo'));
+    expect(document.querySelector('.hp-max')!.textContent).toBe('/ 55');
+    expect(document.body.textContent).not.toContain('until a Long Rest');
+  });
+  it('the original maximum doesn’t fall with the cost, and a Long Rest brings the maximum back', () => {
+    renderSheet(caster({ origOn: true, origHp: 60, soulCost: 7, hp: 48 }));
+    expect(document.querySelector('.hp-max')!.textContent).toBe('/ 48');
+    expect(document.querySelector('.hp-delta')!.textContent).toBe('max −5 (original 60)');
+    const rest = (t: string) => [...document.querySelectorAll('a, button')].find((e) => e.textContent?.trim() === t);
+    if (!rest('Long Rest')) tap(document.querySelector('[aria-label*="enu"]'));
+    tap(rest('Long Rest'));
+    tap(rest('Tap again to rest'));
+    expect(document.querySelector('.hp-max')!.textContent).toBe('/ 60');
+    expect('soulCost' in saved()).toBe(false);
+  });
+});

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blankCharacter } from './defaults';
-import { castSpell, toggleEffect, conHpPart, maxHpRaw, regainTo, regainLabel, damageHitDie, setTempHitDie, addGrants, dawn, refillFor, restRolls, normalize, maxHpOf, applyDamage, applyHeal, applySetTemp, clearHpUndo, hdSpent, healHitDie, hitDieRoll, isDead, longRest, pillView, setHp, setMaxHp, shortRest, spendHitDie, undoHp } from './logic';
+import { castSpell, toggleEffect, conHpPart, maxHpRaw, regainTo, regainLabel, damageHitDie, setTempHitDie, addGrants, dawn, refillFor, restRolls, normalize, maxHpOf, applyDamage, applyHeal, applySetTemp, clearHpUndo, hdSpent, featureHdPools, healHitDie, hitDieRoll, isDead, longRest, pillView, setHp, setMaxHp, shortRest, regainFeatureDie, spendFeatureDie, spendHitDie, undoHp } from './logic';
 import { migrate } from './migrate';
 import { mergeCatalog } from './catalog/merge';
 import srdEntries from './data/srd/index';
@@ -466,5 +466,48 @@ describe('an effect that gives Temporary HP when it turns on', () => {
   it('gives nothing for a grant that was already on', () => {
     const on = applyPatch(drink(base(0)), () => ({ temp: 3 }));
     expect(applyPatch(on, (p) => toggleEffect(p, 'item:x')).temp).toBe(3);
+  });
+});
+
+describe('Hit Point Dice from a feature', () => {
+  const grant = (cid: string | undefined, hd: 'class' | 'any'): [Character['feats'][number], Grant] =>
+    [{ id: 'hf', g: cid ? 'class' : 'feat', name: 'X', desc: '', ...(cid ? { cid } : {}) }, { id: 'hg', kind: 'action', name: 'X', econ: 'other', hd, from: 'feature:hf' } as Grant];
+  const [feat, classGrant] = grant('feature/warlock/x', 'class'), anyGrant = { ...classGrant, hd: 'any' as const };
+  const base = { ...blankCharacter(), maxHp: 60, hp: 30, hdUsed: {}, feats: [feat], grants: [classGrant] };
+  const c = withClasses(base, [{ clsId: 'class/fighter', lvl: 5, hd: 10 }, { clsId: 'class/warlock', lvl: 3, hd: 8 }]);
+  const bardWarlock = withClasses(base, [{ clsId: 'class/bard', lvl: 2, hd: 8 }, { clsId: 'class/warlock', lvl: 3, hd: 8 }]);
+  it('a class-mode row uses its own class’s pool', () => {
+    expect(featureHdPools(c, classGrant)).toEqual([{ die: 8, size: 3, used: 0 }]);
+    const s = spendFeatureDie(c, 8);
+    expect(s.hdUsed).toEqual({ 8: 1 });
+    expect(regainFeatureDie(s, 8).hdUsed[8]).toBe(0);
+    expect(regainFeatureDie(c, 8)).toBe(c);
+  });
+  it('a class-mode row has no pool without that class', () => {
+    expect(featureHdPools(withClasses(base, [{ clsId: 'class/fighter', lvl: 5, hd: 10 }]), classGrant)).toEqual([]);
+    expect(featureHdPools({ ...c, feats: [grant(undefined, 'class')[0]] }, classGrant)).toEqual([]);
+  });
+  it('an any-mode row lists every pool; two classes with a d8 share one', () => {
+    expect(featureHdPools(c, anyGrant).map((p) => p.die)).toEqual([10, 8]);
+    expect(featureHdPools(bardWarlock, classGrant)).toEqual([{ die: 8, size: 5, used: 0 }]);
+  });
+  it('refuses at no dice, at 0 HP unless allowed, and when dead', () => {
+    expect(spendFeatureDie({ ...c, hdUsed: { 8: 3 } }, 8).hdUsed[8]).toBe(3);
+    expect(spendFeatureDie({ ...c, hp: 0 }, 8)).toEqual({ ...c, hp: 0 });
+    expect(spendFeatureDie({ ...c, hp: 0 }, 8, true).hdUsed[8]).toBe(1);
+    expect(spendFeatureDie({ ...c, hp: 0, df: 3 }, 8, true).hdUsed[8]).toBeUndefined();
+  });
+  it('leaves hdLast, amount and the HP undo alone, and that undo keeps the die spent', () => {
+    const hurt = applyDamage({ ...c, amount: 4 }), s = spendFeatureDie(hurt, 8);
+    expect(s.hpUndo).toBe(hurt.hpUndo);
+    expect([s.hdLast, s.amount]).toEqual([hurt.hdLast, hurt.amount]);
+    expect(undoHp(s)).toMatchObject({ hp: c.hp, hdUsed: { 8: 1 } });
+  });
+  it('undoing a Hit Die heal gives back one die, not the one a feature spent since', () => {
+    const healed = healHitDie({ ...spendHitDie({ ...c, hp: 5 }, 8), amount: 4 });
+    expect(undoHp(spendFeatureDie(healed, 8)).hdUsed[8]).toBe(1);
+  });
+  it('a Long Rest gives back dice spent on features', () => {
+    expect(hdSpent(longRest(spendFeatureDie(c, 8)), 8)).toBe(0);
   });
 });

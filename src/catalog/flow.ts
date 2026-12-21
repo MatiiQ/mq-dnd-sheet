@@ -3,7 +3,7 @@
 // (findUnlinked), so stored answers replay on a new sheet without naming its ids (the creator's draft).
 import { findUnlinked, normName } from '../logic';
 import type { Ability, Character } from '../types';
-import { atLevel, blocksPick, choiceActive, choiceOptions, choicesOf, countedDefault, featureName, grantSpellName, isCountable, livePicks, nestedEntries, pickCap, resolveChoices, validPicks, type AddChoices } from './copy';
+import { atLevel, blocksPick, canDouble, choiceActive, choiceOptions, choicesOf, countedDefault, featureName, grantSpellName, isCountable, livePicks, nestedEntries, pickCap, resolveChoices, validPicks, type AddChoices } from './copy';
 import type { Catalog } from './merge';
 import type { ChoiceSpec, Entry, GrantKind, GrantSpec } from './schema';
 
@@ -129,7 +129,7 @@ export function choiceStepReady(cat: Catalog, c: Character, step: ChoiceStep, an
   }
   const { node, choice } = step;
   const picks = picksNow(node, answers);
-  const valid = validPicks(choice, livePicks(cat, c, choice, picks, node.adding));
+  const valid = validPicks(choice, livePicks(cat, c, choice, picks, node.adding), canDouble(cat));
   const options = choiceOptions(cat, c, choice, picks, node.adding) ?? [];
   const blocked = valid.find((v) => blocksPick(v, { held: opts.held, option: options.find((o) => o.value === v) }));
   if (blocked !== undefined) return { ready: false, missing: `Already on your sheet: ${options.find((o) => o.value === blocked)?.label ?? blocked}` };
@@ -138,13 +138,13 @@ export function choiceStepReady(cat: Catalog, c: Character, step: ChoiceStep, an
   return { ready: false, missing: valid.length ? `Choose ${need - valid.length} more` : `Choose ${need}` };
 }
 
-// A tap on an option: adds it while there is room (a second time only with repeat), else takes it out again; a pick-1
-// choice swaps. A blocked option (blocksPick) only comes out. null: no change.
-export function togglePick(choice: ChoiceSpec, cur: string[], v: string, o: { blocked: boolean; cap?: number }): string[] | null {
+// A tap on an option: adds it while there is room (a second time only with repeat, any number of times with double: canDouble),
+// else takes every copy out again; a pick-1 choice swaps. A blocked option (blocksPick) only comes out. null: no change.
+export function togglePick(choice: ChoiceSpec, cur: string[], v: string, o: { blocked: boolean; cap?: number; double?: boolean }): string[] | null {
   const n = cur.filter((x) => x === v).length;
   if (o.blocked) return n > 0 ? cur.filter((x) => x !== v) : null;
-  const added = [...cur, v];
-  if (validPicks(choice, added).length === added.length && (o.cap === undefined || added.length <= o.cap) && (n === 0 || choice.repeat)) return added;
+  const most = o.double ? choice.pick : choice.repeat ? 2 : 1;
+  if (n < most && cur.length < Math.min(choice.pick, o.cap ?? choice.pick)) return [...cur, v];
   if (n > 0) return cur.filter((x) => x !== v);
   if (choice.pick === 1) return [v];
   return null;

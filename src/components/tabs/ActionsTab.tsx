@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import {
   attacksPerAction, extraDamage, extraText, featureActions, lightExtra, masteryKind, masterySlots, masteryText, otherWeapons, spellActions, switchFeatureEffect, unarmedStrike, weaponAttacks,
-  type SpellAction, type WeaponAttack
+  type FeatureAction, type SpellAction, type WeaponAttack
 } from '../../actions';
 import { capWords, dtypeText, titled, weaponRules } from '../../catalog/copy';
 import { entriesOf } from '../../catalog/merge';
@@ -9,9 +9,9 @@ import { useCatalog } from '../../catalog/useCatalog';
 import { RuleNotes } from '../RuleNotes';
 import { canLoad, hasProp, isWeapon, NO_SHIELD, putAway, putInHand, shieldOn as shieldOf, twoHanded, versatile, weaponKind, weaponsHeld } from '../../hands';
 import { isOn, linkOf, sourceLabel } from '../../links';
-import { advWord, castSpell, COMBAT_ACTIONS, ECON_LABEL, itemOfSpell, pactLeft, fmt, freeCastsOf, ORDINAL, regainTo, removeRef, slotsLeft, spellAtkAdv, spellUsable, toggled, type AcPart } from '../../logic';
+import { advWord, castSpell, COMBAT_ACTIONS, ECON_LABEL, itemOfSpell, pactLeft, fmt, freeCastsOf, ORDINAL, regainFeatureDie, regainTo, removeRef, slotsLeft, spellAtkAdv, spendFeatureDie, spellUsable, toggled, type AcPart } from '../../logic';
 import { patchEntry, removeEntry, saveEntry, useEntryForm, useSheet } from '../../sheet';
-import type { Attack, Character, Econ, Item, Rider, Spell } from '../../types';
+import type { Attack, Character, Die, Econ, Item, Rider, Spell } from '../../types';
 import { afterSummonCast } from '../Companions';
 import { AcTargetSwitch, AddButton, applyCast, Caret, DieBadge, EffectSwitch, EntryForm, EntryRow, FreeCastButton, ItemCastButtons, Step, TextField } from '../ui';
 
@@ -39,6 +39,28 @@ function FeatureEffectSwitch({ link, name, resId }: { link: string; name: string
   return (
     <button type="button" aria-pressed={on} aria-label={on ? 'Switch off ' + name : next ? 'Use ' + name + ' and switch it on' : name + ': no uses left'}
       className={'btn btn-sm toggle-btn' + (on ? ' on' : '')} disabled={!next} onClick={() => next && update(next)}>{on ? 'On' : 'Off'}</button>
+  );
+}
+// A feature's Hit Point Dice: the dice left of the size picked (asked only with two pools or more) and its button.
+function HdControl({ name, hd }: { name: string; hd: NonNullable<FeatureAction['hd']> }) {
+  const { c, update } = useSheet();
+  const [die, setDie] = useState<Die | null>(null);
+  const pool = hd.pools.find((p) => p.die === die) ?? hd.pools[0];
+  if (!pool) return null;
+  const button = (word: string, next: (p: Character) => Character) => {
+    const off = next(c) === c;
+    return <button type="button" className="btn btn-sm" aria-label={`${word} a d${pool.die} Hit Point Die, ${name}`} aria-disabled={off || undefined} onClick={() => { if (!off) update(next); }}>{word}</button>;
+  };
+  return (
+    <div className="row wrap gap-6">
+      {hd.pools.length > 1 && (
+        <select className="input" style={{ width: 'auto' }} aria-label={'Hit Point Die for ' + name} value={pool.die} onChange={(e) => setDie(Number(e.target.value) as Die)}>
+          {hd.pools.map((p) => <option key={p.die} value={p.die}>d{p.die}</option>)}
+        </select>
+      )}
+      <span style={{ fontWeight: 700 }}><span className="sr-only">d{pool.die} Hit Point Dice left: </span>{pool.size - pool.used} / {pool.size}</span>
+      {hd.regain ? button('Regain', (p) => regainFeatureDie(p, pool.die)) : button('Spend', (p) => spendFeatureDie(p, pool.die, hd.at0))}
+    </div>
   );
 }
 function AttackNums({ hit, dmg }: { hit: string; dmg: string }) {
@@ -283,9 +305,10 @@ export function ActionsTab() {
     const r = f.resId ? c.res.find((x) => x.id === f.resId) : undefined;
     return shows(f.econ) && (
       <ActRow key={f.grantId} econ={f.econ} name={f.name} sub={[f.dice, f.note].filter(Boolean).join(' · ') || undefined}
-        side={(r || f.dc !== undefined || f.effect) && <div className="row gap-4">
+        side={(r || f.dc !== undefined || f.effect || f.hd) && <div className="row gap-4">
           {f.dc !== undefined && <span className="act-dc">DC {f.dc}</span>}
           {f.effect && <FeatureEffectSwitch link={f.effect} name={f.name} resId={f.resId} />}
+          {f.hd && <HdControl name={f.name} hd={f.hd} />}
           {r && <>
           {f.regainTo !== undefined && <button type="button" className="btn btn-sm" aria-label={'Regain ' + r.name} onClick={() => update((p) => regainTo(p, r.id, f.regainTo!))}>Regain</button>}
           <Step label={'Use ' + r.name} onClick={() => update((p) => ({ res: patchEntry(p.res, r.id, (x) => ({ count: Math.max(0, x.count - 1) })) }))}>−</Step>

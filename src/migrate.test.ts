@@ -619,3 +619,22 @@ describe('books', () => {
     for (const bad of [undefined, null, 'tce', ['tce'], {}, { tce: 1 }]) expect(load(bad)).not.toHaveProperty('books');
   });
 });
+
+it('keeps a feature’s lock and pick, and drops damaged ones without the feature', () => {
+  const f = { g: 'class', name: 'Ward', desc: '' };
+  const c = migrate({ ...blankCharacter(), feats: [{ ...f, id: 'a', locked: true, pickId: 's1' }, { ...f, id: 'b', locked: 'x', pickId: 3 }],
+    grants: [{ id: 'g', kind: 'repick', name: 'Ward', pool: 'skill:any', opens: 'any', from: 'feature:a' }] });
+  expect(c.feats[0]).toMatchObject({ locked: true, pickId: 's1' });
+  expect(c.feats[1].name).toBe('Ward');
+  expect([c.feats[1].locked, c.feats[1].pickId]).toEqual([undefined, undefined]);
+  expect(c.grants[0]).toMatchObject({ kind: 'repick', pool: 'skill:any', opens: 'any' });
+});
+
+it('keeps a whole soulCost of 1 or more and drops anything else', () => {
+  const load = (soulCost: unknown) => migrate({ ...blankCharacter(), hp: 5, maxHp: 20, soulCost });
+  expect(load(7).soulCost).toBe(7);
+  for (const bad of [0, -3, 1.5, '7', null]) {
+    expect('soulCost' in load(bad)).toBe(false);
+    expect(load(bad).hp).toBe(5);
+  }
+});

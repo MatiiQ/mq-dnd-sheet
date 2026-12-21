@@ -4327,6 +4327,14 @@
         "dtype": "Necrotic, Psychic, or Radiant",
         "on": "a pact weapon hit",
         "perTurn": true
+      },
+      {
+        "id": "g2",
+        "kind": "action",
+        "name": "Lifedrinker",
+        "econ": "other",
+        "hd": "class",
+        "note": "Once per turn, when you hit with your pact weapon: spend and roll one Hit Point Die. Regain the roll + your CON modifier, at least 1; enter it as a heal (PHB p.156)"
       }
     ]
   },

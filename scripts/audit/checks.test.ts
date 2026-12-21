@@ -343,6 +343,7 @@ describe('what a feature or feat says against what the sheet gets', () => {
   it('finds an action row that says it spends something and has no res', () => {
     expect(keys(actionCostChecks([feature('A', { grants: [action({ note: 'Spend 1 point to run.' })] })]))).toEqual(['action-cost-unlinked|feature/wizard/a:a']);
     expect(actionCostChecks([feature('A', { grants: [action({ note: 'Spend 1 point to run.', uses: 'feature/wizard/b' })] })])).toEqual([]);
+    expect(actionCostChecks([feature('A', { grants: [action({ note: 'Spend one Hit Point Die.', hd: 'any' })] })])).toEqual([]);
     expect(actionCostChecks([feature('A', { grants: [action({ note: 'Spend 1 point.', res: 'r' }), action({ id: 'b', note: 'Run fast.' })] })])).toEqual([]);
   });
   it('finds a spell two entries of a class grant, not two subclasses or classes that happen to share it', () => {

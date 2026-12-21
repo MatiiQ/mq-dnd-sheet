@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { blocksPick, choicesOf, equipText, freeText, livePicks, optDesc, optionGroups, poolOptions, validPicks, type AddChoices, type PoolOption } from '../../catalog/copy';
+import { blocksPick, canDouble, choicesOf, equipText, freeText, livePicks, optDesc, optionGroups, poolOptions, validPicks, type AddChoices, type PoolOption } from '../../catalog/copy';
 import { buildChoices, choiceKey, choiceNeed, choiceStepReady, choiceSteps, EMPTY, flowNodes, flowReview, spellAbilityDefault, togglePick, type ChoiceOpts, type CountItem, type FlowAnswers, type FlowNode, type LinkItem, type NodeAnswers } from '../../catalog/flow';
 import type { Catalog } from '../../catalog/merge';
 import type { ChoiceSpec, Entry } from '../../catalog/schema';
@@ -86,7 +86,7 @@ function StepFlow({ entry, cat, preset, initial, held, pick, onDone, onCancel }:
     const count = (v: string) => cur.filter((x) => x === v).length;
     const blocked = (v: string, option?: PoolOption) => blocksPick(v, { held, option });
     const toggle = (v: string, option?: PoolOption) => {
-      const next = togglePick(choice, cur, v, { blocked: blocked(v, option), cap: pick?.[choice.id] });
+      const next = togglePick(choice, cur, v, { blocked: blocked(v, option), cap: pick?.[choice.id], double: canDouble(cat)(v) });
       if (next) setPicks(node, choice, next);
     };
     const optButton = (value: string, label: string, extra?: string, warn?: boolean, option?: PoolOption) => (
@@ -230,10 +230,10 @@ function ControlledStep({ entry, cat, preset, held, pick, at, answers = {}, onAn
   const { node, choice } = step;
   const cur = livePicks(cat, c, choice, node.picks, node.adding);
   const need = choiceNeed(cat, c, node, choice, opts);
-  const chosen = validPicks(choice, cur).length;
+  const chosen = validPicks(choice, cur, canDouble(cat)).length;
   const count = (v: string) => cur.filter((x) => x === v).length;
   const toggle = (v: string, option?: PoolOption) => {
-    const next = togglePick(choice, cur, v, { blocked: blocksPick(v, { held, option }), cap: pick?.[choice.id] });
+    const next = togglePick(choice, cur, v, { blocked: blocksPick(v, { held, option }), cap: pick?.[choice.id], double: canDouble(cat)(v) });
     if (next) setNode(node.key, (n) => withPicks(n, node, choice, next));
   };
   const tileOf = (value: string, title: string, option?: PoolOption, text?: string) => {

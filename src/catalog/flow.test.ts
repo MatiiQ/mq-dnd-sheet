@@ -142,6 +142,20 @@ describe('togglePick and blocksPick', () => {
     expect(togglePick(choice2, [], 'a', { blocked: true })).toBeNull();
     expect(togglePick(choice2, ['a'], 'b', { blocked: false })).toEqual(['a', 'b']);
   });
+  it('togglePick: an option that doubles goes in again while there is room, then comes out', () => {
+    const three = { ...choice2, pick: 3 };
+    expect(togglePick(three, ['a'], 'a', { blocked: false, double: true })).toEqual(['a', 'a']);
+    expect(togglePick(three, ['a', 'a'], 'b', { blocked: false })).toEqual(['a', 'a', 'b']);
+    expect(togglePick(three, ['a', 'a'], 'a', { blocked: false, double: true, cap: 2 })).toEqual([]);
+    expect(togglePick(three, ['b', 'a', 'a'], 'a', { blocked: false, double: true })).toEqual(['b']);
+    expect(togglePick(three, ['a'], 'a', { blocked: false })).toEqual([]);
+  });
+  it('one repeatable option without choices can fill a whole step', () => {
+    const one: ChoiceSpec = { kind: 'choice', id: 'i', name: 'I', pick: 3, pool: 'feature:id=feature/warlock/repelling-blast' };
+    const e = { id: 'feat/one', kind: 'feat', name: 'One', src: 'srd', desc: '', cat: 'general', grants: [one] } as Entry;
+    const w = withClass(blankCharacter(), { clsId: 'class/warlock', lvl: 5 }), rb = 'feature/warlock/repelling-blast';
+    expect(choiceStepReady(cat, w, choiceSteps(cat, w, e, {})[0], { '': { picks: { i: [rb, rb] }, counted: {}, links: {} } })).toEqual({ ready: false, missing: 'Choose 1 more' });
+  });
   it('blocksPick: a taken feat blocks, a taken skill does not, a held value always does', () => {
     expect(blocksPick('feat/alert', { option: { value: 'feat/alert', label: 'Alert', entry: alert, taken: true } })).toBe(true);
     expect(blocksPick('arcana', { option: { value: 'arcana', label: 'Arcana', taken: true } })).toBe(false);
