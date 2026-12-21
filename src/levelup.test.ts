@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { mergeCatalog } from './catalog/merge';
 import srdEntries from './data/srd/index';
 import type { ChoiceSpec, ClassEntry, Entry, FeatureEntry, SubclassEntry } from './catalog/schema';
-import { applyLevel, asks, swapOptions, emptyCharacter, fixedHp, heldPicks, hpGain, levelPlan, levelScreens, levelSet, levelSpellOptions, levelStepReady, masteryOptions, owedPicks, prereqCheck, stepEntry, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers } from './levelup';
+import { applyLevel, asks, swapOptions, emptyCharacter, fixedHp, heldPicks, hpGain, levelPlan, levelScreens, levelSet, levelSpellOptions, levelStepReady, masteryOptions, owedPicks, prereqCheck, stepEntry, takenSpells, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers } from './levelup';
 import { laterLevel } from './links';
 import { abilityMod, hdSpent, longRest, maxHpOf, removeRef } from './logic';
 import { migrate } from './migrate';
 import { visibleCatalog } from './catalog/books';
-import { addFromCatalog, choicesOf, poolOptions } from './catalog/copy';
+import { addChoicePicks, addFromCatalog, blocksPick, choicesOf, poolOptions } from './catalog/copy';
 import { blankCharacter } from './defaults';
 import type { Character } from './types';
 import { noIds, withClass } from './test-fixtures';
@@ -750,6 +750,14 @@ describe('swap a known option', () => {
     expect(o.out.map((x) => x.value)).not.toContain(M('studied'));
     expect(swapOptions(sc, raisedOf(f6, 'class/fighter'), swapStep(f6, 'class/fighter'), fixed({ swaps: { [csKey]: { out: M('ambush'), in: '' } } })).in.map((x) => x.value)).not.toContain(M('studied'));
   });
+  it('an option whose pick is changed on the sheet asks nothing here, so it is offered out and in', () => {
+    const ward = man('ward', { grants: [{ id: 'g1', kind: 'repick', name: 'Ward', pool: 'skill:any', opens: 'any' }] });
+    const k = mergeCatalog([...base, ...own, ward], null);
+    const inOf = (c: Character, out: string) => swapOptions(k, raisedOf(c, 'class/fighter'), planOf(c, 'class/fighter', A(), k).steps.find((s) => s.kind === 'swap')!, fixed({ swaps: { [csKey]: { out: M(out), in: '' } } }));
+    expect(inOf(f6, 'ambush').in.map((o) => o.value)).toContain(M('ward'));
+    const has = addFromCatalog(f6, k, ward, { picks: {}, counted: {}, links: {}, from: 'feature:' + cs(f6).id });
+    expect(inOf(has, 'ambush').out.map((o) => o.value)).toContain(M('ward'));
+  });
   it('in respects prerequisites without the option going out', () => {
     const c = warlock(['agonizing', 'armor']), st = swapStep(c, 'class/warlock'), r = raisedOf(c, 'class/warlock');
     const key = st.key, into = (out: string) => swapOptions(sc, r, st, fixed({ swaps: { [key]: { out: I(out), in: '' } } })).in.map((o) => o.value);
@@ -992,5 +1000,192 @@ describe('a weapon pick on each of several subclass features', () => {
       c = upM(c);
     }
     expect(asked(c)).toEqual([['feature/monk/blade/edge-17', ['w']]]);
+  });
+});
+
+describe('repeatable options, one count per copy', () => {
+  const k = mergeCatalog(srdEntries, null), I = (m: string) => 'feature/warlock/' + m;
+  const EI = I('eldritch-invocations'), RB = I('repelling-blast'), LESSONS = I('lessons-of-the-first-ones');
+  const eldritch = k.byId.get(EI)!, inv = choicesOf(eldritch)[0];
+  const add = (c: Character, v: string, nested?: Record<string, string[]>) =>
+    addChoicePicks(c, k, 'ei', eldritch, 'inv', { picks: { inv: [v] }, counted: {}, links: {}, ...(nested ? { nested: { [v]: { picks: nested, counted: {}, links: {} } } } : {}) });
+  // A Warlock of the level whose Eldritch Invocations hold the options.
+  const lock = (lvl: number, known: string[]): Character => {
+    const c = withClass({ ...blankCharacter(), abil: { ...blankCharacter().abil, cha: 16 } }, { clsId: 'class/warlock', lvl });
+    return known.reduce((x, v) => add(x, v), { ...c, feats: [{ id: 'ei', g: 'class', name: 'Eldritch Invocations', desc: '', cid: EI }] } as Character);
+  };
+  const count = (c: Character, id = RB) => c.feats.filter((f) => f.cid === id && f.from === 'feature:ei').length;
+  const planOf = (c: Character, ans: LevelAnswers) => levelPlan(c, { row: c.classes[0].id }, k, ans)!;
+  const raised = (c: Character) => withLevel(c, { row: c.classes[0].id }).c;
+
+  const two = add(add(lock(5, [I('armor-of-shadows'), I('pact-of-the-blade'), I('devils-sight')]), LESSONS, { feat: ['feat/alert'] }), LESSONS, { feat: ['feat/savage-attacker'] });
+  it('two copies of Lessons of the First Ones count as two (PHB p.156)', () => {
+    expect(count(two, LESSONS)).toBe(2);
+    expect(heldPicks(two, k, 'ei', inv)).toHaveLength(5);
+    expect(owedPicks(two, k, 'ei', eldritch, inv)).toBe(0);
+    expect(planOf(two, fixed()).steps.some((s) => s.kind === 'grow' || s.kind === 'choice')).toBe(false);
+  });
+  it('an option without repeat still counts once', () => {
+    expect(heldPicks(add(lock(5, [I('devils-sight')]), I('devils-sight')), k, 'ei', inv)).toEqual([I('devils-sight')]);
+  });
+  it('Lessons already known can be picked again on a later level', () => {
+    const at = poolOptions(k, two, inv.pool!, {}), option = (id: string) => at.find((o) => o.value === id)!;
+    const held = heldPicks(two, k, 'ei', inv);
+    expect(blocksPick(LESSONS, { held, option: option(LESSONS) })).toBe(false);
+    expect(blocksPick(I('devils-sight'), { held, option: option(I('devils-sight')) })).toBe(true);
+  });
+  it('a repeatable option without choices is taken twice in one step (PHB p.157)', () => {
+    const c = lock(1, [I('armor-of-shadows')]);
+    const key = planOf(c, fixed()).steps.find((s) => s.choice?.id === 'inv' && s.owed === 2)!.key;
+    const ans = fixed({ flows: { [key]: flow({ inv: [RB, RB] }) } });
+    expect(levelScreens(raised(c), planOf(c, ans), k, ans).find((x) => x.kind === 'flow' && x.step.key === key)!.ready).toBe(true);
+    const after = applyLevel(c, planOf(c, ans), ans, k).c;
+    expect(count(after)).toBe(2);
+  });
+  it('swapping one of two copies leaves the other, and undoing the level restores it', () => {
+    const c = lock(5, [RB, RB, I('armor-of-shadows'), I('pact-of-the-blade'), I('devils-sight')]);
+    const st = planOf(c, fixed()).steps.find((s) => s.kind === 'swap')!;
+    const ans = fixed({ swaps: { [st.key]: { out: RB, in: I('misty-visions') } } });
+    expect(levelStepReady(k, raised(c), st, ans)).toEqual({ ready: true });
+    const swapped = applyLevel(c, planOf(c, ans), ans, k).c;
+    expect(count(swapped)).toBe(1);
+    expect(undoPreview(swapped, k)!.lost).toEqual([]);
+    const ids = (x: Character) => x.feats.map((f) => f.id).sort();
+    expect(count(undoLevel(swapped, k))).toBe(2);
+    expect(ids(undoLevel(swapped, k))).toEqual(ids(c));
+  });
+  it('a swap may bring in a repeatable option that this level’s new pick took too', () => {
+    const c = lock(6, [I('armor-of-shadows'), I('pact-of-the-blade'), I('devils-sight'), I('misty-visions'), I('eldritch-mind')]);
+    const steps = planOf(c, fixed()).steps, grow = steps.find((s) => s.choice?.id === 'inv' && s.kind !== 'swap')!, st = steps.find((s) => s.kind === 'swap')!;
+    const ans = (v: string) => fixed({ flows: { [grow.key]: flow({ inv: [v] }) }, swaps: { [st.key]: { out: I('eldritch-mind'), in: v } } });
+    expect(levelStepReady(k, raised(c), st, ans(RB))).toEqual({ ready: true });
+    expect(levelStepReady(k, raised(c), st, ans(I('ascendant-step'))).ready).toBe(false);
+    expect(count(applyLevel(c, planOf(c, ans(RB)), ans(RB), k).c)).toBe(2);
+  });
+});
+
+describe('no spell twice in one level', () => {
+  const k = mergeCatalog(srdEntries, null);
+  const cleric = (lvl: number, p: Partial<Character> = {}, subId = '') => withClass({ ...blankCharacter(), ...p }, { clsId: 'class/cleric', lvl, sub: subId ? 'Life Domain' : 'Homemade', subId });
+  const planOf = (c: Character, ans: LevelAnswers, on = k) => levelPlan(c, { row: c.classes[0].id }, on, ans)!;
+  const raise = (c: Character) => withLevel(c, { row: c.classes[0].id }).c;
+  const mi = (spell1: string[]) => ({ feat: 'feat/magic-initiate', flow: flow({ list: ['cleric'], cantrips: ['spell/guidance', 'spell/light'], spell1, ab: ['wis'] }) });
+  const PREP = 'prepare:class/cleric@4', CAN = 'cantrips:class/cleric@4';
+  const c3 = cleric(3), raised = raise(c3);
+  const at4 = (spell1: string[], prep: string[]) => fixed({ asi: mi(spell1), spells: { [PREP]: prep, [CAN]: ['spell/thaumaturgy'] } });
+  const step = (c: Character, ans: LevelAnswers, kind: string, on = k) => planOf(c, ans, on).steps.find((s) => s.kind === kind)!;
+  const flowScreen = (ans: LevelAnswers, at: string, c = c3, on = k) => {
+    const x = levelScreens(raise(c), planOf(c, ans, on), on, ans).find((y) => y.kind === 'flow' && y.at === at)!;
+    if (x.kind !== 'flow') throw new Error('no flow screen');
+    return x;
+  };
+
+  it('a feat’s spell is taken in the prepare step', () => {
+    const ans = at4(['spell/bless'], []), t = takenSpells(k, raised, planOf(c3, ans), ans, PREP);
+    expect(t.get('spell/bless')).toBe('Ability Score Improvement');
+    expect(t.has('spell/guidance')).toBe(true);
+    expect(t.has('spell/cure-wounds')).toBe(false);
+  });
+  it('a clash makes the prepare step not ready and names the spell; the feat’s step stays ready', () => {
+    const ans = at4(['spell/bless'], ['spell/bless']), plan = planOf(c3, ans);
+    expect(levelStepReady(k, raised, step(c3, ans, 'prepare'), ans, plan)).toEqual({ ready: false, missing: 'Already gained on this level: Bless' });
+    expect(levelScreens(raised, plan, k, ans).find((x) => x.key === PREP)!.ready).toBe(false);
+    expect(flowScreen(ans, '_/spell1').ready).toBe(true);
+  });
+  it('the other way round: a prepared spell is blocked in the feat’s pick', () => {
+    const ans = at4([], ['spell/bless']);
+    expect(flowScreen(ans, '_/spell1').held).toContain('spell/bless');
+    expect(flowScreen(ans, '_/spell1').missing).toBe('Choose 1');
+  });
+  it('a spell granted by a feature gained at the level is taken, one that waits for a later level too', () => {
+    const c = cleric(2), c2 = { ...c, classes: [{ ...c.classes[0], sub: '' }] }, ans = fixed({ sub: 'subclass/cleric/life-domain' });
+    const t = takenSpells(k, raise(c2), planOf(c2, ans), ans, 'prepare:class/cleric@3');
+    expect(t.get('spell/bless')).toBe('Life Domain Spells');
+    expect(t.has('spell/revivify')).toBe(true);   // granted at Cleric level 5
+  });
+  it('a swapped-in option’s spells are taken', () => {
+    const I = (m: string) => 'feature/warlock/' + m, EI = I('eldritch-invocations'), base = withClass(blankCharacter(), { clsId: 'class/warlock', lvl: 5 });
+    const w = addChoicePicks({ ...base, feats: [{ id: 'ei', g: 'class', name: 'Eldritch Invocations', desc: '', cid: EI }] }, k, 'ei', k.byId.get(EI)!, 'inv', { picks: { inv: [I('devils-sight')] }, counted: {}, links: {} });
+    const ans = fixed({ swaps: { ['swap:' + EI + '/inv@6']: { out: I('devils-sight'), in: I('mask-of-many-faces') } } });
+    expect(takenSpells(k, raise(w), planOf(w, ans), ans, 'prepare:class/warlock@6').has('spell/disguise-self')).toBe(true);
+  });
+  it('a pick that only names a known cantrip takes nothing (Agonizing Blast, PHB p.155)', () => {
+    const AB = 'feature/warlock/agonizing-blast', EI = 'feature/warlock/eldritch-invocations';
+    const w: Character = { ...withClass(blankCharacter(), { clsId: 'class/warlock', lvl: 1 }), feats: [{ id: 'ei', g: 'class', name: 'Eldritch Invocations', desc: '', cid: EI }] };
+    const key = planOf(w, fixed()).steps.find((s) => s.choice?.id === 'inv' && s.kind !== 'swap')!.key;
+    const ans = fixed({ flows: { [key]: { ...flow({ inv: [AB] }), ['>' + AB]: { picks: { cantrip: ['spell/eldritch-blast'] }, counted: {}, links: {} } } } });
+    expect(takenSpells(k, raise(w), planOf(w, ans), ans, 'cantrips').has('spell/eldritch-blast')).toBe(false);
+    const blocked = flowScreen({ ...ans, spells: { 'prepare:class/warlock@2': ['spell/hex'] } }, '>' + AB + '/cantrip', w);
+    expect(blocked.held ?? []).not.toContain('spell/hex');
+  });
+  it('more picks for a feat on the sheet are taken (Ritual Caster, PHB p.206)', () => {
+    const w: Character = { ...withClass(blankCharacter(), { clsId: 'class/wizard', lvl: 4, sub: 'Homemade' }), feats: [{ id: 'rc', g: 'feat', name: 'Ritual Caster', desc: '', cid: 'feat/ritual-caster' }] };
+    const key = planOf(w, fixed(), cat).steps.find((s) => s.kind === 'grow')!.key;
+    const ans = fixed({ flows: { [key]: flow({ rit: ['spell/detect'] }) } });
+    expect([...takenSpells(cat, raise(w), planOf(w, ans, cat), ans, 'prepare:class/wizard@5').keys()]).toEqual(['spell/detect']);
+  });
+  it('a spell the ASI feat grants ranks above a pick in an earlier feature step', () => {
+    const gift = feat('cleric', 'gift', 4, { name: 'Gift', grants: [{ kind: 'choice', id: 'sp', name: 'Spell', pick: 1, pool: 'spell:list=cleric;lvl=1' }, { id: 'g1', kind: 'spell', name: 'Gift', spell: '$sp', always: true }] });
+    const blessed = { id: 'feat/blessed', kind: 'feat', name: 'Blessed', src: 'srd', desc: '', cat: 'general', grants: [{ id: 'g1', kind: 'spell', name: 'Bless', spell: 'spell/bless', always: true }] } as Entry;
+    const on = mergeCatalog([...srdEntries, gift, blessed], null), key = 'feature:feature/cleric/gift@4';
+    const ans = fixed({ flows: { [key]: flow({ sp: ['spell/bless'] }) }, asi: { feat: 'feat/blessed', flow: {} } });
+    const screens = levelScreens(raised, planOf(c3, ans, on), on, ans);
+    expect(screens.find((x) => x.kind === 'flow' && x.step.key === key)).toMatchObject({ ready: false, missing: 'Already gained on this level: Bless' });
+    expect(screens.find((x) => x.key === 'asi@4')!.ready).toBe(true);
+    // Pick against pick: the earlier step keeps the spell, the feat's step asks for another.
+    const both = fixed({ flows: { [key]: flow({ sp: ['spell/bless'] }) }, asi: mi(['spell/bless']) });
+    expect(flowScreen(both, '_/sp', c3, on).ready).toBe(true);
+    expect(flowScreen(both, '_/spell1', c3, on)).toMatchObject({ ready: false, missing: 'Already gained on this level: Bless' });
+  });
+  it('a feature already on the sheet takes nothing', () => {
+    const c = cleric(2, { feats: [{ id: 'ld', g: 'sub', name: 'Life Domain Spells', desc: '', cid: 'feature/cleric/life-domain/life-domain-spells' }] }, 'subclass/cleric/life-domain');
+    const ans = fixed(), plan = planOf(c, ans);
+    expect(plan.steps.some((s) => s.onSheet === 'ld')).toBe(true);
+    expect(takenSpells(k, raise(c), plan, ans, 'prepare:class/cleric@3').has('spell/bless')).toBe(false);
+  });
+  it('with no clash every pick is on the sheet once', () => {
+    const ans = at4(['spell/bless'], ['spell/cure-wounds']), plan = planOf(c3, ans);
+    expect(levelScreens(raised, plan, k, ans, { review: false }).filter((x) => !x.ready).map((x) => x.key)).toEqual([]);
+    expect(applyLevel(c3, plan, ans, k).c.spells.map((s) => s.name).sort()).toEqual(['Bless', 'Cure Wounds', 'Guidance', 'Light', 'Thaumaturgy']);
+  });
+  it('a list shortened by taken spells never strands the level', () => {
+    const ans0 = at4(['spell/bless'], []), prep = { ...step(c3, ans0, 'prepare'), owed: 999 };
+    const rest = levelSpellOptions(k, raised, prep).map((e) => e.id).filter((id) => id !== 'spell/bless');
+    const ans = at4(['spell/bless'], rest), plan = planOf(c3, ans);
+    expect(levelStepReady(k, raised, prep, ans, plan)).toEqual({ ready: true });
+    expect(levelStepReady(k, raised, prep, at4(['spell/bless'], rest.slice(1)), plan).missing).toBe('Choose 1 more');
+  });
+});
+
+describe('no option twice in one level, picked by two features', () => {
+  const I = (s: string) => 'feature/warlock/' + s, OWN = I('eldritch-invocations');
+  // A feature of the same level with a pick from the same options.
+  const k = mergeCatalog([...srdEntries, feat('warlock', 'extra-option', 7, { grants: [{ kind: 'choice', id: 'x', name: 'Extra', pick: 1, pool: 'feature:of=invocation' }] })], null);
+  const known = [I('armor-of-shadows'), I('pact-of-the-blade'), I('devils-sight'), I('mask-of-many-faces'), I('eldritch-mind')];
+  const c0 = withClass(blankCharacter(), { name: 'Warlock', clsId: 'class/warlock', lvl: 6, sub: 'Homemade' });
+  const c = addFromCatalog(c0, k, k.byId.get(OWN)!, { picks: { inv: known }, counted: {}, links: {} });
+  const raised = withLevel(c, { row: c.classes[0].id }).c, X = `feature:${I('extra-option')}@7`, GROW = `grow:${OWN}/inv@7`, SWAP = `swap:${OWN}/inv@7`;
+  const look = (ans: LevelAnswers) => {
+    const plan = levelPlan(c, { row: c.classes[0].id }, k, ans)!, all = levelScreens(raised, plan, k, ans);
+    return (key: string) => all.find((s) => s.kind !== 'features' && s.kind !== 'summary' && s.step.key === key)!;
+  };
+  const both = (x: string[], inv: string[]) => fixed({ flows: { [X]: flow({ x }), [GROW]: flow({ inv }) } });
+
+  it('the option one step took is struck through in the other', () => {
+    expect(look(both([I('misty-visions')], []))(GROW)).toMatchObject({ held: expect.arrayContaining([I('misty-visions')]) });
+    expect(look(both([], [I('misty-visions')]))(X)).toMatchObject({ held: expect.arrayContaining([I('misty-visions')]) });
+  });
+  it('the same option in both: the lower step asks for another, the upper stays ready', () => {
+    const s = look(both([I('misty-visions')], [I('misty-visions')]));
+    expect(s(X).ready).toBe(true);
+    expect(s(GROW)).toMatchObject({ ready: false, missing: 'Already gained on this level: Misty Visions' });
+    expect(look(both([I('misty-visions')], [I('ascendant-step')]))(GROW).ready).toBe(true);
+  });
+  it('a repeatable option may be picked in both', () =>
+    expect(look(both([I('repelling-blast')], [I('repelling-blast')]))(GROW).ready).toBe(true));
+  it('a swap can’t bring in what another feature’s step took', () => {
+    const swapped = (inn: string) => look({ ...both([I('misty-visions')], [I('ascendant-step')]), swaps: { [SWAP]: { out: I('eldritch-mind'), in: inn } } })(SWAP);
+    expect(swapped(I('misty-visions'))).toMatchObject({ ready: false, missing: 'Already gained on this level: Misty Visions' });
+    expect(swapped(I('otherworldly-leap')).ready).toBe(true);
   });
 });

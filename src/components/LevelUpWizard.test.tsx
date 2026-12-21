@@ -212,6 +212,31 @@ describe('SpellScreen', () => {
     expect(heads()).toEqual(['Level 1 spells · 1 chosen']);
     expect([...document.querySelectorAll('.tile-pick .small')][0].textContent!.startsWith('Level 1')).toBe(true);
   });
+  it('a spell another step of the level gives is struck through and can’t be tapped in, only out', () => {
+    const gcat = mergeCatalog([...entries, spell('bless', 1), spell('cure', 1), feat('ranger', 'gift', 2, { name: 'Gift', grants: [{ id: 'g1', kind: 'spell', name: 'bless', spell: 'spell/bless' }] })], null);
+    const c = withClass({ ...blankCharacter(), maxHp: 10, hp: 10 }, { name: 'Ranger', clsId: 'class/ranger', hd: 10, lvl: 1 });
+    const step: Step = { key: 'prepare:x', kind: 'prepare', title: 'Cleric prepare', owed: 1, list: 'cleric', maxLvl: 1 };
+    const open = (spells: Record<string, string[]>) => {
+      const ans: LevelAnswers = { flows: {}, spells }, plan = levelPlan(c, { row: c.classes[0].id }, gcat, ans)!;
+      function H() {
+        const [a, setA] = useState(ans);
+        return <LevelScreen cat={gcat} c={c} plan={{ ...plan, steps: [...plan.steps, step] }} screen={{ kind: 'step', key: step.key, title: step.title, ready: false, step }} answers={a} set={setA} />;
+      }
+      mount(<H />);
+      return () => [...document.querySelectorAll('.tile-pick')].find((b) => b.querySelector('.tile-title')?.textContent === 'bless')!;
+    };
+    const bless = open({});
+    expect(bless().getAttribute('aria-disabled')).toBe('true');
+    expect(bless().textContent).toContain('From Gift');
+    expect(bless().getAttribute('aria-label')).toBe('bless, From Gift');
+    tap(bless());
+    expect(bless().getAttribute('aria-pressed')).toBe('false');
+    unmount();
+    const chosen = open({ 'prepare:x': ['spell/bless'] });
+    expect(chosen().getAttribute('aria-pressed')).toBe('true');
+    tap(chosen());
+    expect(chosen().getAttribute('aria-pressed')).toBe('false');
+  });
   it('cantrips read Cantrips and Cantrip', () => {
     show('cantrips');
     expect(heads()).toEqual(['Cantrips']);

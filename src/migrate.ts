@@ -76,7 +76,7 @@ const SPELL_FIELDS: Record<string, FieldCheck> = {
   chg: (v) => wholeIn(v, 1, 50), chgMax: (v) => wholeIn(v, 1, 50), castLvl: (v) => wholeIn(v, 1, 9),
   makes: among('pet', 'form'), single: (v) => v === true
 };
-const FEATURE_FIELDS: Record<string, FieldCheck> = { makes: among('pet', 'form') };
+const FEATURE_FIELDS: Record<string, FieldCheck> = { makes: among('pet', 'form'), locked: isBool, pickId: isStr };
 // A creature's optional fields on load; the required ones are set in cleanCreature.
 const CREATURE_FIELDS: Record<string, FieldCheck> = {
   ends: among('conc', 'long'), lvl: (v) => wholeIn(v, 1, 9), pocket: isBool, away: isBool, formTemp: among('wildshape', 'hp'),
@@ -304,6 +304,8 @@ export function migrate(data: unknown): Character {
   if (raw.castFx !== undefined) d.castFx = raw.castFx;
   // initRoll is optional and absent by default; normalize() keeps only a whole number 1–99.
   if (raw.initRoll !== undefined) d.initRoll = raw.initRoll as number;
+  // soulCost is optional and absent by default; normalize() keeps only a whole number of 1 or more.
+  if (raw.soulCost !== undefined) d.soulCost = raw.soulCost as number;
   // books is optional and absent by default. A book this version doesn't know stays: a newer app stored it.
   if (isObj(raw.books)) {
     const books = Object.entries(raw.books).filter((x): x is [string, boolean] => typeof x[1] === 'boolean');

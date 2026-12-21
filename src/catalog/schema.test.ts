@@ -194,6 +194,12 @@ describe('an action grant with uses', () => {
     expect(validateEntry(feat({ uses: 'spell/fireball' }))).not.toEqual([]);
   });
   it('fails with res as well', () => expect(validateEntry(feat({ uses: 'feature/cleric/channel-divinity', res: 'r' })).join()).toContain('res and uses together'));
+  it('hd names Hit Point Dice as the counter, never next to another one', () => {
+    for (const g of [{ hd: 'any' }, { hd: 'class', hdAt0: true }, { hd: 'any', hdDo: 'regain' }]) expect(validateEntry(feat(g))).toEqual([]);
+    for (const g of [{ hd: 'both' }, { hd: 'any', hdDo: 'heal' }, { hd: 'any', uses: 'feature/cleric/channel-divinity' }, { hd: 'any', res: 'r' }, { hdDo: 'regain' }, { hdAt0: true }]) {
+      expect(validateEntry(feat(g)), JSON.stringify(g)).toHaveLength(1);
+    }
+  });
   it('regainTo is a Value or all', () => {
     expect(validateEntry(feat({ regainTo: 'all' }))).toEqual([]);
     expect(validateEntry(feat({ regainTo: '2' }))).toEqual([]);
@@ -323,4 +329,30 @@ describe('books', () => {
     expect(validateEntry({ ...feature, also: 'tce' } as never)).toEqual([]);
     for (const also of ['au', 'au,tce', 'phb', 'srd', 'nope', '', 'tce,', 7]) expect(validateEntry({ ...feature, also } as never)).toHaveLength(1);
   });
+});
+
+it('a lists grant accepts the homebrew class', () => {
+  const e = (target: string) => validateEntry({ id: 'feat/x', kind: 'feat', name: 'X', src: 'srd', desc: '', cat: 'general', grants: [{ id: 'a', kind: 'lists', name: 'A', target, list: 'wizard' }] });
+  expect(e('witch')).toEqual([]);
+  expect(e('nobody')).not.toEqual([]);
+});
+it('a prepLimit grant needs its value', () => {
+  const e = (g: object) => validateEntry({ id: 'feat/x', kind: 'feat', name: 'X', src: 'srd', desc: '', cat: 'general', grants: [{ id: 'a', kind: 'prepLimit', name: 'A', ...g }] });
+  expect(e({ val: 'lvl+int>=1' })).toEqual([]);
+  expect(e({})).toHaveLength(1);
+});
+it('a repick grant: a spell or skill pool, when it opens, one per entry', () => {
+  const ok = { id: 'a', kind: 'repick', name: 'A', pool: 'spell:list=wizard;lvl=1', opens: 'long', castAb: 'int' };
+  const e = (...grants: object[]) => validateEntry({ id: 'feat/x', kind: 'feat', name: 'X', src: 'srd', desc: '', cat: 'general', grants });
+  expect(e(ok)).toEqual([]);
+  expect(e({ id: 'a', kind: 'repick', name: 'A', pool: 'skill:any', opens: 'any' })).toEqual([]);
+  expect(e({ ...ok, pool: 'feat:cat=origin' })).not.toEqual([]);
+  expect(e({ ...ok, opens: 'short' })).not.toEqual([]);
+  expect(e({ ...ok, pool: 'skill:any' })).toEqual(['feat/x.grants[0]: castAb is for spell: pools']);
+  expect(e(ok, { ...ok, id: 'b' })).toEqual(['feat/x: more than one repick']);
+});
+it('a soulCast grant needs its table of spell levels', () => {
+  const e = (g: object) => validateEntry({ id: 'feat/x', kind: 'feat', name: 'X', src: 'srd', desc: '', cat: 'general', grants: [{ id: 'a', kind: 'soulCast', name: 'A', ...g }] });
+  expect(e({ val: '10:5,11:6' })).toEqual([]);
+  expect(e({})).not.toEqual([]);
 });

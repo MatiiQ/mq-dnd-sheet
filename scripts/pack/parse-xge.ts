@@ -167,10 +167,10 @@ export function parseXgeSubclassesMd(md: string): [SubclassEntry[], FeatureEntry
   close();
   return [subs, feats];
 }
-// Every note names a feature: the notes are spread over two files, so this runs on both files' features together.
-export function checkSheetNotes(feats: FeatureEntry[]): void {
+// Every note names a feature. Xanathar's notes are spread over two files, so this runs on both files' features together; parse-bhb.ts's notes use it too.
+export function checkSheetNotes(feats: FeatureEntry[], notes: Record<string, string> = SHEET_NOTES): void {
   const ids = new Set(feats.map((e) => e.id.slice('feature/'.length)));
-  const unused = Object.keys(SHEET_NOTES).filter((k) => !ids.has(k));
+  const unused = Object.keys(notes).filter((k) => !ids.has(k));
   if (unused.length) throw new Error(`SHEET_NOTES with no feature: ${unused.join(', ')}`);
 }
 

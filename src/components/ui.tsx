@@ -357,9 +357,10 @@ export function SrcTag({ src }: { src?: string }) {
 // One option as a tile: a select button (aria-pressed) and, beside it, a More button that opens the long text. No
 // onSelect: a plain tile (the features screen). held: already on the sheet, struck through; a tap still reaches
 // onSelect, whose togglePick only lets it come out. warn: an unmet prerequisite, still selectable. src: the catalog entry's source (SrcTag).
-export function ChoiceTile({ title, meta, body, more, count, selected, held, warn, picked, onSelect, src }: {
+// heldBy: what holds it, when that isn't the sheet.
+export function ChoiceTile({ title, meta, body, more, count, selected, held, heldBy, warn, picked, onSelect, src }: {
   src?: string; title: string; meta?: ReactNode; body?: ReactNode; more?: ReactNode; count?: number; selected: boolean;
-  held?: boolean; warn?: boolean; picked?: boolean; onSelect?: () => void;
+  held?: boolean; heldBy?: string; warn?: boolean; picked?: boolean; onSelect?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const inner = (
@@ -373,7 +374,7 @@ export function ChoiceTile({ title, meta, body, more, count, selected, held, war
     <div className={'tile' + (selected ? ' active' : '') + (held ? ' held' : '')}>
       {onSelect ? (
         <button type="button" className="tile-pick" aria-pressed={selected} aria-disabled={held || undefined} onClick={onSelect}
-          aria-label={held ? title + (picked ? ', on your sheet, tap to remove' : ', already on your sheet') : undefined}>{inner}</button>
+          aria-label={held ? title + ', ' + (heldBy ?? (picked ? 'on your sheet' : 'already on your sheet')) + (picked ? ', tap to remove' : '') : undefined}>{inner}</button>
       ) : <div className="tile-static">{inner}</div>}
       {more && <button type="button" className="tile-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Less' : 'More'}</button>}
       {more && open && <div className="small tile-long">{more}</div>}

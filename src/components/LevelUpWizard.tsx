@@ -9,7 +9,7 @@ import { togglePick, type FlowAnswers } from '../catalog/flow';
 import { entriesOf, type Catalog } from '../catalog/merge';
 import type { ChoiceSpec, ClassEntry } from '../catalog/schema';
 import { useCatalog } from '../catalog/useCatalog';
-import { applyLevel, asks, fixedHp, levelPlan, levelScreens, levelSpellOptions, masteryOptions, prereqCheck, swapOptions, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers, type LevelScreenSpec, type Plan, type Step } from '../levelup';
+import { applyLevel, asks, fixedHp, levelPlan, levelScreens, levelSpellOptions, masteryOptions, prereqCheck, swapOptions, takenSpells, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers, type LevelScreenSpec, type Plan, type Step } from '../levelup';
 import { abilityMod, maxHpOf, maxHpRaw, normName, totalLevel } from '../logic';
 import { Sheet, useSheet } from '../sheet';
 import type { Character, Die, LevelKey } from '../types';
@@ -145,7 +145,7 @@ export function LevelScreen({ cat, c, plan, screen, answers, set, header, review
       body = <HpScreen die={row?.hd ?? 8} con={abilityMod(c, 'con')} value={answers.hp} onChange={(hp) => set((a) => ({ ...a, hp }))} />;
     } else if (s.kind === 'subclass') body = <SubclassScreen cat={cat} raised={c} step={s} value={answers.sub} onChange={(sub) => set((a) => ({ ...a, sub }))} />;
     else if (s.kind === 'asi' && cat) body = <AsiScreen cat={cat} raised={c} step={s} value={answers.asi} onChange={(asi) => set((a) => ({ ...a, asi }))} />;
-    else if (s.kind === 'cantrips' || s.kind === 'prepare') body = <SpellScreen cat={cat} step={s} value={answers.spells[s.key] ?? []} onChange={(ids) => set((a) => ({ ...a, spells: { ...a.spells, [s.key]: ids } }))} />;
+    else if (s.kind === 'cantrips' || s.kind === 'prepare') body = <SpellScreen cat={cat} step={s} taken={cat ? takenSpells(cat, c, plan, answers, s.key) : new Map()} value={answers.spells[s.key] ?? []} onChange={(ids) => set((a) => ({ ...a, spells: { ...a.spells, [s.key]: ids } }))} />;
     else if (s.kind === 'mastery') body = <MasteryScreen cat={cat} step={s} value={answers.mastery ?? []} onChange={(m) => set((a) => ({ ...a, mastery: m }))} />;
     else if (s.kind === 'swap' && cat) body = <SwapScreen cat={cat} raised={c} step={s} answers={answers} set={set} />;
   } else if (screen.kind === 'flow' && cat) {
@@ -159,7 +159,7 @@ export function LevelScreen({ cat, c, plan, screen, answers, set, header, review
       <>
         {s.warn && <div role="status" className="notice notice-blue">{s.warn}</div>}
         <ChoiceFlow entry={screen.entry} cat={cat} at={screen.at} answers={flow} onAnswers={onAnswers} onDone={() => {}} onCancel={() => {}}
-          noCounts={!review} noLinks={!review} {...(own && s.held ? { held: s.held } : {})} {...(own && s.choice && s.owed !== undefined ? { pick: { [s.choice.id]: s.owed } } : {})}
+          noCounts={!review} noLinks={!review} {...(screen.held ? { held: screen.held } : {})} {...(own && s.choice && s.owed !== undefined ? { pick: { [s.choice.id]: s.owed } } : {})}
           {...(plan.cls ? { ctx: { castAb: plan.cls.castAb, className: plan.cls.name } } : {})} />
       </>
     );
@@ -315,8 +315,9 @@ function AsiScreen({ cat, raised, step, value, onChange }: { cat: Catalog; raise
 }
 
 // New cantrips or spells to prepare: the class's list, and the lists a feature adds (one shown at a time), up to the
-// highest level it prepares on its own (PHB p.45), grouped by level, with a search above 12.
-function SpellScreen({ cat, step, value, onChange }: { cat: Catalog | null; step: Step; value: string[]; onChange: (ids: string[]) => void }) {
+// highest level it prepares on its own (PHB p.45), grouped by level, with a search above 12. taken: the spells another
+// step of the level gives (its title), which can be tapped out, never in.
+function SpellScreen({ cat, step, taken, value, onChange }: { cat: Catalog | null; step: Step; taken: Map<string, string>; value: string[]; onChange: (ids: string[]) => void }) {
   const { c } = useSheet();
   const [query, setQuery] = useState('');
   const lists = step.lists ?? [step.list ?? ''];
@@ -329,7 +330,7 @@ function SpellScreen({ cat, step, value, onChange }: { cat: Catalog | null; step
   const onList = lists.length > 1 ? spells.filter((e) => e.classes.split(',').includes(list)) : spells;
   const q = normName(query);
   const shown = q ? onList.filter((e) => normName(e.name).includes(q)) : onList;
-  const toggle = (id: string) => onChange(chosen.includes(id) ? chosen.filter((x) => x !== id) : chosen.length < (step.owed ?? 0) ? [...chosen, id] : chosen);
+  const toggle = (id: string) => onChange(chosen.includes(id) ? chosen.filter((x) => x !== id) : !taken.has(id) && chosen.length < (step.owed ?? 0) ? [...chosen, id] : chosen);
   const levels = [...new Set(shown.map((e) => e.lvl))].sort((x, y) => x - y);
   return (
     <div className="col gap-8">
@@ -354,7 +355,8 @@ function SpellScreen({ cat, step, value, onChange }: { cat: Catalog | null; step
           <div className="tile-grid">
             {shown.filter((e) => e.lvl === l).map((e) => (
               <ChoiceTile key={e.id} title={e.name} src={e.src} selected={chosen.includes(e.id)} onSelect={() => toggle(e.id)}
-                meta={[e.lvl === 0 ? 'Cantrip' : 'Level ' + e.lvl, e.school, e.time, e.range, e.conc && 'Concentration', e.ritual && 'Ritual'].filter(Boolean).join(' · ')}
+                held={taken.has(e.id)} heldBy={taken.has(e.id) ? 'From ' + taken.get(e.id) : undefined} picked={chosen.includes(e.id)}
+                meta={taken.has(e.id) ? 'From ' + taken.get(e.id) : [e.lvl === 0 ? 'Cantrip' : 'Level ' + e.lvl, e.school, e.time, e.range, e.conc && 'Concentration', e.ritual && 'Ritual'].filter(Boolean).join(' · ')}
                 {...descTile(e.desc, e.higher)} />
             ))}
           </div>

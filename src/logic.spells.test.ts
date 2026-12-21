@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { blankCharacter, druidSample } from './defaults';
-import { castFromItem, castFromScroll, maxHpOf, castLevelOf, itemOfSpell, longRest, normalize, scrollNote, setConc, toggleEffect, walkSpeed, MULTICLASS_SLOTS, casterLevel, pactFor, slotsFor, pactLeft, spellForRow, saveDc, castFree, refundFree, castRitual, freeCastsOf, ownFreeCasts, setOwnFreeCast, spellAttackFor, spellSaveDcFor, removeRef, modeSpeed, castSpell, concAfterEdit, addGrants, preparedCount, setExhaustion, sortSpells, spellAttack, spellAttackParts, spellDcParts, spellSaveDC, toggleCondition } from './logic';
+import { soulCast, soulLevels, undoHp, castFromItem, castFromScroll, maxHpOf, castLevelOf, itemOfSpell, longRest, normalize, scrollNote, setConc, toggleEffect, walkSpeed, MULTICLASS_SLOTS, casterLevel, pactFor, slotsFor, pactLeft, spellForRow, saveDc, castFree, refundFree, castRitual, freeCastsOf, ownFreeCasts, setOwnFreeCast, spellAttackFor, spellSaveDcFor, removeRef, modeSpeed, castSpell, concAfterEdit, addGrants, preparedCount, prepLimitOf, setExhaustion, sortSpells, spellAttack, spellAttackParts, spellDcParts, spellSaveDC, toggleCondition } from './logic';
 import { migrate } from './migrate';
+import { applyPatch } from './storage';
 import { addFromCatalog } from './catalog/copy';
 import { mergeCatalog } from './catalog/merge';
 import type { Entry } from './catalog/schema';
@@ -575,5 +576,115 @@ describe('slot-level gate (AU p.34)', () => {
     expect(s).not.toHaveProperty('minSlot');
     expect(s.always).toBe(true);
     expect(inactiveReason(out, s)).toBeNull();
+  });
+});
+
+describe('a class feature’s spells and prepared limit', () => {
+  const two = withClasses({ ...blankCharacter(), feats: [{ id: 'fx', g: 'class', name: 'X', desc: '', cid: 'feature/cleric/x' }, { id: 'ft', g: 'feat', name: 'Y', desc: '', cid: 'feat/y' }] },
+    [{ name: 'Wizard', clsId: 'class/wizard', lvl: 1, castAb: 'int', prep: 4 }, { name: 'Cleric', clsId: 'class/cleric', lvl: 3, castAb: 'wis', prep: 6 }]);
+  const [wizardRow, clericRow] = two.classes;
+  const gain = (from: string, lvl: number, always = false) =>
+    addGrants(two, from, [{ spec: { id: 'g', kind: 'spell', name: 'Bless', spell: 'spell/bless', ...(always ? { always: true } : {}) }, spell: { name: 'Bless', lvl, time: 'Action', range: '30 ft' } }]);
+  it('a leveled spell from a class feature without always counts for that class', () => {
+    const c0 = gain('feature:fx', 1), c = { ...c0, spells: c0.spells.map((s) => ({ ...s, prep: true })) };
+    expect(c.spells[0].cls).toBe(clericRow.id);
+    expect([preparedCount(c, wizardRow), preparedCount(c, clericRow)]).toEqual([0, 1]);
+  });
+  it('an always-prepared spell, a cantrip and a feat’s spell get no class', () => {
+    for (const c of [gain('feature:fx', 1, true), gain('feature:fx', 0), gain('feature:ft', 1)]) expect(c.spells[0]).not.toHaveProperty('cls');
+  });
+  it('a class that isn’t on the sheet ties nothing', () => {
+    const c = { ...two, classes: [wizardRow] };
+    expect(addGrants(c, 'feature:fx', [{ spec: { id: 'g', kind: 'spell', name: 'Bless' }, spell: { name: 'Bless', lvl: 1, time: '', range: '' } }]).spells[0]).not.toHaveProperty('cls');
+  });
+  it('the prepared limit follows the formula and an INT change, and the table without the feature', () => {
+    const base = withClass({ ...blankCharacter(), abil: { ...blankCharacter().abil, int: 16 }, feats: [{ id: 'fx', g: 'class', name: 'X', desc: '', cid: 'feature/wizard/x' }] }, { clsId: 'class/wizard', lvl: 5, prep: 9 });
+    const c = addGrants(base, 'feature:fx', [{ spec: { id: 'g', kind: 'prepLimit', name: 'Limit', val: 'lvl+int>=1' } }]), row = c.classes[0];
+    expect(prepLimitOf(c, row)).toEqual({ limit: 8, from: 'X' });
+    expect(prepLimitOf({ ...c, abil: { ...c.abil, int: 18 } }, row).limit).toBe(9);
+    expect(prepLimitOf(removeRef(c, { kind: 'feature', id: 'fx' }), row)).toEqual({ limit: 9 });
+    expect(c.classes[0].prep).toBe(9);
+    // Only the feature's own class, and a save keeps the grant.
+    const other = withClasses(c, [{ clsId: 'class/wizard', lvl: 5, prep: 9 }, { clsId: 'class/cleric', lvl: 2, prep: 5 }]);
+    expect(prepLimitOf(other, other.classes[1])).toEqual({ limit: 5 });
+    expect(prepLimitOf(migrate(JSON.parse(JSON.stringify(c))), row).limit).toBe(8);
+  });
+});
+
+describe('soul cast', () => {
+  const cat = mergeCatalog(srdEntries, null);
+  const learn = (c: Character, id: string) => addFromCatalog(c, cat, cat.byId.get(id)!, { picks: {}, counted: {}, links: {} });
+  const wizard = withClass({ ...blankCharacter(), hp: 60, maxHp: 60, slotMax: [0, 4, 3, 3, 3, 2, 1, 0, 0, 0], feats: [{ id: 'fx', g: 'class', name: 'Soul', desc: '', cid: 'feature/wizard/soul' }] }, { clsId: 'class/wizard', name: 'Wizard', lvl: 11, castAb: 'int' });
+  const known = ['spell/fireball', 'spell/haste', 'spell/aid', 'spell/fire-bolt'].reduce(learn, wizard);
+  const c = addGrants(known, 'feature:fx', [{ spec: { id: 'g', kind: 'soulCast', name: 'Soul', val: '10:5,11:6,13:7,15:8,17:9' } }]);
+  const [fireball, haste, aid, bolt] = c.spells;
+  const cast = (x: Character, s: Spell, lvl: number, cost: number) => { const p = soulCast(x, s, lvl, cost); expect(p).not.toBeNull(); return applyPatch(x, p!); };
+  it('lowers HP and the maximum by the cost and spends no slot', () => {
+    const p = cast(c, fireball, 3, 7);
+    expect([p.hp, maxHpOf(p), p.soulCost, p.maxHp, p.slotUsed]).toEqual([53, 53, 7, c.maxHp, c.slotUsed]);
+  });
+  it('offers the spell’s level up to the table’s', () => {
+    expect(soulLevels(c, fireball)).toEqual([3, 4, 5, 6]);
+    expect(soulLevels(withClass(c, { lvl: 10 }), fireball)).toEqual([3, 4, 5]);
+    expect(soulLevels(withClass(c, { lvl: 9 }), fireball)).toEqual([]);
+    expect(soulCast(c, fireball, 7, 30)).toBeNull();
+    expect(soulCast(c, fireball, 2, 5)).toBeNull();
+  });
+  it('offers nothing for a cantrip, an item’s spell, an unprepared one, at 0 HP, dead or without the feature', () => {
+    expect(soulLevels(c, bolt)).toEqual([]);
+    expect(soulLevels({ ...c, inv: [{ id: 'w', name: 'Wand', qty: 1, eq: true }] }, { ...fireball, from: 'item:w' })).toEqual([]);
+    expect(soulLevels({ ...c, usePrep: true }, { ...fireball, prep: false })).toEqual([]);
+    expect(soulLevels({ ...c, hp: 0 }, fireball)).toEqual([]);
+    expect(soulLevels({ ...c, exh: 6 }, fireball)).toEqual([]);
+    expect(soulLevels(known, fireball)).toEqual([]);
+  });
+  it('refuses a cost outside the dice, or not whole', () => {
+    for (const n of [2, 19, 4.5, NaN]) expect(soulCast(c, fireball, 3, n)).toBeNull();   // 3d6: 3–18
+    for (const n of [3, 18]) expect(soulCast(c, fireball, 3, n)).not.toBeNull();
+  });
+  it('Temporary HP stay, and no Concentration save is asked', () => {
+    const p = cast({ ...c, temp: 5, conc: { id: haste.id, name: 'Haste' } }, fireball, 3, 7);
+    expect([p.hp, p.temp, p.concCheck, p.conc?.id]).toEqual([53, 5, null, haste.id]);
+  });
+  it('has the effects of a slot cast of that level', () => {
+    const p = cast(c, haste, 4, 10);
+    expect([p.conc?.id, p.castFx]).toEqual([haste.id, { ['spell:' + haste.id]: { lvl: 4 } }]);
+  });
+  it('a cost at or above current HP: 0 HP, Unconscious, no Concentration, no failure', () => {
+    for (const hp of [7, 4]) {
+      const p = cast({ ...c, hp }, haste, 3, 7);
+      expect([p.hp, p.conds.Unconscious, p.conc, p.df]).toEqual([0, true, null, 0]);
+    }
+  });
+  it('the spell’s own HP rise comes before the cost', () => {
+    const p = cast({ ...c, hp: 5 }, aid, 2, 6);
+    expect([p.hp, maxHpOf(p)]).toEqual([4, 59]);
+  });
+  it('a Long Rest restores the maximum after one cast and after several', () => {
+    for (const orig of [{}, { origOn: true, origHp: 60 }, { origOn: true, origHp: 55 }]) for (const times of [1, 2, 3]) {
+      let p: Character = { ...c, ...orig };
+      for (let i = 0; i < times; i++) p = cast(p, fireball, 3, 7);
+      expect(maxHpOf(p)).toBe(60 - 7 * times);
+      const r = applyPatch(p, longRest);
+      expect([r.maxHp, r.origHp, r.origOn, r.hp, maxHpOf(r)]).toEqual([60, { ...c, ...orig }.origHp, { ...c, ...orig }.origOn, 60, 60]);
+      expect('soulCost' in r).toBe(false);
+    }
+  });
+  it('a maximum typed after that rest stays at the next one', () => {
+    const r = applyPatch(cast(c, fireball, 3, 7), longRest);
+    const n = applyPatch(applyPatch(r, { maxHp: 50 }), longRest);
+    expect([n.maxHp, n.hp]).toEqual([50, 50]);
+  });
+  it('undo restores HP, the maximum, Unconscious and Concentration', () => {
+    const held: Character = { ...c, hp: 7, conc: { id: haste.id, name: 'Haste' } };
+    const u = applyPatch(cast(held, fireball, 3, 7), undoHp);
+    expect([u.hp, maxHpOf(u), !!u.conds.Unconscious, u.conc?.id]).toEqual([7, 60, false, haste.id]);
+    expect('soulCost' in u).toBe(false);
+    const two = applyPatch(cast(cast(c, fireball, 3, 7), fireball, 3, 9), undoHp);
+    expect([two.hp, two.soulCost]).toEqual([53, 7]);
+  });
+  it('the maximum shows at least 1', () => {
+    const p = applyPatch(c, { soulCost: 90 });
+    expect([maxHpOf(p), p.hp]).toEqual([1, 1]);
   });
 });

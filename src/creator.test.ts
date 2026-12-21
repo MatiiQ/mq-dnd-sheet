@@ -754,3 +754,21 @@ describe('books in the creator', () => {
     for (const books of [null, 'tce', ['tce'], { tce: 'yes' }]) expect(isAnswers({ ...base(), books })).toBe(false);
   });
 });
+
+describe('no spell twice in one level (the creator)', () => {
+  // A Ranger who prepares one spell at level 4, where the feat can be Magic Initiate.
+  const PREP = 'prepare:class/ranger@4';
+  const k = mergeCatalog([...entries.filter((e) => e !== ranger), { ...ranger, castAb: 'wis', prepared: '4:1', slots: Array.from({ length: 20 }, () => [2]) } as Entry,
+    feat('ranger', 'ability-score-improvement', 4, { name: 'Ability Score Improvement', grants: [{ kind: 'choice', id: 'feat', name: 'Feat', pick: 1, pool: 'feat:any' }] }),
+    ...srdEntries.filter((e) => e.id === 'feat/magic-initiate' || e.kind === 'spell')], null);
+  const mi = { feat: 'feat/magic-initiate', flow: flow({ list: ['cleric'], cantrips: ['spell/guidance', 'spell/light'], spell1: ['spell/cure-wounds'], ab: ['wis'] }) };
+  const at = (prep: string) => full({ start: 4, levels: [lvl(2), lvl(3), { ...lvl(4), ans: { ...lvl(4).ans, asi: mi, spells: { [PREP]: [prep] } } }] });
+  it('a Magic Initiate spell can’t be prepared at the same level; another one is, and both are on the sheet', () => {
+    const screen = (prep: string) => creatorScreens(k, at(prep), { fill: true }).screens.find((s) => s.key === 'level/4/' + PREP);
+    expect(screen('spell/cure-wounds')).toMatchObject({ ready: false, missing: 'Already gained on this level: Cure Wounds' });
+    expect(screen('spell/goodberry')?.ready).toBe(true);
+    const r = replay(k, at('spell/goodberry'));
+    expect(r.dropped).toEqual([]);
+    expect(r.c.spells.map((s) => s.name).sort()).toEqual(['Cure Wounds', 'Goodberry', 'Guidance', 'Light']);
+  });
+});

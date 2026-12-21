@@ -130,7 +130,8 @@ export interface LevelRecord {
   added: string[]; picks: Record<string, string[]>; set: LevelSet[];
 }
 // makes: the feature makes a creature (Primal Companion) or a form (Wild Shape) without a spell.
-export interface Feature extends Linked { id: string; g: FeatureGroup; name: string; desc: string; cid?: string; makes?: 'pet' | 'form' }
+// pickId, locked: a pick changed on the sheet (catalog/repick.ts): the entry it added, and that it waits for a Long Rest.
+export interface Feature extends Linked { id: string; g: FeatureGroup; name: string; desc: string; cid?: string; makes?: 'pet' | 'form'; pickId?: string; locked?: boolean }
 // A creature the character commands (pet) or a form the character takes (form), numbers typed by hand.
 export interface CreatureAttack { id: string; name: string; hit: string; dmg: string }
 // Only the source fields of Linked: when/needEq/needAura… mean nothing on a card. srcName is set while it is linked,
@@ -157,9 +158,8 @@ export interface Creature extends Pick<Linked, 'from' | 'srcKind' | 'srcName'> {
   str?: number; dex?: number; con?: number;
 }
 export interface Concentration { id: string; name: string }
-// hdUsed is set only when a spent Hit Die is linked to the change (undoGivesDie), so undoing it refunds that die:
-// the die size and that pool's spent count before the die was spent.
-export interface HpSnapshot { hp: number; temp: number; ds: number; df: number; conds: Record<string, boolean>; conc: Concentration | null; hdUsed?: { die: Die; used: number } }
+// hdDie is set only when a spent Hit Die is linked to the change (undoGivesDie): the size of the one die undoing it refunds.
+export interface HpSnapshot { hp: number; temp: number; ds: number; df: number; conds: Record<string, boolean>; conc: Concentration | null; hdDie?: Die; soulCost?: number }
 
 export interface Character {
   /** The save format's version (SAVE_VERSION in defaults.ts); migrate() upgrades an older save step by step. */
@@ -212,6 +212,8 @@ export interface Character {
   castFx?: Record<string, FxState>;
   /** The rolled Initiative total of the current combat (optional, absent by default): 1–99, cleared by a rest. */
   initRoll?: number;
+  /** HP that soul casts took since the last Long Rest (optional, absent by default): lowers the HP maximum until then. */
+  soulCost?: number;
   /** Companions and forms (optional, absent by default: frozen saves have no such key). */
   creatures?: Creature[];
   /** Books shown (true) or hidden (false) for this character, only where that differs from the book's default (the

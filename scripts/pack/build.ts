@@ -7,7 +7,7 @@ import { applyOverlay, bookOverlays, type Overlay } from '../lib/overlay.ts';
 import { normText } from '../lib/text.ts';
 import { checkEntries } from '../lib/write.ts';
 import { parseClassTablesMd } from './parse.ts';
-import { checkDerived } from './parse-bhb.ts';
+import { checkDerived, SHEET_NOTES as BHB_NOTES } from './parse-bhb.ts';
 import { checkSheetNotes } from './parse-xge.ts';
 import { buildReference, checkRefs } from './reference.ts';
 
@@ -28,6 +28,8 @@ for (const src of new Set(reprints.map((r) => r.entry.src))) {
 checkSheetNotes([...all, ...reprints.map((r) => r.entry)].filter((e): e is FeatureEntry => e.kind === 'feature' && e.src === 'xge'));
 // Every bHB derived line names an entry of the real files (the parser tests run on fixtures that have none of them).
 checkDerived([...all, ...reprints.map((r) => r.entry)].filter((e) => e.src === 'bhb'));
+// Every bHB sheet note names a feature of the real file, kept or dropped.
+checkSheetNotes([...all, ...reprints.map((r) => r.entry)].filter((e): e is FeatureEntry => e.kind === 'feature' && e.src === 'bhb'), BHB_NOTES);
 // The overlays: grants, fields, replace: true.
 const overlays = jsonFiles(ref('authored/')).map((u): [string, Overlay] => [u.pathname.split('/').pop()!, JSON.parse(read(u))]);
 const entries = applyOverlay(all, bookOverlays(overlays, all));

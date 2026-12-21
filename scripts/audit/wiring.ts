@@ -141,12 +141,12 @@ export function unreadFieldChecks(cat: Catalog): Finding[] {
 }
 
 // Pools that offer nothing, so the player can only type a name (the option list isn't in the catalog), or fewer options
-// than the choice picks. '$' pools depend on another pick, and skill:proficient on the character.
+// than the choice picks. '$' pools depend on another pick, skill:proficient and slot-<class> on the character.
 export function poolChecks(cat: Catalog): Finding[] {
   const c = blankCharacter(), users = new Map<string, string[]>();
   for (const e of cat.list) {
     for (const ch of choicesOf(e)) {
-      if (!ch.pool || ch.pool.includes('$') || ch.pool === 'skill:proficient') continue;
+      if (!ch.pool || ch.pool.includes('$') || ch.pool.includes('slot-') || ch.pool === 'skill:proficient') continue;
       const n = poolOptions(cat, c, ch.pool, {}).length;
       if (!n || n < ch.pick) users.set(`${n ? 'pool-short' : 'pool-empty'}|${ch.pool}`, [...(users.get(`${n ? 'pool-short' : 'pool-empty'}|${ch.pool}`) ?? []), e.id]);
     }

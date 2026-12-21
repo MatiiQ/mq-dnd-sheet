@@ -1,10 +1,14 @@
-// Server-render smoke tests for the Actions tab: its sections render from both samples, without a browser.
+// @vitest-environment happy-dom
+// Server-render smoke tests for the Actions tab (its sections render from both samples), and taps on its Hit Point Dice rows.
+import { act, useState } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { blankCharacter, druidSample, sampleCharacter } from '../../defaults';
 import { Sheet } from '../../sheet';
-import { dagger, longsword } from '../../test-fixtures';
-import type { Character } from '../../types';
+import { applyPatch } from '../../storage';
+import { label, mount, tap } from '../../test-dom';
+import { dagger, longsword, withClasses } from '../../test-fixtures';
+import type { Character, ClassRow, Grant } from '../../types';
 import { ActionsTab, Section } from './ActionsTab';
 
 const render = (c: Character) =>
@@ -63,5 +67,54 @@ describe('ActionsTab', () => {
     expect(html).toMatch(/aria-label="Stow Dagger"[^>]*>Stow</);
     expect(html).not.toContain('Put away');
     expect(html).not.toContain('In hand');
+  });
+});
+
+describe('a Hit Point Dice row', () => {
+  let now: Character;
+  function Live({ start }: { start: Character }) {
+    const [c, setC] = useState(start);
+    now = c;
+    return <Sheet.Provider value={{ c, update: (p) => setC((x) => applyPatch(x, p)), edit: false, form: null, setForm: () => {}, focus: null, reveal: () => {}, markFocusUsed: () => {} }}><ActionsTab /></Sheet.Provider>;
+  }
+  const show = (g: Partial<Grant>, rows: Partial<ClassRow>[] = [{ clsId: 'class/warlock', lvl: 3, hd: 8 }], p: Partial<Character> = {}) => mount(<Live start={withClasses({ ...blankCharacter(),
+    feats: [{ id: 'f', g: 'class', name: 'Dark Gift', desc: '', cid: 'feature/warlock/dark-gift' }],
+    grants: [{ id: 'g', kind: 'action', name: 'Dark Gift', econ: 'bonus', note: 'Roll it.', hd: 'any', from: 'feature:f', ...g } as Grant], ...p }, rows)} />);
+  const two = [{ clsId: 'class/fighter', lvl: 5, hd: 10 as const }, { clsId: 'class/warlock', lvl: 3, hd: 8 as const }];
+  const text = () => document.body.textContent;
+  it('with one pool shows the dice left and spends one, with no size to pick', () => {
+    show({});
+    expect(text()).toContain('3 / 3');
+    expect(label('Hit Point Die for Dark Gift')).toBeNull();
+    expect(label('Regain a d8 Hit Point Die, Dark Gift')).toBeNull();
+    tap(label('Spend a d8 Hit Point Die, Dark Gift'));
+    expect(now.hdUsed).toEqual({ 8: 1 });
+    expect(text()).toContain('2 / 3');
+  });
+  it('with two pools spends the size picked', () => {
+    show({}, two);
+    const select = label('Hit Point Die for Dark Gift') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['10', '8']);
+    act(() => { select.value = '8'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    tap(label('Spend a d8 Hit Point Die, Dark Gift'));
+    expect(now.hdUsed).toEqual({ 8: 1 });
+  });
+  it('a regain row shows only Regain, off while nothing is spent', () => {
+    show({ hdDo: 'regain' });
+    expect(label('Spend a d8 Hit Point Die, Dark Gift')).toBeNull();
+    expect(label('Regain a d8 Hit Point Die, Dark Gift')?.getAttribute('aria-disabled')).toBe('true');
+  });
+  it('a refused spend is marked and does nothing', () => {
+    show({}, undefined, { hp: 0 });
+    const b = label('Spend a d8 Hit Point Die, Dark Gift');
+    expect(b?.getAttribute('aria-disabled')).toBe('true');
+    tap(b);
+    expect(now.hdUsed).toEqual({});
+  });
+  it('a class-mode row without that class shows its name and note only', () => {
+    show({ hd: 'class' }, [{ clsId: 'class/fighter', lvl: 5, hd: 10 }]);
+    expect(text()).toContain('Dark Gift');
+    expect(text()).toContain('Roll it.');
+    expect(document.querySelector('[aria-label*="Hit Point Die"]')).toBeNull();
   });
 });

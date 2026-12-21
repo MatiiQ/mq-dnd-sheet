@@ -1,7 +1,7 @@
 // D&D 2024 rules used by the sheet. Pure functions: each takes a character and returns the next one.
 import type { ClassEntry, GrantSpec } from './catalog/schema';
 import type { Catalog } from './catalog/merge';
-import { hasDice, isValue, valueAt, type ValueCtx } from './catalog/value';
+import { diceRange, hasDice, isValue, valueAt, type ValueCtx } from './catalog/value';
 import type { ProfCat } from './catalog/names';
 import { canLoad, setHands } from './hands';
 import { fixCreatures } from './creatures';
@@ -395,6 +395,21 @@ export const classLine = (c: Character): string => c.classes.map((r) => (r.name 
 // plus those with no class when it is the first casting row.
 export const preparedCount = (c: Character, row?: ClassRow) => c.spells.filter((x) => (x.lvl || 0) > 0 && !x.always && x.prep &&
   (!row || x.cls === row.id || (!x.cls && castingRows(c)[0]?.id === row.id))).length;
+// The class row a class or subclass feature belongs to, by the feature's catalog id (from: its link).
+const featureRow = (c: Character, from: string | undefined): ClassRow | undefined => {
+  const cid = (sourceOf(c, from) as { cid?: string } | null)?.cid, cls = /^feature\/([^/]+)\//.exec(cid ?? '')?.[1];
+  return cls ? c.classes.find((r) => r.clsId === 'class/' + cls) : undefined;
+};
+// How many spells a row prepares: its own maximum (the class table, or typed by hand), or what an active feature of its
+// class sets in place of it (the highest); from: that feature's name.
+export function prepLimitOf(c: Character, row: ClassRow): { limit: number; from?: string } {
+  let best: { limit: number; from?: string } | undefined;
+  for (const g of activeGrants(c, 'prepLimit')) {
+    const limit = num(c, g.val, g);
+    if (featureRow(c, g.from)?.id === row.id && (!best || limit > best.limit)) best = { limit, from: sourceOf(c, g.from)!.name };
+  }
+  return best ?? { limit: row.prep };
+}
 // A spell prepared for a row: tied to it, casting with its ability (a prepared spell is tied to one class, PHB p.45).
 export const spellForRow = (sp: Spell, row: ClassRow): Spell => ({ ...sp, cls: row.id, ...(row.castAb ? { castAb: row.castAb } : {}) });
 export const slotsLeft = (c: Character, level: number) => Math.max(0, c.slotMax[level] - c.slotUsed[level]);
@@ -476,6 +491,26 @@ export function castSpell(c: Character, sp: Spell, level: number, pool: 'slot' |
   if (pool === 'pact') return level === c.pactLvl && level >= (sp.lvl || 0) && pactLeft(c) > 0 ? withHpRise(c, { pactUsed: c.pactUsed + 1, ...castEffects(c, sp, level) }) : null;
   if (!slotsLeft(c, level)) return null;
   return withHpRise(c, { ...setSlotUsed(c, level, c.slotUsed[level] + 1), ...castEffects(c, sp, level) });
+}
+// Soul cast: a leveled spell cast for HP instead of a slot, of a level the class has slots for (bHB, 01-witch.md, Soul of
+// Magic). The cost by spell level; the player rolls it.
+export const SOUL_DICE: readonly string[] = ['', '1d4', '2d4', '3d6', '4d6', '5d8', '6d8', '7d10', '8d10', '9d12'];
+// The levels a spell can be soul cast at: its own up to the feature's. None at 0 HP, where there is nothing to pay with.
+export function soulLevels(c: Character, sp: Spell): number[] {
+  if (!sp.lvl || itemOfSpell(c, sp) || !spellUsable(c, sp) || c.hp <= 0 || isDead(c)) return [];
+  const top = Math.min(9, Math.max(0, ...activeGrants(c, 'soulCast').map((g) => num(c, g.val, g))));
+  return Array.from({ length: Math.max(0, top - sp.lvl + 1) }, (_, i) => sp.lvl + i);
+}
+// The spell's effects come first (Aid's HP rise), then the cost, off HP and the maximum. It is a cost, not damage: Temporary
+// HP don't absorb it and no Concentration save is due. A cost of all the HP left is allowed: the spell is cast, then the
+// character is Unconscious and Concentration ends, the new spell's too.
+export function soulCast(c: Character, sp: Spell, level: number, cost: number): Partial<Character> | null {
+  if (!soulLevels(c, sp).includes(level)) return null;
+  const [lo, hi] = diceRange(SOUL_DICE[level])!;
+  if (!Number.isInteger(cost) || cost < lo || cost > hi) return null;
+  const spell = withHpRise(c, castEffects(c, sp, level)), hp = Math.max(0, (spell.hp ?? c.hp) - cost);
+  const patch: Partial<Character> = { ...spell, hp, soulCost: (c.soulCost ?? 0) + cost, ...(hp === 0 ? { conds: { ...c.conds, Unconscious: true }, ...setConc(null) } : {}) };
+  return { ...patch, hpUndo: undoOf(c, { ...c, ...patch }, 'Soul cast ' + sp.name + ': −' + cost + ' HP and HP maximum.') };
 }
 // A spell with the Ritual tag can be cast as a Ritual: 10 minutes longer, no slot spent (PHB p.235). Simplification:
 // the sheet doesn't check that the spell is prepared (a Wizard's Ritual Adept needs it only in the spellbook, PHB
@@ -718,7 +753,9 @@ export const speedNow = (c: Character) => speedOf(c, walkSpeed(c));
 export const conHpPart = (c: Character) => charLevel(c) * (abilityMod(c, 'con') - c.conBase);
 // The maximum unfloored: what a change in the maximum is measured on (a level's current-HP rise).
 export const hpFlatSum = (c: Character) => activeGrants(c, 'hpFlat').reduce((t, g) => t + num(c, g.val, g), 0);
-export const maxHpRaw = (c: Character) => c.maxHp + conHpPart(c) + activeGrants(c, 'hpLvl').reduce((t, g) => t + num(c, g.val, g) * classLevel(c, g), 0) + hpFlatSum(c);
+// A soul cast lowers it by its cost until a Long Rest (bHB, 01-witch.md, Soul of Magic): a cost, not damage, so Temporary
+// HP and the Concentration save are left out.
+export const maxHpRaw = (c: Character) => c.maxHp + conHpPart(c) + activeGrants(c, 'hpLvl').reduce((t, g) => t + num(c, g.val, g) * classLevel(c, g), 0) + hpFlatSum(c) - (c.soulCost ?? 0);
 // An effect that raises the HP maximum raises current HP by the same amount (Aid, PHB p.239; Heroes' Feast reads the
 // same way): the rise of the active hpFlat sum from c to c + patch, when positive. Not the whole maximum: a raised
 // Constitution raises no current HP. Deliberate limit: only a cast or the effect's switch does this; an hpFlat grant
@@ -763,7 +800,7 @@ export function setExhaustion(c: Character, n: number): Partial<Character> {
   return { exh, ...(exh >= 6 && c.conc ? setConc(null) : {}) };
 }
 
-const snapshot = (c: Character): HpSnapshot => ({ hp: c.hp, temp: c.temp, ds: c.ds, df: c.df, conds: c.conds, conc: c.conc });
+const snapshot = (c: Character): HpSnapshot => ({ hp: c.hp, temp: c.temp, ds: c.ds, df: c.df, conds: c.conds, conc: c.conc, ...(c.soulCost ? { soulCost: c.soulCost } : {}) });
 // The undo for an HP action: the state before and after, so Undo can leave alone what changed since (see undoHp).
 const undoOf = (before: Character, after: Character, text: string) => ({ prev: snapshot(before), post: snapshot(after), text });
 
@@ -851,12 +888,13 @@ export function setHp(c: Character, n: number): Character {
 
 export function undoHp(c: Character): Character {
   if (!c.hpUndo) return c;
-  // HP, temp HP and Hit Dice always go back. Death saves, conditions and Concentration go back only if they still
-  // read as the action left them: a change made by hand since then (Prone, ending Concentration) stays.
+  // HP, temp HP and the soul cast cost always go back, and one Hit Die of the size spent on the heal: from the count now,
+  // so a die a feature spent since stays spent. Death saves, conditions and Concentration go back only if they still read
+  // as the action left them: a change made by hand since then (Prone, ending Concentration) stays.
   const { prev, post } = c.hpUndo;
   const back = (['ds', 'df', 'conds', 'conc'] as const).filter((k) => post && JSON.stringify(c[k]) === JSON.stringify(post[k]));
   const kept = Object.fromEntries(back.map((k) => [k, prev[k]]));
-  return { ...c, hp: prev.hp, temp: prev.temp, ...(prev.hdUsed === undefined ? {} : { hdUsed: { ...c.hdUsed, [prev.hdUsed.die]: prev.hdUsed.used } }), ...kept, hpUndo: null, concCheck: null };
+  return { ...c, hp: prev.hp, temp: prev.temp, soulCost: prev.soulCost, ...(prev.hdDie === undefined ? {} : { hdUsed: { ...c.hdUsed, [prev.hdDie]: Math.max(0, hdSpent(c, prev.hdDie) - 1) } }), ...kept, hpUndo: null, concCheck: null };
 }
 
 // Hides the undo row, unless a newer HP action has replaced it since `shown`.
@@ -891,6 +929,26 @@ export function spendHitDie(c: Character, die: Die): Character {
   return { ...c, hdUsed: { ...c.hdUsed, [die]: pool.used + 1 }, hdLast: die, amount: 0, hpUndo: null };
 }
 
+// The pools a feature's Hit Point Dice row uses: all of them, or in class mode the one with the die of the feature's own
+// class (its cid names it), none when that class isn't on the sheet. Classes with the same die share a pool (PHB p.45).
+export function featureHdPools(c: Character, g: Grant): { die: Die; size: number; used: number }[] {
+  if (g.hd !== 'class') return hdPools(c);
+  const row = featureRow(c, g.from);
+  return hdPools(c).filter((p) => p.die === row?.hd);
+}
+// A die a feature spends, outside a Short Rest (Durable's Speedy Recovery, PHB p.203). It leaves hdLast, the amount and the
+// HP undo alone, unlike spendHitDie: no heal has to follow, and undoing an HP change must not give this die back. at0: the
+// feature works at 0 HP. Returns c when refused.
+export function spendFeatureDie(c: Character, die: Die, at0 = false): Character {
+  const pool = hdPools(c).find((p) => p.die === die);
+  if (!pool || pool.used >= pool.size || (c.hp === 0 && !at0) || isDead(c)) return c;
+  return { ...c, hdUsed: { ...c.hdUsed, [die]: pool.used + 1 } };
+}
+export function regainFeatureDie(c: Character, die: Die): Character {
+  const used = hdSpent(c, die);
+  return used ? { ...c, hdUsed: { ...c.hdUsed, [die]: used - 1 } } : c;
+}
+
 // Spending a Hit Die: roll it and add the Con modifier (PHB p.373).
 export const hitDieRoll = (c: Character, die: Die) => '1d' + die + ' ' + fmt(abilityMod(c, 'con'));
 
@@ -900,7 +958,7 @@ export const hitDieRoll = (c: Character, die: Die) => '1d' + die + ' ' + fmt(abi
 const undoGivesDie = (c: Character, next0: Character): Character => {
   const die = c.hdLast, { hdLast: _, ...next } = next0;
   if (!die || !next.hpUndo || next.hpUndo === c.hpUndo) return next;
-  return { ...next, hpUndo: { ...next.hpUndo, prev: { ...next.hpUndo.prev, hdUsed: { die, used: Math.max(0, (c.hdUsed[die] ?? 0) - 1) } } } };
+  return { ...next, hpUndo: { ...next.hpUndo, prev: { ...next.hpUndo.prev, hdDie: die } } };
 };
 export const healHitDie = (c: Character): Character => undoGivesDie(c, applyHeal({ ...c, amount: Math.max(1, c.amount) }));
 // Damage or temp HP set while a spent die waits for its roll: Undo gives that die back too.
@@ -974,7 +1032,7 @@ function fixLoads(c: Character): Character {
 export function normalize(c0: Character): Character {
   // The container rules first, then weapons in hand: a quantity or equip change, or an item moved
   // into a container, may take one out of hand, through setHands. Then loaded ammunition.
-  const f = fixLoads(fixContainers(c0));
+  const f = fixLoads(fixContainers(fixSoulCost(c0)));
   const h = setHands(f, f.hands);
   // Weapon Mastery picks: strings, once each. The player may change them at any time; the rule says on a Long Rest
   // (PHB p.91, Weapon Mastery), which the app doesn't enforce.
@@ -998,6 +1056,9 @@ export function normalize(c0: Character): Character {
 // The rolled Initiative total (Character.initRoll): a whole number 1–99 stays, anything else goes.
 const fixInitRoll = (c: Character): Character =>
   !('initRoll' in c) || (Number.isInteger(c.initRoll) && c.initRoll! >= 1 && c.initRoll! <= 99) ? c : withoutKeys(c, ['initRoll']);
+// The HP that soul casts took (Character.soulCost): a whole number of 1 or more stays, anything else goes.
+const fixSoulCost = (c: Character): Character =>
+  !('soulCost' in c) || (Number.isInteger(c.soulCost) && c.soulCost! >= 1) ? c : withoutKeys(c, ['soulCost']);
 
 // Resource groups: a custom type name, else the source kind, else Other. Source kinds in SRC_KINDS order, then custom
 // names A–Z.
@@ -1089,7 +1150,9 @@ export function longRest(c: Character): Character {
     Object.values(c.abilAdj).some((v) => (v || 0) < 0) ? ', reduced ability scores restored' : ''
   ].join('');
   return {
-    ...withoutKeys(c, ['hdLast', 'initRoll']), maxHp, abilAdj, hp: maxHpOf({ ...c, maxHp, abilAdj }), temp: 0, slotUsed: slots([]), pactUsed: 0, hdUsed: {}, ds: 0, df: 0, acOn: [], effectsOn: [],
+    ...withoutKeys(c, ['hdLast', 'initRoll']), maxHp, abilAdj, soulCost: undefined, hp: maxHpOf({ ...c, maxHp, abilAdj, soulCost: undefined }), temp: 0, slotUsed: slots([]), pactUsed: 0, hdUsed: {}, ds: 0, df: 0, acOn: [], effectsOn: [],
+    // A pick that changes after a Long Rest opens again (catalog/repick.ts).
+    feats: c.feats.map((f) => (f.locked ? withoutKeys(f, ['locked']) : f)),
     hpUndo: null, ...setConc(null), res, inv, exh: Math.max(0, c.exh - 1),
     ...(c.creatures ? { creatures: c.creatures.map((k) => (endsNow(k) ? { ...k, on: false } : k)) } : {}),
     restMsg: {
@@ -1258,7 +1321,10 @@ export function addGrants(c: Character, from: string, inputs: GrantInput[]): Cha
       // "Always prepared" is unticked.
       const own = { ...(s.dc !== undefined ? { dc: num(c, s.dc) } : {}), ...(s.atkB !== undefined ? { atkB: num(c, s.atkB) } : {}),
         ...(s.chg !== undefined ? { chg: s.chg } : {}), ...(s.chgMax !== undefined ? { chgMax: s.chgMax } : {}), ...(s.castLvl !== undefined ? { castLvl: s.castLvl } : {}) };
-      out.spells = [...out.spells, { ...sp, id, ...(s.always ? { always: true } : { prep: false }), ...(castAb ? { castAb } : {}), ...own, ...base, ...common(s) }];
+      // A leveled spell a class feature gives without preparing it is that class's own, so preparing it counts for the
+      // class (PHB p.45).
+      const owner = !s.always && sp.lvl > 0 ? featureRow(c, from) : undefined;
+      out.spells = [...out.spells, { ...sp, id, ...(owner ? { cls: owner.id } : {}), ...(s.always ? { always: true } : { prep: false }), ...(castAb ? { castAb } : {}), ...own, ...base, ...common(s) }];
     } else if (s.kind === 'action' && input.link) {
       out = linkTo('attacks', id);
     } else {
@@ -1417,6 +1483,7 @@ function grantLabel(c: Character, g: Grant): string {
       return (g.adv === 'dis' ? 'Disadvantage' : 'Advantage') + ' on ' + t + ' checks' + (g.note ? ' (' + g.note + ')' : '');
     }
     case 'casting': return g.name + ' (set slots by hand)';
+    case 'repick': return g.name + (g.opens === 'long' ? ' (changes after a Long Rest)' : ' (changes at any time)');
     default: return g.name;
   }
 }
@@ -1424,12 +1491,12 @@ const ABILITY_GRANTS: string[] = ['abil', 'abilSet', 'saveBonus', 'checkBonus'];
 const VITAL_GRANTS: string[] = ['speed', 'ac', 'init', 'size', 'carryUp'];
 function grantTarget(g: Grant): PillTarget {
   if (ABILITY_GRANTS.includes(g.kind) || (g.kind === 'prof' && ['skill', 'save', 'expertise', 'half'].includes(g.cat ?? ''))) return { sec: 'sec-abilities' };
-  if (g.kind === 'prof') return { tab: 'features' };
+  if (g.kind === 'prof' || g.kind === 'repick') return { tab: 'features' };
   if (VITAL_GRANTS.includes(g.kind)) return { sec: 'sec-vitals' };
   if (g.kind === 'checkAdv') return g.target === 'spellAtk' ? { tab: 'spells' } : { sec: 'sec-senses' };
   if (g.kind === 'aura') return { sec: 'sec-conditions' };
   if (g.kind === 'hpLvl' || g.kind === 'hpFlat' || g.kind === 'tempHp') return { sec: 'sec-hp' };
-  if (g.kind === 'casting' || g.kind === 'spell' || g.kind === 'spellAtk' || g.kind === 'spellDc' || g.kind === 'lists') return { tab: 'spells' };
+  if (g.kind === 'casting' || g.kind === 'spell' || g.kind === 'spellAtk' || g.kind === 'spellDc' || g.kind === 'lists' || g.kind === 'prepLimit' || g.kind === 'soulCast') return { tab: 'spells' };
   return { tab: 'actions' };
 }
 // Everything whose `from` is this link, linked entries included: senses, defenses, spells, features, attacks, grants,

@@ -474,7 +474,7 @@ export function rowChecks(entries: Entry[]): Finding[] {
 const SPENDS = /\b(?:spend|expend)\b[^.;:]*/i;
 // An action row whose note says it spends something, with no `res` or `uses`: tapping it spends nothing.
 export function actionCostChecks(entries: Entry[]): Finding[] {
-  return entries.filter(isGranter).flatMap((e) => flatGrants(e).filter((g) => g.kind === 'action' && !g.res && !g.uses && SPENDS.test(g.note ?? ''))
+  return entries.filter(isGranter).flatMap((e) => flatGrants(e).filter((g) => g.kind === 'action' && !g.res && !g.uses && !g.hd && SPENDS.test(g.note ?? ''))
     .map((g) => ({ check: 'action-cost-unlinked', id: `${e.id}:${g.id}`, note: `"${g.note!.match(SPENDS)![0].trim().slice(0, 60)}" with no res` })));
 }
 
