@@ -56,7 +56,7 @@ for (const k of kinds) {
   console.log(`${k.padEnd(10)} parsed ${String(p).padStart(4)}  dropped ${String(d).padStart(4)}  written ${String(w).padStart(4)}`);
 }
 mkdirSync(ref('build/'), { recursive: true });
-writeFileSync(ref('build/phb-pack.json'), JSON.stringify({ app: 'dnd-character-sheet', kind: 'catalog-pack', version: 1, builtAt: new Date().toISOString(), entries: written }, null, 1) + '\n');
+writeFileSync(ref('build/phb-pack.json'), JSON.stringify({ app: 'dnd-character-sheet', kind: 'catalog-pack', version: 1, entries: written }, null, 1) + '\n');
 
 // Check phrases: 8 words from the start of every PHB-only description, and 8 from its middle when it has 24 or more. A
 // dropped reprint's text is book text too.

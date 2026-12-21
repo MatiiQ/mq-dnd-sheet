@@ -34,7 +34,7 @@ function appCode(dir: URL): string {
 describe.skipIf(!ready)('catalog audit', () => {
   if (!ready) return; // a skipped describe still runs its body, which reads the files
   it('finds nothing outside the known list', () => {
-    const pack = JSON.parse(read(PACK)) as { builtAt: string; entries: Entry[] }, packEntries = pack.entries;
+    const pack = JSON.parse(read(PACK)) as { entries: Entry[] }, packEntries = pack.entries;
     const cat = mergeCatalog(srd, packEntries), entries = cat.list;
     const srdText = read(SRD_TEXT), ref = (p: string) => read(at(`reference/${p}`));
     const classFiles = readdirSync(at('reference/classes/')).filter((f) => f.endsWith('.md') && !f.startsWith('_')).sort();
@@ -60,7 +60,7 @@ describe.skipIf(!ready)('catalog audit', () => {
       ...unreadFieldChecks(cat), ...poolChecks(cat), ...grantSourceChecks(entries, code), ...ruleCatChecks(entries, code)
     ].sort((a, b) => keyOf(a).localeCompare(keyOf(b)));
     const todo = findings.filter((f) => known.todo[keyOf(f)]).length;
-    writeFileSync(REPORT, `# audit ${new Date().toISOString()}, pack built ${pack.builtAt}; ${findings.length} findings, ${todo} known and still todo\n${findings.map((f) => `${keyOf(f)}\n    ${f.note}`).join('\n')}\n`);
+    writeFileSync(REPORT, `# audit: ${findings.length} findings, ${todo} known and still todo\n${findings.map((f) => `${keyOf(f)}\n    ${f.note}`).join('\n')}\n`);
     if (update) {
       const { next, added, removed, changed } = updateKnown(findings, known);
       if (existsSync(KNOWN)) copyFileSync(KNOWN, new URL('audit-known.json.bak', KNOWN));
