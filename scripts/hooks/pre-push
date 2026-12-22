@@ -1,7 +1,11 @@
 #!/bin/sh
-# Blocks a push when the catalog audit fails, on a machine with reference/ (CI skips the audit), or when it would publish
-# PHB text (scripts/check-phb.ts). Installed by `npm run hooks`.
-# git passes the pushed refs on stdin: the audit must not read them, and exec hands them on.
+# Blocks a push when the app version did not go up (scripts/check-version.ts), when the catalog audit fails, on a
+# machine with reference/ (CI skips the audit), or when it would publish PHB text (scripts/check-phb.ts).
+# Installed by `npm run hooks`.
+# git passes the pushed refs on stdin, which can be read only once: save them for both checks that need them.
+# The audit must not read them.
 cd "$(git rev-parse --show-toplevel)" || exit 1
+refs=$(cat)
+printf '%s\n' "$refs" | node scripts/check-version.ts || exit 1
 if [ -d ../dnd-sheet-resources/reference ]; then npm run audit-catalog </dev/null || exit 1; fi
-exec node scripts/check-phb.ts --pre-push
+printf '%s\n' "$refs" | node scripts/check-phb.ts --pre-push

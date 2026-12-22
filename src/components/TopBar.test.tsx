@@ -2,6 +2,7 @@
 // The status row's chips for switched-on effects and the active form.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
+import { version } from '../../package.json';
 import { blankCharacter } from '../defaults';
 import { label, mount, tap, unmount } from '../test-dom';
 import type { Character, Creature, Feature, Grant, Item } from '../types';
@@ -57,4 +58,11 @@ describe('effect and form status chips', () => {
     renderSheet({ creatures: [bear] });
     expect(chips()).toContain('Brown Bear');
   });
+});
+
+it('the menu’s About section shows the app version first', () => {
+  renderSheet({});
+  tap(label('Menu: rests and characters')!);
+  const about = [...document.querySelectorAll('#sheet-menu .label')].find((x) => x.textContent === 'About')!;
+  expect(about.nextElementSibling!.textContent).toBe('Version ' + version);
 });
