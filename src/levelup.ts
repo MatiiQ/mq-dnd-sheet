@@ -10,7 +10,7 @@ import { entriesOf, type Catalog } from './catalog/merge';
 import type { ChoiceSpec, ClassEntry, Entry, FeatureEntry, GrantSpec, SpellEntry } from './catalog/schema';
 import { atLevel } from './catalog/copy';
 import { blankCharacter } from './defaults';
-import { ABILITIES, abilityMod, addGrants, effScore, followMax, num, pactFor, SKILLS, slotsFor, spellForRow, valueCtx, LEVEL_KEYS, LIST_KIND, maxHpOf, maxHpRaw, newId, normalize, permanentScore, removalSummary, removeRef, ROW_FIELDS, skillLevel, totalLevel, withoutKeys, type Ref, type RefKind } from './logic';
+import { ABILITIES, abilityMod, addGrants, effScore, followMax, isPreparedFor, num, pactFor, SKILLS, slotsFor, spellForRow, valueCtx, LEVEL_KEYS, LIST_KIND, maxHpOf, maxHpRaw, newId, normalize, permanentScore, removalSummary, removeRef, ROW_FIELDS, skillLevel, totalLevel, withoutKeys, type Ref, type RefKind } from './logic';
 import type { Ability, Character, ClassRow, Die, LevelKey, LevelRecord, LevelSet } from './types';
 
 // { row }: that row (the level-up wizard). { cls }: the row whose clsId is cls, or a new row of that catalog class (the
@@ -147,7 +147,7 @@ function freedSpells(x: Character, cat: Catalog, cls: ClassEntry, row: string, s
     const flow = feat ? ans!.asi!.flow : ans?.flows[s.key] ?? {};
     for (const l of flowReview(cat, x, flowNodes(cat, x, e, flow), flow).links) {
       const sp = l.spec.kind === 'spell' && l.spec.always && l.choice !== 'new' ? x.spells.find((y) => y.id === l.found) : undefined;
-      if (sp && sp.lvl > 0 && sp.prep && !sp.always && sp.cls === row) freed.add(sp.id);
+      if (sp && isPreparedFor(x, sp, row)) freed.add(sp.id);
     }
   }
   return freed.size;

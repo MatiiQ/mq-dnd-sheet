@@ -394,10 +394,11 @@ export function sortSpells(c: Character, list: Spell[]): Spell[] {
 export const castingRows = (c: Character): ClassRow[] => c.classes.filter((r) => r.castAb || r.prep > 0);
 // 'Ranger 5 / Rogue 1'; a row with no name reads 'Level N'.
 export const classLine = (c: Character): string => c.classes.map((r) => (r.name || 'Level') + ' ' + r.lvl).join(' / ');
-// Prepared spells (level 1+, not always prepared). Counted per class (PHB p.45): with a row, the spells it prepared,
-// plus those with no class when it is the first casting row.
-export const preparedCount = (c: Character, row?: ClassRow) => c.spells.filter((x) => (x.lvl || 0) > 0 && !x.always && x.prep &&
-  (!row || x.cls === row.id || (!x.cls && castingRows(c)[0]?.id === row.id))).length;
+// Whether a spell counts toward a row's prepared spells (level 1+, not always prepared; per class, PHB p.45): the spells
+// it prepared, plus those with no class when it is the first casting row. No row: any class's.
+export const isPreparedFor = (c: Character, sp: Spell, rowId?: string): boolean => (sp.lvl || 0) > 0 && !sp.always && !!sp.prep &&
+  (!rowId || sp.cls === rowId || (!sp.cls && castingRows(c)[0]?.id === rowId));
+export const preparedCount = (c: Character, row?: ClassRow) => c.spells.filter((x) => isPreparedFor(c, x, row?.id)).length;
 // The class row a class or subclass feature belongs to, by the feature's catalog id (from: its link).
 const featureRow = (c: Character, from: string | undefined): ClassRow | undefined => {
   const cid = (sourceOf(c, from) as { cid?: string } | null)?.cid, cls = /^feature\/([^/]+)\//.exec(cid ?? '')?.[1];
@@ -1067,7 +1068,8 @@ export function normalize(c0: Character): Character {
   // (PHB p.91, Weapon Mastery), which the app doesn't enforce.
   const mastery = uniqueStrings(h.mastery);
   const m = mastery.length === h.mastery.length ? h : { ...h, mastery }, attune = attuneSlots(m);
-  const c = m.attuneIds.length > attune ? { ...m, attuneIds: m.attuneIds.slice(0, attune) } : m;
+  // Fewer slots than before: the empty ones go first, so an item that still fits stays attuned.
+  const c = m.attuneIds.length > attune ? { ...m, attuneIds: [...m.attuneIds.filter(Boolean), ...m.attuneIds.filter((x) => !x)].slice(0, attune) } : m;
   let changed = c !== c0;
   const capped = <T extends Partial<Counter>>(x: T): T => {
     const m = x.count === undefined ? null : maxOf(c, x);
