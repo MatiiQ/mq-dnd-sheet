@@ -1266,7 +1266,10 @@ describe('what an option picked on a later level asks and gives', () => {
     const smite = { id: 'ds', name: 'Divine Smite', cid: 'spell/divine-smite', lvl: 1, time: 'Bonus Action', range: 'Self', prep: true, cls: 'c1', srcKind: 'class', srcName: 'Paladin' } as Character['spells'][number];
     const c: Character = { ...withClass(blankCharacter(), { id: 'c1', clsId: 'class/paladin', hd: 10, lvl: 1, prep: 2, castAb: 'cha' }), spells: [smite, { ...smite, id: 'b', name: 'Bless', cid: 'spell/bless' }] };
     const ans = fixed({ flows: { 'feature:feature/paladin/fighting-style@2': flow({ how: ['feat'], [choicesOf(k.byId.get('feature/paladin/fighting-style')!)[1].id]: ['feat/defense'] }) }, spells: { 'prepare:class/paladin@2': ['spell/command', 'spell/cure-wounds'] } });
-    expect(levelPlan(c, { row: 'c1' }, k, ans)!.steps.find((s) => s.kind === 'prepare')!.owed).toBe(2);
+    const owed = (x: Character) => levelPlan(x, { row: 'c1' }, k, ans)!.steps.find((s) => s.kind === 'prepare')!.owed;
+    expect(owed(c)).toBe(2);
+    // The spell picker ties a spell to no class while there is only one casting class.
+    expect(owed({ ...c, spells: c.spells.map(({ cls: _, ...s }) => s) })).toBe(2);
     const next = up(c, ans);
     expect(next.spells.filter((s) => s.name === 'Divine Smite')).toMatchObject([{ id: 'ds', always: true, linked: true }]);
     expect([preparedCount(next, next.classes[0]), next.classes[0].prep]).toEqual([3, 3]);

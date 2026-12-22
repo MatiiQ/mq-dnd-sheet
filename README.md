@@ -124,6 +124,9 @@ on a narrow one everything scrolls in one column. Menu › Layout forces 1 or 2 
   class's maximum and spellcasting ability.
 - **Spell slots:** tap a circle to mark one used. Edit mode sets the maximums. **Pact slots** (Warlock) are their
   own pool, at one slot level, refilled by a Short Rest; either kind of slot casts any of your spells.
+- **At will** casts a spell that a feature lets you cast without a slot (a Warlock's Armor of Shadows). A character
+  who got the feature in a version before 1.1.0 doesn't have this button, nor the Thief's fourth attunement slot from
+  Use Magic Device: remove the feature and add it again.
 - **+ Add spell** searches the catalog by list and level or by name; **Custom spell** is the hand form.
 - **Prepared spells:** turn on *Track prepared spells*, tap **P** to prepare. Always-prepared spells don't
   count towards the limit. Show all or prepared only, and sort the list.
@@ -135,7 +138,7 @@ on a narrow one everything scrolls in one column. Menu › Layout forces 1 or 2 
 - Each item: **Equipped / Carried**, quantity or charges, and an *Add grant* form for magic effects.
 - Containers: tick *Extradimensional* for a Bag of Holding or similar. Use **Move to** to put items in. What is
   inside doesn't count toward your load.
-- **Attunement:** three slots for equipped items.
+- **Attunement:** three slots for equipped items, four with the Thief's Use Magic Device.
 - **Coins** with weight, and **Carried** against your carrying capacity, drag, lift and push limits (from
   Strength and size).
 - **+ Add item** searches the catalog, and asks for the base, bonus or charges where a magic item needs it.

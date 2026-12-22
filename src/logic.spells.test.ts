@@ -722,6 +722,8 @@ describe('what a feature or an item changes about casting and attuning (SRD data
     expect(migrate(JSON.parse(JSON.stringify(c))).attuneIds).toEqual(['a', 'b', 'c', 'd']);
     expect(normalize({ ...c, feats: [], grants: [] }).attuneIds).toEqual(['a', 'b', 'c']);
     expect(migrate({ ...c, grants: [] }).attuneIds).toEqual(['a', 'b', 'c']);
+    // An empty slot goes before an item does.
+    expect(normalize({ ...c, attuneIds: ['a', '', 'b', 'c'], feats: [], grants: [] }).attuneIds).toEqual(['a', 'b', 'c']);
   });
   it('an Eldritch Knight-like casting grant reads scrolls of its spell list, a plain Fighter doesn’t', () => {
     const c = add(cls('fighter', 7, { slotMax: [0, 4, 2, 0, 0, 0, 0, 0, 0, 0] }), 'item/spell-scroll', { c1: ['spell/shield'] }), sp = c.spells[0];
