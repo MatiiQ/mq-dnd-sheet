@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { matchId } from '../catalog/copy';
 import { entriesOf, type Catalog } from '../catalog/merge';
 import { useCatalog } from '../catalog/useCatalog';
@@ -17,8 +18,7 @@ function suggestions(cat: Catalog): Partial<Record<TextKey, string[]>> {
 }
 // A row's typed class or subclass stores the catalog id it matches ('' for none); a new class matches the subclass
 // again within it. Nothing else changes: this is not a levelling flow.
-function withIds(cat: Catalog | null, r: ClassRow): ClassRow {
-  if (!cat) return { ...r, clsId: '', subId: '' };
+function withIds(cat: Catalog, r: ClassRow): ClassRow {
   const clsId = matchId(cat, 'class', r.name);
   return { ...r, clsId, subId: matchId(cat, 'subclass', r.sub, clsId) };
 }
@@ -30,6 +30,18 @@ function ClassRows({ cat }: { cat: Catalog | null }) {
   const { c, update } = useSheet();
   const hand = !hasHistory(c);
   const setRow = (id: string, f: (r: ClassRow) => ClassRow) => update((p) => ({ classes: p.classes.map((r) => (r.id === id ? f(r) : r)) }));
+  // Typed before the catalog loaded: the ids stay as they are until it can match the names.
+  const waiting = useRef(new Set<string>());
+  const setName = (id: string, p: Partial<ClassRow>) => {
+    if (!cat) waiting.current.add(id);
+    setRow(id, (x) => (cat ? withIds(cat, { ...x, ...p }) : { ...x, ...p }));
+  };
+  useEffect(() => {
+    if (!cat || !waiting.current.size) return;
+    const ids = new Set(waiting.current);
+    waiting.current.clear();
+    update((p) => ({ classes: p.classes.map((r) => (ids.has(r.id) ? withIds(cat, r) : r)) }));
+  }, [cat]); // eslint-disable-line react-hooks/exhaustive-deps
   const setRows = (f: (rows: ClassRow[]) => ClassRow[]) => update((p: Character) => setBaseRows(p, f(p.classes)));
   const classes = cat ? [...new Set(entriesOf(cat, 'class').map((e) => e.name))] : [];
   return (
@@ -38,11 +50,11 @@ function ClassRows({ cat }: { cat: Catalog | null }) {
         <div key={r.id} className="row wrap gap-8" style={{ alignItems: 'flex-end' }}>
           <label className="field">Class
             <input type="text" className="input" aria-label={'Class name, ' + rowLabel(r, i)} value={r.name} list={classes.length ? 'details-classes' : undefined}
-              onChange={(e) => setRow(r.id, (x) => withIds(cat, { ...x, name: e.target.value }))} />
+              onChange={(e) => setName(r.id, { name: e.target.value })} />
           </label>
           <label className="field">Subclass
             <input type="text" className="input" aria-label={'Subclass, ' + rowLabel(r, i)} value={r.sub}
-              onChange={(e) => setRow(r.id, (x) => withIds(cat, { ...x, sub: e.target.value }))} />
+              onChange={(e) => setName(r.id, { sub: e.target.value })} />
           </label>
           {hand && (
             <label className="field">Level

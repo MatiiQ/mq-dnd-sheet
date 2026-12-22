@@ -129,4 +129,9 @@ describe('saveCreature', () => {
     const c = { ...blankCharacter(), creatures: [pet()] };
     expect(saveCreature(c, { ...pet(), kind: 'form' }).creatures![0]).toMatchObject({ kind: 'form', on: false });
   });
+  it('keeps what changed on the card while its editor was open', () => {
+    const now = { hp: 4, temp: 3, conds: { Prone: true }, away: true };
+    const c = { ...blankCharacter(), creatures: [pet({ ...now, pocket: true })] };
+    expect(saveCreature(c, { ...pet({ pocket: true }), name: 'Grey' }).creatures![0]).toMatchObject({ ...now, name: 'Grey' });
+  });
 });

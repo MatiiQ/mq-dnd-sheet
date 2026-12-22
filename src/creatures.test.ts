@@ -5,7 +5,7 @@ import {
   castAgainBlock, healCreature, isMoon, linkedCreatures, recall, sendAway, showCompanions, summon, summonCopies
 } from './creatures';
 import { SEC_NAMES, sectionLinks } from './components/TopBar';
-import { longRest, normalize, removalSummary, removeRef, setConc, toggleCondition } from './logic';
+import { applyDamage, longRest, normalize, removalSummary, removeRef, setConc, toggleCondition, undoHp } from './logic';
 import { withClasses } from './test-fixtures';
 import type { Character, Creature, Spell } from './types';
 
@@ -124,6 +124,29 @@ describe('fixCreatures (normalize)', () => {
     const on = ch({ creatures: [form({ on: true })] });
     expect(k(normalize(toggleCondition(on, 'Unconscious')), 'f1').on).toBe(false);
     expect(k(normalize({ ...on, hp: 0, df: 3 }), 'f1').on).toBe(false);
+  });
+  it('an ally’s Polymorph lasts while Incapacitated, not once dead (PHB p.306)', () => {
+    const on = ch({ temp: 19, creatures: [form({ on: true, formTemp: 'hp' })] });
+    expect(k(normalize(toggleCondition(on, 'Stunned')), 'f1').on).toBe(true);
+    expect(k(normalize({ ...on, exh: 6 }), 'f1').on).toBe(false);
+    expect(k(assumeForm({ ...on, conds: { Stunned: true }, creatures: [form({ formTemp: 'hp' })] }, 'f1'), 'f1').on).toBe(true);
+  });
+  it('undoing damage brings back the Concentration and the companions and forms it ended', () => {
+    const hit = (c: Character) => normalize(applyDamage({ ...c, amount: 25 }));
+    const c = ch({ spells: [spell()], conc: { id: 'ss', name: 'Summon Beast' }, creatures: [pet({ from: 'spell:ss', ends: 'conc' }), pet({ id: 'k2', on: false }), form({ on: true })] });
+    const down = hit(c);
+    expect(down.creatures!.map((x) => x.on)).toEqual([false, false, false]);
+    const back = normalize(undoHp(down));
+    expect([back.hp, back.conc?.id, ...back.creatures!.map((x) => x.on)]).toEqual([20, 'ss', true, false, true]);
+    const p = ch({ spells: [poly], temp: 5, conc: { id: 'pm', name: 'Polymorph' }, creatures: [form({ on: true, formTemp: 'hp', from: 'spell:pm', ends: 'conc' })] });
+    const human = normalize(applyDamage({ ...p, amount: 5 })), again = normalize(undoHp(human));
+    expect([human.conc, k(human, 'f1').on]).toEqual([null, false]);
+    expect([again.temp, again.conc?.id, k(again, 'f1').on]).toEqual([5, 'pm', true]);
+  });
+  it('undoing damage leaves a companion off when its Concentration was ended by hand since', () => {
+    const c = ch({ spells: [spell()], conc: { id: 'ss', name: 'Summon Beast' }, creatures: [pet({ from: 'spell:ss', ends: 'conc' })] });
+    const after = normalize({ ...normalize(applyDamage({ ...c, amount: 3 })), ...setConc(null) });
+    expect(k(normalize(undoHp(after))).on).toBe(false);
   });
   it('a dangling from is dropped and the card switched off, keeping srcName and srcKind (R22, R39)', () => {
     const c = fixCreatures(ch({ creatures: [pet({ from: 'spell:gone', srcKind: 'spell', srcName: 'Summon Beast' })] }));

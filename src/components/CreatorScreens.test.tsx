@@ -145,6 +145,7 @@ describe('creator screens', () => {
     const group = document.querySelector('[aria-label="Wizard starting equipment"]')!;
     expect([...group.querySelectorAll('.tile-pick')].find((b) => b.textContent?.startsWith('None'))!.getAttribute('aria-pressed')).toBe('true');
     expect(document.body.textContent).toContain('Gold only (55 GP)');
+    expect([...group.querySelectorAll('.tile-pick')].find((b) => b.textContent?.startsWith('Package A'))!.textContent!.match(/\bGP\b/g)).toHaveLength(1);
   });
   it('Magic Initiate in Origin: the spellcasting ability hint names the class', () => {
     const a = A();

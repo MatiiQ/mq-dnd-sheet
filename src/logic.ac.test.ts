@@ -282,3 +282,24 @@ describe('armor class', () => {
     expect(armorClass({ ...c, abil: { ...c.abil, dex: 14 }, grants: [gr({ kind: 'ac', acMode: 'dexCap', val: '3' })] }).total).toBe(16);
   });
 });
+
+describe('armor that needs attunement or has a base of the player’s choice', () => {
+  const cat = mergeCatalog(srdEntries, null);
+  const wear = (id: string, base?: string, attuned = false) => {
+    const c = addFromCatalog(blankCharacter(), cat, cat.byId.get(id)!, { picks: id.endsWith('scale-mail') ? { [choice(id)]: ['o1'] } : {}, counted: {}, links: {}, ...(base ? { item: { base } } : {}) });
+    return { ...c, inv: c.inv.map((i) => ({ ...i, eq: true })), attuneIds: [attuned ? c.inv[0].id : '', '', ''] };
+  };
+  const choice = (id: string) => (cat.byId.get(id) as { grants: { id: string; kind: string }[] }).grants.find((g) => g.kind === 'choice')!.id;
+  it('counts the +1 of Demon Armor only while attuned (SRD 5.2.1, Attunement)', () => {
+    const off = armorClass(wear('item/demon-armor', 'item/plate-armor'));
+    expect(off.total).toBe(18);
+    expect(off.parts[0].note).toBe('heavy armor, not attuned');
+    expect(armorClass(wear('item/demon-armor', 'item/plate-armor', true)).total).toBe(19);
+  });
+  it('Dwarven Plate, Dragon Scale Mail and Elven Chain have their base’s Strength, Stealth and AC', () => {
+    const plate = wear('item/dwarven-plate', 'item/plate-armor');
+    expect([armorClass(plate).total, speedNow(plate), !!stealthDisBy(plate)]).toEqual([20, 20, true]);
+    expect(stealthDisBy(wear('item/dragon-scale-mail'))).toBeDefined();
+    expect(armorClass(wear('item/elven-chain', 'item/chain-mail')).total).toBe(17);
+  });
+});

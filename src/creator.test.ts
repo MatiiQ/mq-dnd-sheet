@@ -86,6 +86,12 @@ describe('creator replay', () => {
     expect(r.dropped.join(' ')).toContain('Tool');
     expect(r.c.feats.some((f) => f.cid === 'background/acolyte')).toBe(false);
   });
+  it('a character created above level 1 starts with every resource full', () => {
+    const breath = { id: 'trait/elf/breath', kind: 'trait', name: 'Breath', src: 'srd', desc: '', species: 'elf', lvl: 1,
+      grants: [{ id: 'r', kind: 'resource', name: 'Breath', max: 'pb', recharge: 'long' }, { id: 'w', kind: 'resource', name: 'Song', max: 'wis>=1', recharge: 'long' }] } as Entry;
+    const c = replay(mergeCatalog([...entries, breath], null), base({ start: 5, levels: [lvl(2), lvl(3), lvl(4), lvl(5)] })).c;
+    expect(c.res.map((r) => [r.name, r.count])).toEqual([['Breath', 3], ['Song', 2]]);
+  });
   it('level 1 starts at full HP', () => {
     const c = replay(cat, base()).c;
     expect(c.hp).toBe(maxHpOf(c));

@@ -42,7 +42,7 @@ export function spellFromEntry(e: SpellEntry): Omit<Spell, 'id'> {
 }
 
 const ITEM_COPY = ['cost', 'wt', 'wcat', 'wrange', 'dmg', 'dtype', 'props', 'thrown', 'vers', 'ammo', 'mastery', 'armor', 'acBase', 'acBonus',
-  'strReq', 'stealthDis', 'cap', 'capVol', 'xdim', 'rarity', 'attune', 'magic', 'reads'] as const;
+  'strReq', 'stealthDis', 'cap', 'capVol', 'xdim', 'rarity', 'attune', 'magic', 'reads', 'trained'] as const;
 // A catalog item as a character's item: one, not equipped. Charges: a whole number fills count and max; a formula
 // ('pb') is maxV with count 0 (addFromCatalog fills it to the maximum). `base` is copied only as an item id, never
 // the generic 'armor'/'weapon'. Grants are not copied here (addFromCatalog adds them, linked to the new item).
@@ -387,12 +387,16 @@ export const hasSpell = (c: Character, e: Entry) => onSheet(c.spells, e);
 export const hasFeature = (c: Character, e: Entry) => onSheet(c.feats, e);
 export const hasItem = (c: Character, e: Entry) => onSheet(c.inv, e);
 
+// A pool of skills the character is proficient in: 'skill:proficient', or with the skills it is limited to
+// ('skill:proficient|arcana|history', the Wizard's Scholar).
+export const ofProficient = (pool: string | undefined): boolean => !!pool && /^skill:proficient(\||$)/.test(pool);
+
 // The skills an entry about to be added gives: the flat skill grants of `adding`, and the picks of the last entry's own
 // skill choices ("gain proficiency in one skill … Expertise in one of your skills", PHB p.207 Skill Expert).
 function ownSkills(adding: Entry[], picks: Record<string, string[]>): string[] {
   const flat = adding.flatMap((e) => grantsOf(e).flatMap((g) => (g.kind === 'prof' && g.cat === 'skill' && g.target && SKILL_NAME[g.target] ? [g.target] : [])));
   const last = adding[adding.length - 1];
-  const picked = (last ? choicesOf(last) : []).filter((ch) => ch.pool?.startsWith('skill:') && ch.pool !== 'skill:proficient').flatMap((ch) => validPicks(ch, picks[ch.id] ?? []));
+  const picked = (last ? choicesOf(last) : []).filter((ch) => ch.pool?.startsWith('skill:') && !ofProficient(ch.pool)).flatMap((ch) => validPicks(ch, picks[ch.id] ?? []));
   return [...flat, ...picked];
 }
 
@@ -434,9 +438,9 @@ export function poolOptions(cat: Catalog, c: Character, pool: string, picks: Rec
     case 'trait':
       return filtered(entriesOf(cat, 'trait'), filter, ['of']).map((e) => ent(e, hasFeature(c, e))).sort(byName);
     case 'skill': {
-      if (filter === 'proficient') {
+      if (ofProficient(p.kind + ':' + filter)) {
         const own = ownSkills(adding, picks);
-        return SKILLS.filter(([k]) => { const lv = skillLevel(c, k).level; return lv === 1 || (lv === 0 && own.includes(k)); }).map(([k]) => ({ value: k, label: SKILL_NAME[k] }));
+        return SKILLS.filter(([k]) => { if (words.length > 1 && !words.includes(k)) return false; const lv = skillLevel(c, k).level; return lv === 1 || (lv === 0 && own.includes(k)); }).map(([k]) => ({ value: k, label: SKILL_NAME[k] }));
       }
       const keys = filter === 'any' ? SKILLS.map(([k]) => k) : words.filter((k) => SKILL_NAME[k]);
       return keys.map(skill);
@@ -503,7 +507,7 @@ export function needed(cat: Catalog, c: Character, choice: ChoiceSpec, picks: Re
 // Other pools keep every pick.
 export function livePicks(cat: Catalog, c: Character, choice: ChoiceSpec, picks: Record<string, string[]>, adding: Entry[]): string[] {
   const got = picks[choice.id] ?? [];
-  if (choice.pool !== 'skill:proficient') return got;
+  if (!choice.pool || !ofProficient(choice.pool)) return got;
   const offered = new Set(poolOptions(cat, c, choice.pool, picks, adding).map((o) => o.value));
   return got.filter((v) => offered.has(v));
 }

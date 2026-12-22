@@ -177,6 +177,22 @@ export function deleteFromStore(s: Store): Store {
   return rest.length ? { id: rest[0].id, list: rest, c: load(rest[0].id) } : EMPTY_STORE([]);
 }
 
+// Stores taken over from another window. They are never written back: two windows would answer each other's saves forever.
+const outside = new WeakSet<Store>();
+// The store after another window of the app wrote or removed `key` (a storage event): the open sheet is read again, or
+// closed when it was deleted there, and the list follows the index. Otherwise the next save here would undo that window's changes.
+export function afterOutsideChange(s: Store, key: string | null): Store {
+  let next = s;
+  if (s.c && !isExample(s.id) && key === sheetKey(s.id)) {
+    next = localStorage.getItem(key) === null ? deleteFromStore(s) : { ...s, c: load(s.id) };
+  } else if (key === INDEX_KEY) {
+    const list = listedOf(readJSON(INDEX_KEY) as RawIndex), open = s.list.find((x) => x.id === s.id);
+    next = { ...s, list: open && !list.some((x) => x.id === s.id) ? [...list, open] : list };
+  }
+  if (next !== s) outside.add(next);
+  return next;
+}
+
 const BACKUP_APP = 'dnd-character-sheet';
 const backup = (characters: unknown[], unreadable: { key: string; text: string }[] = []) =>
   ({ app: BACKUP_APP, version: 1, exportedAt: new Date().toISOString(), characters, ...(unreadable.length ? { unreadable } : {}) });
@@ -195,9 +211,12 @@ export function rawBackup() {
 // The local day all characters were last exported from this device (YYYY-MM-DD). Per device, in no backup. It says the
 // file was handed over, not that it was kept.
 const BACKUP_KEY = 'dnd-backup';
-function markBackup() {
+function localDay(): string {
   const d = new Date(), two = (n: number) => String(n).padStart(2, '0');
-  try { localStorage.setItem(BACKUP_KEY, `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`); } catch { /* storage full or blocked: the backup itself went through */ }
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+function markBackup() {
+  try { localStorage.setItem(BACKUP_KEY, localDay()); } catch { /* storage full or blocked: the backup itself went through */ }
 }
 // That day as the menu shows it (12 Dec 2026), or null without a readable one.
 export function lastBackup(): string | null {
@@ -213,7 +232,7 @@ export function lastBackup(): string | null {
 export async function saveBackupFile(data: unknown, name?: string): Promise<string | null> {
   const json = JSON.stringify(data, null, 2);
   const label = name === undefined ? 'backup' : slug(name) || 'character';
-  const fileName = 'character-sheet-' + label + '-' + new Date().toISOString().slice(0, 10) + '.json';
+  const fileName = 'character-sheet-' + label + '-' + localDay() + '.json';
   const file = new File([json], fileName, { type: 'application/json' });
   // Touch screens only: on a Mac, Safari's share menu offers no way to save the file.
   if (globalThis.matchMedia?.('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
@@ -273,9 +292,16 @@ export function useCharacters() {
 
   const loaded = useRef(s);
   useEffect(() => {
+    if (outside.has(s)) return;
     setSaveFailed(!persistStore(s));
     if (s !== loaded.current && !isExample(s.id)) askPersist();
   }, [s]);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => setS((p) => afterOutsideChange(p, e.key));
+    addEventListener('storage', onStorage);
+    return () => removeEventListener('storage', onStorage);
+  }, []);
 
   const add = (c: Character): string => {
     const id = newId();

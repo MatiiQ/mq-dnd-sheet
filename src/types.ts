@@ -32,7 +32,8 @@ export interface Details { name: string; species: string; align: string }
 // needAura: the catalog id of the feature whose aura must be active (Aura of Courage rides on Aura of Protection);
 // needHand: an item's grant counts only while the item is in hand (Holy Avenger).
 // minSlot: counts once the character has spell slots of this level (a catalog spell grant's slotLvl; School Adept, AU p.34).
-export interface Linked { from?: string; srcKind?: SrcKind; srcName?: string; when?: When; minLvl?: number; needEq?: boolean; needAtt?: boolean; linked?: boolean; needAura?: string; needHand?: boolean; minSlot?: number }
+// linkSrcKind: the source kind a linked entry had before the grant linked it, given back when the link goes.
+export interface Linked { from?: string; srcKind?: SrcKind; srcName?: string; when?: When; minLvl?: number; needEq?: boolean; needAtt?: boolean; linked?: boolean; needAura?: string; needHand?: boolean; minSlot?: number; linkSrcKind?: SrcKind }
 // A grant that is not an entry of its own list: ability, proficiency, speed, AC, initiative, HP per level, size, action
 // and the attack kinds. Same flat fields as the catalog's GrantSpec; the spec's `lvl` is stored as `minLvl`, the field
 // entries use. counted: "Already counted in my numbers", shown on its source but adding nothing.
@@ -69,6 +70,8 @@ export interface Item extends Partial<Counter> {
   id: string; name: string; qty: number; eq: boolean; armor?: ArmorKind; acBase?: number; acBonus?: number; wt?: number; desc?: string; cid?: string;
   cat?: ItemEntry['cat']; cost?: string; wcat?: 'simple' | 'martial'; wrange?: 'melee' | 'ranged'; dmg?: string; dtype?: string; props?: string;
   thrown?: string; vers?: string; ammo?: string; mastery?: string; magic?: number;
+  /** Worn, the character counts as trained with it (Elven Chain). */
+  trained?: boolean;
   /** A manual or tome not yet read: reading it raises this score (readManual). */
   reads?: Ability;
   strReq?: number; stealthDis?: boolean; cap?: number; capVol?: string; xdim?: boolean; rarity?: string; attune?: boolean; base?: string;
@@ -91,6 +94,8 @@ export interface Spell extends Linked {
   c?: boolean; always?: boolean; prep?: boolean;
   // What a linked grant changed, so removing the link can undo it: it turned `always` on; the casting ability before it.
   linkAlways?: true; linkCastAb?: Ability | 'none';
+  // atWill: cast without a slot, any number of times; only a grant sets it.
+  atWill?: boolean;
   // acOther: cast on another creature: an AC spell adds no AC, and a ranged or Touch Concentration spell's active effects don't count on you.
   acFx?: AcEffect; acVal?: number; acOther?: true; castAb?: Ability; cid?: string;
   // An item spell's own numbers ("save DC 15"), read before the caster's (spellSaveDcFor, spellAttackFor).
@@ -159,7 +164,8 @@ export interface Creature extends Pick<Linked, 'from' | 'srcKind' | 'srcName'> {
 }
 export interface Concentration { id: string; name: string }
 // hdDie is set only when a spent Hit Die is linked to the change (undoGivesDie): the size of the one die undoing it refunds.
-export interface HpSnapshot { hp: number; temp: number; ds: number; df: number; conds: Record<string, boolean>; conc: Concentration | null; hdDie?: Die; soulCost?: number }
+// creaturesOn: the companions and forms that were on.
+export interface HpSnapshot { hp: number; temp: number; ds: number; df: number; conds: Record<string, boolean>; conc: Concentration | null; hdDie?: Die; soulCost?: number; creaturesOn?: string[] }
 
 export interface Character {
   /** The save format's version (SAVE_VERSION in defaults.ts); migrate() upgrades an older save step by step. */
@@ -199,7 +205,7 @@ export interface Character {
   pactMax: number; pactLvl: number; pactUsed: number;
   defenses: Defense[];
   senses: Sense[]; res: Resource[]; attacks: Attack[]; riders: Rider[];
-  /** Attunement slots: 3 item ids, '' for an empty slot. */
+  /** Attunement slots: 3 item ids or more (attuneSlots), '' for an empty slot. */
   coins: Record<Coin, number>; attuneIds: string[]; notes: Record<NoteKey, string>;
   inv: Item[]; spells: Spell[]; feats: Feature[];
   /** Item sections, in display order. Items name theirs in `sec`. */

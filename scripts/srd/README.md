@@ -38,7 +38,7 @@ text. Handy Haversack (900 lb across its three pouches) and Portable Hole (no we
 `overlay/items.json`, read off their SRD text.
 
 Items that set an ability score ("your score is 19", the `abilSet` grant): Amulet of Health (CON 19), Gauntlets of Ogre
-Power (STR 19), Headband of Intellect (INT 19) and Belt of Giant Strength (STR 21–29, a choice by giant type). Manuals
+Power (STR 19), Headband of Intellect (INT 19), Thunderous Greatclub (STR 20) and Belt of Giant Strength (STR 21–29, a choice by giant type). Manuals
 and tomes carry `reads` (the score): the Inventory row's Read button adds a Feature with a +2 cap-30 `abil` grant ("to
 a maximum of 30", SRD 5.2.1), so the increase outlives the book; Manual of Golems has none.
 
@@ -99,21 +99,20 @@ the base item's weapon fields (category, range kind, damage, properties, ranges,
 AC, Strength, Stealth), and its weight when the magic item has none; the magic item's own fields win.
 
 - A base item id where the type line names one item: Dagger of Venom (Dagger), Mace of Disruption, Mace of Smiting and
-  Mace of Terror (Mace), Javelin of Lightning (Javelin), Trident of Fish Command (Trident), Dwarven Thrower (Warhammer),
+  Mace of Terror (Mace), Javelin of Lightning (Javelin), Trident of Fish Command (Trident), Dwarven Thrower (Warhammer, plus Thrown),
   Quarterstaff of the Acrobat (Quarterstaff), Thunderous Greatclub (Greatclub), Scimitar of Speed (Scimitar), Sun Blade
-  (Longsword: SRD 5.2.1 names only the Longsword), Armor of Invulnerability (Plate Armor), Animated Shield (Shield).
+  (Longsword, with Finesse and Radiant damage; `weaponProficient` also accepts Shortsword proficiency), Dragon Scale Mail (Scale Mail), Armor of Invulnerability (Plate Armor), Animated Shield (Shield).
   Plate Armor of Etherealness names "Half Plate Armor or Plate Armor"; it gets Plate Armor, the armor of its name, and
   the player switches it to Half Plate in Edit.
 - `armor` (the player chooses): Armor +1/+2/+3, Adamantine Armor, Armor of Resistance, Armor of Vulnerability, Mithral
-  Armor.
+  Armor, Demon Armor, Dwarven Plate, Elven Chain.
 - `weapon` (the player chooses): Weapon +1/+2/+3, Berserker Axe, Dancing Sword, Defender, Dragon Slayer, Energy Bow,
   Flame Tongue, Frost Brand, Giant Slayer, Hammer of Thunderbolts, Holy Avenger, Luck Blade, Nine Lives Stealer,
   Oathbow, Sword of Life Stealing, Sword of Sharpness, Sword of Wounding, Vicious Weapon, Vorpal Sword, Weapon of
   Warning.
 - `ammo` (the player chooses): Ammunition +1/+2/+3, from Arrows, Bolts, Firearm Bullets, Needles or Sling Bullets. It
   copies no fields; its base id gives its ammunition type, so a weapon of that type can load it.
-- No `base`: items that already carry their armor fields in the overlay (Demon Armor, Dragon Scale Mail, Dwarven Plate,
-  Elven Chain, Glamoured Studded Leather and the Shields with `armor: 'shield'`) and Ammunition of Slaying (text).
+- No `base`: items that already carry their armor fields in the overlay (Glamoured Studded Leather and the Shields with `armor: 'shield'`) and Ammunition of Slaying (text).
 
 A base of the player's choice is asked when the item is added ("Which weapon?", "Which armor?", "Which ammunition?"),
 from the catalog's mundane items of that kind, narrowed by `baseOf` where the type line names fewer than "any" (read off
@@ -156,7 +155,7 @@ A choice offers `options` (grants) or a `pool` (`<kind>:<filter>`) the app gener
 | `spell:lvl=0`, `spell:lvl=1;ritual=true` | spells of any class list (Book of Shadows) |
 | `ability:int\|wis\|cha` | one ability, usually the spellcasting ability for the entry's spells (`castAb: '$ab'`) |
 | `trait:of=<trait id>` | one of the lineage options that name that trait in `of` |
-| `skill:proficient` | a skill the character is proficient in (Expertise), or one the entry itself grants |
+| `skill:proficient`, `skill:proficient\|arcana\|history` | a skill the character is proficient in (Expertise), or one the entry itself grants; with names after it, only one of those (Scholar) |
 | `subclass:cls=ranger` | a subclass of the class |
 | `tool:artisan` | one kind of Artisan’s Tools |
 | `feature:of=maneuver`, `feature:of=metamagic`, `feature:of=invocation` | Battle Master maneuvers, Metamagic options, Eldritch Invocations: `feature` entries with `of`, each added as its own feature |

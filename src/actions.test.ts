@@ -32,7 +32,12 @@ describe('weapon mastery', () => {
     const c0 = addFromCatalog(ilyra({ mastery: ['longsword'] }), cat, cat.byId.get('item/holy-avenger')!, { picks: {}, counted: {}, links: {}, item: { base: 'item/longsword' } });
     const av = c0.inv.at(-1)!;
     expect(weaponKind(av)).toBe('longsword');
-    const [melee] = weaponAttacks(c0, av);
+    // Unattuned, only the nonmagical weapon (SRD 5.2.1, Attunement).
+    const off = weaponAttacks(c0, av)[0];
+    expect(off.hitParts).toContainEqual({ label: 'Magic', value: 0, note: 'not attuned' });
+    expect(off.dmgParts.some((p) => p.label === 'Magic')).toBe(false);
+    const on = { ...c0, attuneIds: [av.id, '', ''] };
+    const [melee] = weaponAttacks(on, av);
     const plain = weaponAttacks(c0, catItem('item/longsword'))[0];
     expect(melee.hit - plain.hit).toBe(3);
     expect(melee.hitParts).toContainEqual({ label: 'Magic', value: 3 });
@@ -209,6 +214,14 @@ describe('Unarmed Strike (PHB p.377)', () => {
       grant({ id: 'gb', kind: 'dmgBonus', name: '+1 damage', val: '1', weapon: 'unarmed-strike', from: 'item:gl', needEq: true, needAtt: true } as Grant),
       grant({ id: 'gc', kind: 'atkBonus', name: 'Archery', val: '2', wrange: 'ranged' }));
     expect(unarmedStrike(c)).toMatchObject({ hit: 5, dmg: '3', dc: 12 });
+  });
+  it('the Sun Blade is a Finesse weapon dealing Radiant damage, proficient with Shortswords too; the Dwarven Thrower can be thrown', () => {
+    const c: Character = { ...blankCharacter(), abil: { ...blankCharacter().abil, str: 10, dex: 18 } };
+    const sun = catItem('item/sun-blade'), at = { ...c, inv: [sun], attuneIds: [sun.id, '', ''] };
+    expect(weaponAttacks(at, sun)[0]).toMatchObject({ hit: 6, dmg: '1d8+6', dtype: 'Radiant' });
+    expect(weaponProficient(at, sun)).toBe(false);
+    expect(weaponProficient({ ...at, profs: [{ id: 'p', cat: 'weapon', name: 'Shortsword' }] }, sun)).toBe(true);
+    expect(weaponAttacks(c, catItem('item/dwarven-thrower')).find((a) => a.use === 'thrown')?.range).toBe('20/60 ft');
   });
   it('deals Demon Armor’s Slashing damage', () => {
     const e = cat.byId.get('item/demon-armor') as ItemEntry;

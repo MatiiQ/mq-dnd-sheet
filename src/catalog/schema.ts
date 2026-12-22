@@ -67,6 +67,7 @@ export interface ItemEntry extends EntryBase {
   baseOf?: string;
   magic?: number;      // "+N bonus to attack and damage rolls" (1–3)
   magicPick?: boolean; // the bonus is the player's +1, +2 or +3, asked when added (Weapon, Armor, Shield +N…)
+  trained?: boolean;   // worn, its wearer counts as trained with it (Elven Chain)
   reads?: Ability;     // a manual or tome: reading it raises this score by 2, to a maximum of 30 (readManual)
   grants?: Spec[];
 }
@@ -114,7 +115,7 @@ export type Spec = GrantSpec | ChoiceSpec;
 export interface ChoiceSpec { kind: 'choice'; id: string; name: string; pick: number; pickAt?: string; orExpert?: boolean; repeat?: boolean; options?: GrantSpec[]; pool?: string; ifPick?: string; swapOn?: 'pick' | 'level' }
 export type GrantKind = 'sense' | 'resource' | 'defense' | 'abil' | 'abilSet' | 'prof' | 'saveBonus' | 'checkBonus' | 'spell' | 'speed' | 'ac'
   | 'init' | 'hpLvl' | 'hpFlat' | 'size' | 'carryUp' | 'action' | 'xdmg' | 'attacks' | 'unarmed' | 'atkBonus' | 'dmgBonus' | 'lightExtra' | 'atkAbil'
-  | 'casting' | 'crit' | 'spellAtk' | 'spellDc' | 'checkAdv' | 'aura' | 'tempHp' | 'lists' | 'prepLimit' | 'repick' | 'soulCast';
+  | 'casting' | 'crit' | 'spellAtk' | 'spellDc' | 'checkAdv' | 'aura' | 'tempHp' | 'lists' | 'prepLimit' | 'repick' | 'soulCast' | 'attune';
 // Every grant is flat, so a character can store it as a plain entry. Fields that take a Value also accept '$<choiceId>'.
 export interface GrantSpec {
   id: string; kind: GrantKind; name: string;
@@ -130,6 +131,7 @@ export interface GrantSpec {
   ab?: string; val?: string; cap?: 20 | 25 | 30;                                         // abil, abilSet, saveBonus, ac, atkAbil
   cat?: 'armor' | 'weapon' | 'tool' | 'language' | 'skill' | 'save' | 'expertise' | 'mastery' | 'half'; orExpert?: boolean;   // prof; orExpert: Expertise if already proficient
   spell?: string; always?: boolean; castAb?: string;                                // spell
+  atWill?: boolean;                                                                 // spell: cast without a slot, any number of times (Armor of Shadows)
   mode?: 'walk' | 'climb' | 'swim' | 'fly' | 'burrow'; hover?: boolean;             // speed
   floor?: boolean;                                                                  // speed: walk Speed at least val
   acMode?: 'bonus' | 'unarmored' | 'dexCap'; shieldOk?: boolean; armorOk?: boolean; // ac; dexCap: Medium armor's Dexterity cap; armorOk: an unarmored base that also competes with worn armor (MPMM p.26, Lizardfolk Natural Armor)
@@ -226,7 +228,7 @@ const GRANTS: Record<GrantKind, Record<string, [Check, boolean]>> = {
   aura: { range: [value, true], note: [str, false], incap: [bool, false] },
   // Temporary HP gained when the effect switches on (Potion of Heroism); note: what else rides on it, shown in Active effects.
   tempHp: { val: [value, true], note: [str, false] },
-  spell: { spell: [str, true], always: [bool, false], castAb: [or(ability, ref), false], dc: [value, false], atkB: [value, false], chg: [whole(1, 50), false], chgMax: [whole(1, 50), false], castLvl: [whole(1, 9), false], slotLvl: [whole(1, 9), false] },
+  spell: { spell: [str, true], always: [bool, false], atWill: [bool, false], castAb: [or(ability, ref), false], dc: [value, false], atkB: [value, false], chg: [whole(1, 50), false], chgMax: [whole(1, 50), false], castLvl: [whole(1, 9), false], slotLvl: [whole(1, 9), false] },
   speed: { mode: [oneOf('walk', 'climb', 'swim', 'fly', 'burrow'), true], val: [or(value, oneOf('walk', 'walk2')), true], hover: [bool, false], floor: [bool, false] },
   ac: { acMode: [oneOf('bonus', 'unarmored', 'dexCap'), true], val: [value, false], ab: [or(ability, ref), false], shieldOk: [bool, false], armorOk: [bool, false] },
   init: { val: [value, true] },
@@ -262,7 +264,9 @@ const GRANTS: Record<GrantKind, Record<string, [Check, boolean]>> = {
   // proficiency. opens: after a Long Rest, or at any time.
   repick: { pool: [(v) => typeof v === 'string' && /^(spell|skill):.+$/.test(v), true], opens: [oneOf('long', 'any'), true], castAb: [or(ability, ref), false] },
   // Leveled spells can be cast for HP instead of a slot; val: the highest spell level, by class level.
-  soulCast: { val: [value, true] }
+  soulCast: { val: [value, true] },
+  // How many magic items the character can attune to, in place of 3 (Use Magic Device, SRD 5.2.1, Thief).
+  attune: { val: [value, true] }
 };
 const COMMON: Record<string, [Check, boolean]> = { id: [str, true], kind: [str, true], name: [str, true], when: [WHEN, false], lvl: [whole(1, 20), false], needEq: [bool, false], needAtt: [bool, false],
   needAura: [FEATURE_ID, false], needHand: [bool, false] };
@@ -295,7 +299,7 @@ const ITEM: Record<string, [Check, boolean]> = {
   vers: [str, false], ammo: [str, false], mastery: [str, false],
   armor: [oneOf(...ARMOR_KINDS), false], acBase: [num, false], acBonus: [num, false], strReq: [num, false], stealthDis: [bool, false],
   cap: [num, false], capVol: [str, false], xdim: [bool, false],
-  rarity: [str, false], attune: [bool, false], reads: [ability, false], charges: [value, false], recharge: [RECHARGE, false], regain: [value, false], regainOn: [oneOf('short', 'dawn'), false],
+  rarity: [str, false], attune: [bool, false], trained: [bool, false], reads: [ability, false], charges: [value, false], recharge: [RECHARGE, false], regain: [value, false], regainOn: [oneOf('short', 'dawn'), false],
   base: [(v) => v === 'armor' || v === 'weapon' || v === 'ammo' || (typeof v === 'string' && /^item\/[a-z0-9-]+$/.test(v)), false],
   baseOf: [(v) => typeof v === 'string' && v.split(',').every((x) => /^item\/[a-z0-9-]+$/.test(x)), false],
   magic: [whole(1, 3), false], magicPick: [oneOf(true), false]
@@ -418,7 +422,7 @@ export function validateEntry(x: unknown): string[] {
   if (e.kind === 'spell' && e.dtypes !== undefined && e.dtype !== undefined) errs.push(`${at}: dtype and dtypes together`);
   if (e.kind === 'item') {
     checkRegain(x, at, errs);
-    if (e.acBonus !== undefined && !e.armor) errs.push(`${at}: acBonus is for armor and Shields; use an ac grant`);
+    if (e.acBonus !== undefined && !e.armor && e.base !== 'armor') errs.push(`${at}: acBonus is for armor and Shields; use an ac grant`);
     if (e.base !== undefined && e.cat !== 'magic') errs.push(`${at}: base is for magic items`);
     if (e.baseOf !== undefined && !['weapon', 'armor', 'ammo'].includes(e.base ?? '')) errs.push(`${at}: baseOf needs a base of the player's choice`);
   }

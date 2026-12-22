@@ -314,6 +314,13 @@ describe('scaled picks and option features', () => {
   });
 });
 
+describe('a skill:proficient pool limited to some skills (Scholar, SRD 5.2.1)', () => {
+  it('offers only the named skills the character is proficient in', () => {
+    const c = { ...blankCharacter(), skillProf: { arcana: 1, stealth: 1, history: 2 } };
+    expect(poolOptions(cat, c, 'skill:proficient|arcana|history|nature', {}).map((o) => o.value)).toEqual(['arcana']);
+  });
+});
+
 describe('a skill:proficient pool reads the entry\'s own skills', () => {
   const base = { kind: 'feat', cat: 'general', src: 'srd', desc: '' };
   const exp = { kind: 'choice', id: 'exp', name: 'Expertise', pick: 1, pool: 'skill:proficient' };

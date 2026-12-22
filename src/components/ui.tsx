@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type ReactNode } from 'react';
 import { DAMAGE_TYPES, SOURCES, type Src } from '../catalog/schema';
 import { effectCanTargetOther, inactiveReason } from '../links';
-import { acCanTargetOther, castFree, castFromItem, castFromScroll, refundFree, castLevelOf, clamp, fmt, freeCastsOf, itemOfSpell, ORDINAL, scrollOf, toggleAcTarget, toggleEffect, type AcPart } from '../logic';
+import { acCanTargetOther, castAtWill, castFree, castFromItem, castFromScroll, refundFree, castLevelOf, clamp, fmt, freeCastsOf, itemOfSpell, ORDINAL, scrollOf, toggleAcTarget, toggleEffect, type AcPart } from '../logic';
 import { useSheet } from '../sheet';
 import { revealOf } from './nav';
 import type { Character, Resource, Spell } from '../types';
@@ -215,6 +215,13 @@ export function FreeCastButton({ sp, r, short, off, onCast }: { sp: Spell; r: Re
       aria-label={(used ? 'Free casts of ' + sp.name + ' (' + r.name + ') used up; tap to give one back' : 'Use a free cast of ' + sp.name + ' (' + r.name + '), ' + r.count + ' left') + (off ? ' (' + off + ')' : '')}
       onClick={() => (used ? update((p) => refundFree(p, r.id)) : applyCast(update, castFree(c, sp, r.id), sp.lvl, onCast))}>{used ? 'Free used' : 'Free · ' + r.count + (short ? '' : ' left')}</button>
   );
+}
+
+// A cast without a slot, for a spell a feature gives at will (Armor of Shadows). Nothing for any other spell.
+export function AtWillButton({ sp, onCast }: { sp: Spell; onCast?: OnCast }) {
+  const { c, update } = useSheet();
+  const r = castAtWill(c, sp);
+  return r && <button type="button" className="btn btn-sm toggle-btn" aria-label={'Cast ' + sp.name + ' at will, no slot'} onClick={() => applyCast(update, r, sp.lvl, onCast)}>At will</button>;
 }
 
 // An item spell's casts, in place of slot buttons: one button per number of charges (each above the cost is one slot

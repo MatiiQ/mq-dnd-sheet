@@ -146,7 +146,7 @@ export function poolChecks(cat: Catalog): Finding[] {
   const c = blankCharacter(), users = new Map<string, string[]>();
   for (const e of cat.list) {
     for (const ch of choicesOf(e)) {
-      if (!ch.pool || ch.pool.includes('$') || ch.pool.includes('slot-') || ch.pool === 'skill:proficient') continue;
+      if (!ch.pool || ch.pool.includes('$') || ch.pool.includes('slot-') || ch.pool.startsWith('skill:proficient')) continue;
       const n = poolOptions(cat, c, ch.pool, {}).length;
       if (!n || n < ch.pick) users.set(`${n ? 'pool-short' : 'pool-empty'}|${ch.pool}`, [...(users.get(`${n ? 'pool-short' : 'pool-empty'}|${ch.pool}`) ?? []), e.id]);
     }

@@ -67,6 +67,34 @@ describe('useCharacters', () => {
     expect(store.list).toHaveLength(2);
     expect(sheet(store.charId).ch.name).toBe(sampleCharacter().ch.name);
   });
+  // The other window: it writes localStorage itself, then this one gets the storage event.
+  const other = (key: string, v: unknown) => act(() => {
+    if (v === null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(v));
+    window.dispatchEvent(Object.assign(new Event('storage'), { key }));
+  });
+  it('takes over a change another window saved, and writes nothing back', () => {
+    act(() => store.newBlank());
+    const key = 'dnd-sheet-v3:' + store.charId;
+    const theirs = JSON.stringify({ ...sheet(store.charId), hp: 3, maxHp: 20, theirs: 1 });
+    other(key, JSON.parse(theirs));
+    expect(store.c?.hp).toBe(3);
+    expect(localStorage.getItem(key)).toBe(theirs);
+    act(() => store.update({ insp: 2 }));
+    expect(sheet(store.charId)).toMatchObject({ hp: 3, insp: 2 });
+  });
+  it('follows the list of another window, and a character deleted there does not come back', () => {
+    act(() => store.newBlank());
+    const first = store.charId;
+    act(() => store.newBlank());
+    const second = store.charId;
+    other('dnd-sheet-v3:' + second, null);
+    other('dnd-index-v3', { active: first, list: [{ id: first, name: 'One' }, { id: 'z', name: 'New there' }] });
+    expect(store.charId).toBe(first);
+    expect(store.list.map((x) => x.id)).toEqual([first, 'z']);
+    act(() => store.update({ insp: 1 }));
+    expect(sheet(second)).toBeNull();
+    expect(index().list.map((x: { id: string }) => x.id)).toEqual([first, 'z']);
+  });
   it('reports a refused save', () => {
     act(() => store.newBlank());
     expect(store.saveFailed).toBe(false);
@@ -98,6 +126,7 @@ describe('saveBackupFile', () => {
       expect(lastBackup()).toBeNull();
       await saveBackupFile({});
       expect([localStorage.getItem('dnd-backup'), lastBackup()]).toEqual(['2026-12-12', '12 Dec 2026']);
+      expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('character-sheet-backup-2026-12-12.json');
       localStorage.removeItem('dnd-backup');
       nav.canShare = () => true; nav.share = async () => {};
       await saveBackupFile({});

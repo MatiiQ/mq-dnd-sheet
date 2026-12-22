@@ -5,12 +5,12 @@ import { addFromCatalog, addChoicePicks, blocksPick, choiceActive, choicesOf, cl
 import { valueAt } from './catalog/value';
 import { masterySlots } from './actions';
 import { activeGrants } from './links';
-import { buildChoices, choiceKey, choiceStepReady, choiceSteps, flowNodes, type ChoiceOpts, type ChoiceStep, type FlowAnswers } from './catalog/flow';
+import { buildChoices, choiceKey, choiceStepReady, choiceSteps, flowNodes, flowReview, type ChoiceOpts, type ChoiceStep, type FlowAnswers } from './catalog/flow';
 import { entriesOf, type Catalog } from './catalog/merge';
 import type { ChoiceSpec, ClassEntry, Entry, FeatureEntry, GrantSpec, SpellEntry } from './catalog/schema';
 import { atLevel } from './catalog/copy';
 import { blankCharacter } from './defaults';
-import { ABILITIES, abilityMod, addGrants, effScore, num, pactFor, SKILLS, slotsFor, spellForRow, valueCtx, LEVEL_KEYS, LIST_KIND, maxHpOf, maxHpRaw, newId, normalize, removalSummary, removeRef, ROW_FIELDS, totalLevel, withoutKeys, type Ref, type RefKind } from './logic';
+import { ABILITIES, abilityMod, addGrants, effScore, followMax, num, pactFor, SKILLS, slotsFor, spellForRow, valueCtx, LEVEL_KEYS, LIST_KIND, maxHpOf, maxHpRaw, newId, normalize, permanentScore, removalSummary, removeRef, ROW_FIELDS, skillLevel, totalLevel, withoutKeys, type Ref, type RefKind } from './logic';
 import type { Ability, Character, ClassRow, Die, LevelKey, LevelRecord, LevelSet } from './types';
 
 // { row }: that row (the level-up wizard). { cls }: the row whose clsId is cls, or a new row of that catalog class (the
@@ -113,20 +113,45 @@ function narrowed(e: FeatureEntry, clsLvl: number): FeatureEntry {
 // own (PHB p.45): its slots row, the pact slot level for a pact class, the grant's highest sN with a value.
 // who: whose table it is, for the step titles: the class row, or for a casting grant the row's
 // subclass (Eldritch Knight), else the grant's name.
-interface CastTables { ab?: Ability; cantrips?: string; prepared?: string; maxLvl: number; who: string }
-function castTables(x: Character, cls: ClassEntry, r: ClassRow): CastTables | null {
+// gained: the features this level adds, which aren't on x yet: the casting grant can be one of theirs (level 3).
+// known: cantrips of the table that the gained feature gives by name (Arcane Trickster's Mage Hand), so not picked.
+interface CastTables { ab?: Ability; cantrips?: string; prepared?: string; maxLvl: number; who: string; list?: string; known?: number }
+function castTables(x: Character, cls: ClassEntry, r: ClassRow, cat: Catalog, gained: Entry[] = []): CastTables | null {
   const top = (row: number[] | undefined) => (row ? row.reduce((m, n, i) => (n > 0 ? i + 1 : m), 0) : 0);
   if (cls.castAb && (cls.slots?.length || cls.cantrips || cls.prepared)) return { ab: cls.castAb, cantrips: cls.cantrips, prepared: cls.prepared, maxLvl: top(cls.slots?.[r.lvl - 1]), who: r.name };
   const short = cls.id.split('/')[1];
   const g = activeGrants(x, 'casting').find((y) => x.feats.find((f) => 'feature:' + f.id === y.from)?.cid?.startsWith('feature/' + short + '/'));
-  if (!g) return null;
-  const s = [g.s1, g.s2, g.s3, g.s4, g.s5].map((v) => (v ? num(x, v, g) : 0));
-  return { ab: g.ab as Ability, cantrips: g.cantrips, prepared: g.prepared, maxLvl: top(s), who: r.sub.trim() || g.name };
+  const slotLvl = (y: GrantSpec, at: { from?: string; cid?: string }) => top([y.s1, y.s2, y.s3, y.s4, y.s5].map((v) => (v ? num(x, v, at) : 0)));
+  if (g) return { ab: g.ab as Ability, cantrips: g.cantrips, prepared: g.prepared, maxLvl: slotLvl(g as GrantSpec, g), who: r.sub.trim() || g.name, list: g.list };
+  for (const e of gained) {
+    const own = ('grants' in e ? e.grants ?? [] : []).filter((y): y is GrantSpec => y.kind !== 'choice'), n = own.find((y) => y.kind === 'casting');
+    if (!n) continue;
+    const known = own.filter((y) => { const sp = y.kind === 'spell' && y.spell ? cat.byId.get(y.spell) : undefined; return sp?.kind === 'spell' && sp.lvl === 0; }).length;
+    return { ab: n.ab as Ability, cantrips: n.cantrips, prepared: n.prepared, maxLvl: slotLvl(n, { cid: e.id }), who: r.sub.trim() || n.name, list: n.list, known };
+  }
+  return null;
 }
 // A level table's value at a class level (the table belongs to the class, so its level is the class level).
 const tableAt = (x: Character, t: string | undefined, lvl: number) => { if (!t || lvl < 1) return 0; const v = valueAt(t, { ...valueCtx(x), level: lvl }); return typeof v === 'number' ? v : 0; };
 
 const isAsi = (id: string) => /\/(ability-score-improvement|epic-boon)$/.test(id);
+// The class's prepared spells that the features and feats of these steps make always prepared (by linking them): they no
+// longer count toward its number of prepared spells (PHB p.45), so the level owes as many new ones. An answer that adds a
+// second row ("new") frees none.
+function freedSpells(x: Character, cat: Catalog, cls: ClassEntry, row: string, steps: Step[], ans: LevelAnswers | undefined): number {
+  const freed = new Set<string>();
+  for (const s of steps) {
+    const feat = s.kind === 'asi' && ans?.asi ? cat.byId.get(ans.asi.feat) : undefined;
+    const e = feat ?? (s.kind === 'feature' ? (s.onSheet ? undefined : s.entry) : (s.kind === 'choice' || s.kind === 'grow') && s.choice ? stepEntry({ cls }, s) : undefined);
+    if (!e) continue;
+    const flow = feat ? ans!.asi!.flow : ans?.flows[s.key] ?? {};
+    for (const l of flowReview(cat, x, flowNodes(cat, x, e, flow), flow).links) {
+      const sp = l.spec.kind === 'spell' && l.spec.always && l.choice !== 'new' ? x.spells.find((y) => y.id === l.found) : undefined;
+      if (sp && sp.lvl > 0 && sp.prep && !sp.always && sp.cls === row) freed.add(sp.id);
+    }
+  }
+  return freed.size;
+}
 // Warnings for the feat an Ability Score Improvement or Epic Boon takes: unmet prerequisites, and an increase past its
 // cap (20, or 30 for an Epic Boon, PHB p.38 and p.92) that would be wasted.
 function asiWarn(x: Character, cat: Catalog, a: NonNullable<LevelAnswers['asi']>): string | undefined {
@@ -137,7 +162,7 @@ function asiWarn(x: Character, cat: Catalog, a: NonNullable<LevelAnswers['asi']>
   const specs = resolveChoices(cat, e, buildChoices(cat, x, e, a.flow).picks, x).specs.filter((g) => g.kind === 'abil' && g.ab);
   const sum = new Map<string, { add: number; cap: number }>();
   for (const g of specs) { const k = g.ab!; const cur = sum.get(k) ?? { add: 0, cap: g.cap ?? 20 }; sum.set(k, { add: cur.add + Number(g.val ?? 0), cap: cur.cap }); }
-  for (const [k, v] of sum) if (effScore(x, k as Ability) + v.add > v.cap) out.push(k.toUpperCase() + ': an increase past ' + v.cap + ' is wasted');
+  for (const [k, v] of sum) if (permanentScore(x, k as Ability) + v.add > v.cap) out.push(k.toUpperCase() + ': an increase past ' + v.cap + ' is wasted');
   return out.length ? out.join('; ') : undefined;
 }
 
@@ -229,12 +254,23 @@ export function levelPlan(c: Character, pick: ClassPick, cat: Catalog | null, an
     const warn = ans?.asi ? asiWarn(x, cat, ans.asi) : undefined;
     steps.push({ key: 'asi@' + r.lvl, kind: 'asi', title: e.name, entry: e, ...(on ? { onSheet: on.id } : {}), ...(warn ? { warn } : {}) });
   }
+  // Growing choices: entries on the sheet whose count follows the level or PB, not handled above. Worked
+  // out before the casting steps, which count the spells they free, and listed after them.
+  const growing: Step[] = [];
+  for (const f of x.feats) {
+    const e = f.cid ? cat.byId.get(f.cid) : undefined;
+    if (!e || handled.has(e.id) || !('grants' in e) || OWN_STEP.test(e.id)) continue;
+    for (const ch of choicesOf(e).filter((y) => y.pickAt)) {
+      const owed = owedPicks(x, cat, f.id, e, ch);
+      if (owed > 0) growing.push({ key: 'grow:' + e.id + '/' + ch.id + '@' + n, kind: 'grow', title: e.name + ': ' + owed + ' more', entry: e, choice: ch, owed, held: heldPicks(x, cat, f.id, ch), onSheet: f.id });
+    }
+  }
   // Casting: new cantrips and the rise in prepared spells, from the class's tables at its new level.
-  const ct = castTables(x, cls, r);
+  const ct = castTables(x, cls, r, cat, steps.flatMap((s) => (s.kind === 'feature' && !s.onSheet && s.entry ? [s.entry] : [])));
   if (ct) {
-    const cantrips = tableAt(x, ct.cantrips, r.lvl) - tableAt(x, ct.cantrips, r.lvl - 1);
-    const prepared = tableAt(x, ct.prepared, r.lvl) - tableAt(x, ct.prepared, r.lvl - 1);
-    const list = cls.castAb ? short : (activeGrants(x, 'casting').find((g) => g.ab === ct.ab)?.list ?? short);
+    const cantrips = tableAt(x, ct.cantrips, r.lvl) - tableAt(x, ct.cantrips, r.lvl - 1) - (ct.known ?? 0);
+    const prepared = tableAt(x, ct.prepared, r.lvl) - tableAt(x, ct.prepared, r.lvl - 1) + (ct.prepared ? freedSpells(x, cat, cls, row, [...steps, ...growing], ans) : 0);
+    const list = ct.list ?? short;
     const maxLvl = cls.pact ? pactFor(x, cat).lvl : ct.maxLvl;
     const source = `From the ${ct.who} table at ${r.name} level ${r.lvl}.`;
     // Lists another feature adds for this class; a feature gained at this level counts ("including this level",
@@ -246,15 +282,7 @@ export function levelPlan(c: Character, pick: ClassPick, cat: Catalog | null, an
     if (prepared > 0) steps.push({ key: 'prepare:' + cls.id + '@' + r.lvl, kind: 'prepare', title: `${ct.who} spells: prepare ${prepared} more`, owed: prepared, list, lists: listsFor(false), maxLvl, source,
       ...(short === 'wizard' ? { warn: 'The whole Wizard list is offered: check your spellbook.' } : {}) });
   }
-  // Growing choices: entries on the sheet whose count follows the level or PB, not handled above.
-  for (const f of x.feats) {
-    const e = f.cid ? cat.byId.get(f.cid) : undefined;
-    if (!e || handled.has(e.id) || !('grants' in e) || OWN_STEP.test(e.id)) continue;
-    for (const ch of choicesOf(e).filter((y) => y.pickAt)) {
-      const owed = owedPicks(x, cat, f.id, e, ch);
-      if (owed > 0) steps.push({ key: 'grow:' + e.id + '/' + ch.id + '@' + n, kind: 'grow', title: e.name + ': ' + owed + ' more', entry: e, choice: ch, owed, held: heldPicks(x, cat, f.id, ch), onSheet: f.id });
-    }
-  }
+  steps.push(...growing);
   // Replacing a known option (AU p.13; PHB p.93, p.141, p.153): after a choice that grew, for swapOn 'pick'; for
   // swapOn 'level', on every level of the class whose features hold options, after that choice's step or alone.
   const swap = (e: Entry, ch: ChoiceSpec, on: string): Step =>
@@ -282,6 +310,15 @@ export function levelPlan(c: Character, pick: ClassPick, cat: Catalog | null, an
 
 // ---- The level's screens as data (the level-up wizard and the creator share them) ----
 
+// The character a step's choices read: the raised one, with the skills this level's proficiency step picked, so a new
+// Rogue's Expertise offers them. The proficiency step itself reads it without them.
+export function stepCharacter(c: Character, plan: Plan, step: Step, answers: LevelAnswers): Character {
+  if (step.kind === 'profs') return c;
+  const picked = plan.steps.flatMap((s) => (s.kind === 'profs' && s.choice?.pool?.startsWith('skill:') ? validPicks(s.choice, answers.flows[s.key]?.['']?.picks[s.choice.id] ?? []) : []))
+    .filter((k) => skillLevel(c, k).level < 1);
+  return picked.length ? { ...c, skillProf: { ...c.skillProf, ...Object.fromEntries(picked.map((k) => [k, 1])) } } : c;
+}
+
 // Whether a step asks the player something (a screen of its own).
 export const asks = (s: Step) => s.kind === 'hp' || s.kind === 'subclass' || s.kind === 'asi' || s.kind === 'cantrips' || s.kind === 'prepare' || s.kind === 'mastery' || s.kind === 'swap'
   || ((s.kind === 'profs' || s.kind === 'choice' || s.kind === 'grow') && !!s.choice)
@@ -289,7 +326,7 @@ export const asks = (s: Step) => s.kind === 'hp' || s.kind === 'subclass' || s.k
 
 // The entry a step's ChoiceFlow asks: the feature itself, or a wrapper holding only the step's choice (class
 // proficiencies, more picks on an entry, a grown count).
-export function stepEntry(plan: Plan, step: Step): Entry {
+export function stepEntry(plan: Pick<Plan, 'cls'>, step: Step): Entry {
   if (step.kind === 'feature') return step.entry!;
   const base = step.entry ?? { id: 'feature/' + (plan.cls?.id.split('/')[1] ?? 'x') + '/proficiencies', kind: 'feature', name: step.title, src: 'srd', desc: '', cls: '', lvl: 1 };
   return { ...base, grants: [step.choice!] } as Entry;
@@ -461,7 +498,8 @@ export function levelScreens(c: Character, plan: Plan, cat: Catalog | null, answ
   const out: LevelScreenSpec[] = [{ kind: 'features', key: 'features', title: 'Features', ready: !gate, ...(gate ? { missing: gate } : {}) }];
   const all = cat ? stepSpells(cat, c, plan, answers) : [];
   const flows = (step: Step, entry: Entry, fa: FlowAnswers, o: ChoiceOpts, store: 'flows' | 'asi') => {
-    for (const f of choiceSteps(cat!, c, entry, fa, o)) {
+    const sc = stepCharacter(c, plan, step, answers);
+    for (const f of choiceSteps(cat!, sc, entry, fa, o)) {
       const at = choiceKey(f);
       let held = o.held, own = o, twice: ReturnType<typeof gainedTwice>;
       if (f.kind === 'choice' && (spellPicker(step, f) || optionPicker(f.choice))) {
@@ -472,7 +510,7 @@ export function levelScreens(c: Character, plan: Plan, cat: Catalog | null, answ
         own = { ...o, held: [...(o.held ?? []), ...taken.filter((id) => above.has(id) || !mine.includes(id))] };
         twice = gainedTwice(cat!, mine, above);
       }
-      out.push({ kind: 'flow', step, entry, flow: f, at, store, key: step.key + '/' + at, title: flowTitle(f), ...(held ? { held } : {}), ...(twice ?? choiceStepReady(cat!, c, f, fa, own)) });
+      out.push({ kind: 'flow', step, entry, flow: f, at, store, key: step.key + '/' + at, title: flowTitle(f), ...(held ? { held } : {}), ...(twice ?? choiceStepReady(cat!, sc, f, fa, own)) });
     }
   };
   for (let s of plan.steps.filter((x) => asks(x) && !opts.skip?.(x))) {
@@ -552,7 +590,9 @@ export function applyLevel(c: Character, plan: Plan, ans: LevelAnswers, cat: Cat
   if (cat) for (const s of plan.steps) {
     if (s.kind !== 'feature' || s.onSheet || !s.entry) continue;
     const e = cat.byId.get(s.entry.id)!;
-    const ch = buildChoices(cat, x, e, ans.flows[s.key] ?? {}, {}, bo);
+    // A feature with no choice has no screen, so nobody is asked: a spell already on the sheet is linked, not added twice
+    // (Divine Smite prepared before Paladin's Smite, a Domain Spell).
+    const ch = buildChoices(cat, x, e, ans.flows[s.key] ?? {}, {}, asks(s) ? bo : { ...bo, linkSpells: true });
     const ids = new Set(x.feats.map((f) => f.id));
     x = addFromCatalog(x, cat, e, s.from ? { ...ch, from: s.from } : ch);
     const added = x.feats.find((f) => !ids.has(f.id) && f.cid === e.id);
@@ -563,7 +603,9 @@ export function applyLevel(c: Character, plan: Plan, ans: LevelAnswers, cat: Cat
     if ((s.kind !== 'choice' && s.kind !== 'grow') || !s.entry || !s.choice || !s.onSheet) continue;
     const v = ans.flows[s.key]?.['']?.picks[s.choice.id] ?? [];
     if (!v.length) continue;
-    x = addChoicePicks(x, cat, s.onSheet, s.entry, s.choice.id, { picks: { [s.choice.id]: v }, counted: {}, links: {} });
+    // nested: the answers of the options picked (Agonizing Blast's cantrip) and their links.
+    const { nested } = buildChoices(cat, x, stepEntry(plan, s), ans.flows[s.key], {}, bo);
+    x = addChoicePicks(x, cat, s.onSheet, s.entry, s.choice.id, { picks: { [s.choice.id]: v }, counted: {}, links: {}, ...(nested ? { nested } : {}) });
     picks['feature:' + s.onSheet + '/' + s.choice.id] = v;
   }
   // Swaps: the old option goes (with what it brought), the new one comes from the same feature; the record keeps the
@@ -574,7 +616,9 @@ export function applyLevel(c: Character, plan: Plan, ans: LevelAnswers, cat: Cat
     const old = x.feats.find((f) => f.from === 'feature:' + s.onSheet && f.cid === a.out);
     if (!old) continue;
     x = removeRef(x, { kind: 'feature', id: old.id });
-    x = addChoicePicks(x, cat, s.onSheet, s.entry, s.choice.id, { picks: { [s.choice.id]: [a.in] }, counted: {}, links: {} });
+    // A swap asks nothing, so a spell the new option gives links the row already there.
+    const inE = cat.byId.get(a.in);
+    x = addChoicePicks(x, cat, s.onSheet, s.entry, s.choice.id, { picks: { [s.choice.id]: [a.in] }, counted: {}, links: {}, ...(inE ? { nested: { [a.in]: buildChoices(cat, x, inE, {}, {}, { noLinks: true }) } } : {}) });
     picks['swap:' + s.onSheet + '/' + s.choice.id] = [a.out, a.in, old.id];
   }
   // Ability Score Improvement / Epic Boon: the feat goes in through the feature's own choice, so its increases are abil
@@ -601,7 +645,7 @@ export function applyLevel(c: Character, plan: Plan, ans: LevelAnswers, cat: Cat
   const use = (k: LevelKey) => ans.useTable?.includes(k);
   if (cat && cls) {
     const r0 = x.classes.find((y) => y.id === row)!;
-    const ct = castTables(x, cls, r0);
+    const ct = castTables(x, cls, r0, cat);
     if (ct?.ab && !r0.castAb && (ct.maxLvl > 0 || tableAt(x, ct.cantrips, r0.lvl) > 0 || cls.pact)) {
       x = { ...x, classes: x.classes.map((y) => (y.id === row ? { ...y, castAb: ct.ab } : y)) };
       if (x.castAb === 'none' && ct.ab !== 'str' && ct.ab !== 'dex' && ct.ab !== 'con') x = { ...x, castAb: ct.ab };
@@ -648,6 +692,7 @@ export function applyLevel(c: Character, plan: Plan, ans: LevelAnswers, cat: Cat
   hp.gain = hpGain(hp.val, abilityMod(x, 'con'), c.conBase);
   x = { ...x, maxHp: x.maxHp + hp.gain, ...(x.origOn ? { origHp: x.origHp + hp.gain } : {}) };
   x = { ...x, hp: first ? maxHpOf(x) : c.hp > 0 ? x.hp + maxHpRaw(x) - maxHpRaw(c) : x.hp };
+  x = { ...x, res: followMax(c, x) };
   const before = refsOf(c);
   const added = [...refsOf(x)].filter((ref) => !before.has(ref));
   const rec: LevelRecord = { n: totalLevel(x), cls: row, hp, added, picks, set: levelSet(c, x) };
@@ -732,7 +777,7 @@ export function undoLevel(c: Character, cat: Catalog | null = null): Character {
   // The replaced options come back with their old entry id and source, so the level that first added one still removes it.
   for (const sw of swapsOf(rec)) {
     const r = canRestore(x, cat, sw);
-    if ('entry' in r) try { x = addFromCatalog(x, cat!, r.entry, { picks: {}, counted: {}, links: {}, from: 'feature:' + sw.owner }, sw.oldId); } catch { /* lost, as the preview says */ }
+    if ('entry' in r) try { x = addFromCatalog(x, cat!, r.entry, { ...buildChoices(cat!, x, r.entry, {}, {}, { noLinks: true }), from: 'feature:' + sw.owner }, sw.oldId); } catch { /* lost, as the preview says */ }
   }
   // Current HP falls by the drop in the unfloored maximum, taken now; it stays above 0 when it was (normalize clamps).
   const drop = maxHpRaw(c) - maxHpRaw(x);
@@ -740,5 +785,5 @@ export function undoLevel(c: Character, cat: Catalog | null = null): Character {
   const pool = (d: Die) => x.classes.filter((r) => r.hd === d).reduce((t, r) => t + r.lvl, 0);
   const hdUsed = Object.fromEntries(Object.entries(x.hdUsed).map(([d, n]) => [d, Math.min(n ?? 0, pool(Number(d) as Die))]).filter(([d, n]) => n || pool(Number(d) as Die)));
   const gone = rec.picks['mastery'] ?? [];
-  return normalize({ ...x, hp, hdUsed, mastery: x.mastery.filter((k) => !gone.includes(k)), levels: x.levels.slice(0, -1) });
+  return normalize({ ...x, res: followMax(c, x), hp, hdUsed, mastery: x.mastery.filter((k) => !gone.includes(k)), levels: x.levels.slice(0, -1) });
 }

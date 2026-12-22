@@ -59,6 +59,15 @@ describe('entry forms and rows', () => {
     tap(label('Clear the rolled initiative'));
     expect(saved().initRoll).toBeUndefined();
   });
+  it('multiplies only a per-level bonus in the max HP breakdown', () => {
+    const at5 = withClass({ ...blankCharacter(), maxHp: 40, hp: 40 }, { lvl: 5 });
+    renderSheet({ ...at5, feats: [{ id: 'f', g: 'feat', name: 'Gift', desc: '' }], grants: [
+      { id: 'g1', kind: 'hpLvl', name: 'Tough', val: '2', from: 'feature:f' }, { id: 'g2', kind: 'hpFlat', name: 'Aid', val: '5', from: 'feature:f' }] });
+    tap(label('Max HP 55. Show breakdown.'));
+    const text = document.getElementById('sec-hp')?.textContent;
+    expect(text).toContain('Tough +10 (+2 × level 5');
+    expect(text).toContain('Aid +5 (Feat');
+  });
   it('shows a granted skill source only after a tap, and names the grant first in Edit mode', () => {
     renderSheet({ feats: [{ id: 'f', g: 'species', name: 'Keen Senses', desc: '' }],
       grants: [{ id: 'g', kind: 'prof', name: 'Perception', cat: 'skill', target: 'perception', from: 'feature:f' }] });
@@ -430,6 +439,15 @@ describe('max HP with the CON part derived', () => {
     expect((label('Max HP') as HTMLInputElement).value).toBe('70');
     expect(saved().maxHp).toBe(60);
   });
+  it('shows and takes the original maximum with CON added, as the maximum next to it', () => {
+    renderSheet(sheet({ maxHp: 40, hp: 40, origOn: true, origHp: 40 }));
+    editMode();
+    const field = [...document.querySelectorAll('label')].find((l) => l.textContent?.startsWith('Original max'))!.querySelector('input')!;
+    const max = (label('Max HP') as HTMLInputElement).value;
+    expect(field.value).toBe(max);
+    type(field, max);
+    expect(saved().origHp).toBe(40);
+  });
   it('resets to the original maximum with CON added', () => {
     renderSheet(sheet({ maxHp: 40, hp: 40, origOn: true, origHp: 50 }));
     editMode();
@@ -715,5 +733,24 @@ describe('soul cast', () => {
     tap(rest('Tap again to rest'));
     expect(document.querySelector('.hp-max')!.textContent).toBe('/ 60');
     expect('soulCost' in saved()).toBe(false);
+  });
+});
+
+describe('at-will spells and attunement slots', () => {
+  it('an at-will spell casts from its own button, with no slot', () => {
+    renderSheet({ tab: 'spells', slotMax: Array(10).fill(0), acOn: [], spells: [{ id: 'ma', name: 'Mage Armor', lvl: 1, time: 'Action', range: 'Touch', always: true, atWill: true, acFx: 'base', acVal: 13 }] });
+    expect(document.body.textContent).not.toContain('No slots of this level or higher');
+    tap(label('Cast Mage Armor at will, no slot'));
+    expect(saved().acOn).toEqual(['ma']);
+  });
+  it('a fourth attunement slot shows with a feature that gives it, and saves its item', () => {
+    const inv = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: 'Item ' + id, qty: 1, eq: true }));
+    renderSheet({ tab: 'inventory', inv, attuneIds: ['a', 'b', 'c'] });
+    expect(label('Attunement slot 4')).toBeNull();
+    renderSheet({ tab: 'inventory', inv, attuneIds: ['a', 'b', 'c'], feats: [{ id: 'f', g: 'sub', name: 'Use Magic Device', desc: '' }], grants: [{ id: 'g', kind: 'attune', name: 'Attune to 4', val: '4', from: 'feature:f' }] });
+    expect(document.body.textContent).toContain('3 / 4');
+    const slot = label('Attunement slot 4') as unknown as HTMLSelectElement;
+    act(() => { slot.value = 'd'; slot.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(saved().attuneIds).toEqual(['a', 'b', 'c', 'd']);
   });
 });

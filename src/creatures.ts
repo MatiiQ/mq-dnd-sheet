@@ -83,13 +83,16 @@ export const spellOf = (k: Pick<Creature, 'from'>): string | null => { const p =
 // (Circle Forms, PHB p.86); Polymorph and Shapechange the beast's HP (PHB p.306, p.315).
 const formTempOf = (c: Character, k: Creature) =>
   k.formTemp === 'wildshape' ? druidLevel(c) * (isMoon(c) ? 3 : 1) : k.formTemp === 'hp' ? k.maxHp : 0;
-// The only way a form turns on. Refused while Incapacitated or dead (Wild Shape ends then, PHB p.80), and for a form
+// Whether a form can't be on now: dead, or Incapacitated for a Wild Shape (PHB p.80). Polymorph's form (formTemp 'hp') has
+// no such rule (PHB p.306): your own cast ends with its Concentration, an ally's lasts.
+const formBlocked = (c: Character, k: Creature) => isDead(c) || (incapacitated(c) && k.formTemp !== 'hp');
+// The only way a form turns on. Refused while formBlocked, and for a form
 // that ends with Concentration whose spell isn't the current one (it comes up after its cast, or later to switch
 // forms: Shapechange, PHB p.315). Every other form goes off. Temporary HP aren't cumulative (PHB p.29): you keep the
 // old or take the new; simplification: the higher, since keeping the lower is never better.
 export function assumeForm(c: Character, id: string): Character {
   const f = list(c).find((k) => k.id === id && k.kind === 'form');
-  if (!f || incapacitated(c) || isDead(c)) return c;
+  if (!f || formBlocked(c, f)) return c;
   const sp = spellOf(f);
   if (f.ends === 'conc' && sp && c.conc?.id !== sp) return c;
   return {
@@ -111,7 +114,6 @@ export function fixCreatures(c: Character): Character {
   if (!Array.isArray(c.creatures) || !c.creatures.length) { const { creatures: _, ...rest } = c; return rest; }
   let conc = c.conc, concCheck = c.concCheck;
   let formOn = false;
-  const dead = incapacitated(c) || isDead(c);
   const out = c.creatures.map((k0) => {
     let k = k0;
     const set = (p: Partial<Creature>) => { k = { ...k, ...p }; };
@@ -125,8 +127,8 @@ export function fixCreatures(c: Character): Character {
       if (k.on && k.hp === 0) set({ on: false });
       if (k.away && !(k.on && k.pocket)) set({ away: false });
     } else if (k.on) {
-      // One form at a time (only a damaged save has two); none while Incapacitated or dead (PHB p.80).
-      if (formOn || dead) set({ on: false });
+      // One form at a time (only a damaged save has two); none while formBlocked.
+      if (formOn || formBlocked(c, k)) set({ on: false });
       // Polymorph ends early with no Temporary HP left (PHB p.306), and its Concentration with it. Simplification: the
       // sheet reads the one Temporary HP pool, so if the character held more than the beast's HP before, the form lasts
       // until the whole pool is gone.
@@ -156,6 +158,7 @@ export const showCompanions = (c: Character, edit: boolean, form: { kind: string
 // slot, pact slot or free cast left (an item's spell: the reason it doesn't count). null when the row can cast it.
 export function castAgainBlock(c: Character, sp: Spell): string | null {
   if (itemOfSpell(c, sp)) return inactiveReason(c, sp);
+  if (sp.atWill) return inactiveReason(c, sp);
   if (sp.lvl > 0 && !spellUsable(c, sp)) return 'Not prepared';
   if (freeCastsOf(c, sp.id).some((r) => r.count > 0)) return null;
   if (sp.lvl === 0) return null;

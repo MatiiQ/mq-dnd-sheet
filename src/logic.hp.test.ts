@@ -187,7 +187,7 @@ describe('rests', () => {
     const c = longRest(make({ hp: 30, maxHp: 38, origHp: 44, origOn: true, abilAdj: { str: -2, con: 2 } }));
     // The kept CON +2 raises the modifier by 1, so the maximum is 44 + 5 levels (PHB p.42).
     expect(c).toMatchObject({ maxHp: 44, hp: 49, abilAdj: { str: 0, con: 2 } });
-    expect(c.restMsg?.body).toContain('HP maximum back to 44');
+    expect(c.restMsg?.body).toContain('HP maximum back to 49');
     expect(c.restMsg?.body).toContain('reduced ability scores restored');
     expect(longRest(make({ maxHp: 49, origHp: 44, origOn: true })).maxHp).toBe(49);
   });
@@ -396,15 +396,15 @@ describe('Hit Dice pools (PHB p.45)', () => {
   it('undo after a heal, damage or temp HP refunds only that pool', () => {
     const spent = { ...spendHitDie(two({ hdUsed: { 10: 1 } }), 8), amount: 5 };
     for (const f of [healHitDie, damageHitDie, setTempHitDie]) {
-      const after = f(spent);
+      const after = applyPatch(spent, f);
       expect(after.hdLast).toBeUndefined();
       expect(undoHp(after).hdUsed).toEqual({ 10: 1, 8: 0 });
     }
   });
   it('a rest clears the waiting die', () => {
     const spent = spendHitDie(two(), 8);
-    expect(shortRest(spent).hdLast).toBeUndefined();
-    expect(longRest(spent).hdLast).toBeUndefined();
+    expect(applyPatch(spent, (p) => shortRest(p)).hdLast).toBeUndefined();
+    expect(applyPatch(spent, longRest).hdLast).toBeUndefined();
     expect(longRest(spent).hdUsed).toEqual({});
   });
   it('the pill shows the total left over the total level', () => {
@@ -426,6 +426,13 @@ describe('an effect that raises the HP maximum', () => {
     const c = applyPatch({ ...base(0), ds: 1, df: 2 }, (p) => castSpell(p, aid, 2)!);
     expect([c.hp, c.ds, c.df]).toEqual([5, 0, 0]);
     expect(applyPatch({ ...base(10), ds: 1, df: 2 }, (p) => castSpell(p, aid, 2)!).df).toBe(2);
+  });
+  it('ends Unconscious, still Prone, off 0 HP, and never revives the dead (PHB p.29, p.377)', () => {
+    const down = { ...base(0), conds: { Unconscious: true } };
+    const up = applyPatch(down, (p) => toggleEffect(p, 'spell:a'));
+    expect([up.hp, up.conds.Unconscious, up.conds.Prone]).toEqual([5, false, true]);
+    const dead = applyPatch({ ...down, df: 3 }, (p) => toggleEffect(p, 'spell:a'));
+    expect([dead.hp, dead.df, dead.conds.Unconscious]).toEqual([0, 3, true]);
   });
   it('lowers only the maximum when switched off', () => {
     const off = applyPatch(cast(20), (p) => toggleEffect(p, 'spell:a'));

@@ -103,7 +103,7 @@ export function setHands(c: Character, next: string[]): Character {
 // Takes a weapon in hand (two: a Versatile weapon's two-handed use; a Two-Handed weapon always takes both hands).
 // A carried weapon is equipped first, otherwise trimHands would drop it at once. Two hands while a Shield is equipped
 // is refused (blocked), so nothing already held is put away for nothing. A weapon held once whose row has 2 or more
-// (not Versatile or Two-Handed) gets a second entry: the other hand takes the second Dagger. Otherwise a weapon already
+// (not Versatile or Two-Handed) gets a second entry: the other hand takes the second Dagger, and what it held goes. Otherwise a weapon already
 // held is taken again whole, and the oldest weapons go to make room.
 export function putInHand(c: Character, id: string, two = false): { c: Character; blocked?: 'shield' } {
   const it = itemOf(c, id);
@@ -113,7 +113,7 @@ export function putInHand(c: Character, id: string, two = false): { c: Character
   const base = it.eq ? c : withEquipped(c, id);
   const once = base.hands.filter((x) => x === id).length === 1;
   const next = once && !twoHanded(it) && !versatile(it) && it.qty >= 2
-    ? [...base.hands, id]
+    ? [...base.hands.filter((x) => x !== id), id, id]
     : [...base.hands.filter((x) => x !== id), ...(both ? [id, id] : [id])];
   return { c: setHands(base, next) };
 }
