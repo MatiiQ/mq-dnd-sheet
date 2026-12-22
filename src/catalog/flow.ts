@@ -37,7 +37,8 @@ export function flowNodes(cat: Catalog, c: Character, entry: Entry, answers: Flo
 }
 
 // noCounts: no "Already counted" question and nothing counted. noLinks: no link question; every entry found is linked.
-export interface ReviewOpts { noCounts?: boolean; noLinks?: boolean }
+// linkSpells: a spell without an answer is linked (a level's feature with no screen that could ask).
+export interface ReviewOpts { noCounts?: boolean; noLinks?: boolean; linkSpells?: boolean }
 // What the answers add, for the last step's questions: the countable grants and the links to entries already there.
 export function flowReview(cat: Catalog, c: Character, nodes: FlowNode[], answers: FlowAnswers, opts: ReviewOpts = {}): { counts: CountItem[]; links: LinkItem[] } {
   const counts: CountItem[] = [], links: LinkItem[] = [];
@@ -50,7 +51,7 @@ export function flowReview(cat: Catalog, c: Character, nodes: FlowNode[], answer
       // An item's spell is cast from the item (its charges, its DC), so it is always its own row, never a link.
       const found = kind && !(spec.kind === 'spell' && node.entry.kind === 'item') ? findUnlinked(c, kind, name) : null;
       // The defaults: link a resource or an action of the same name; a spell asks.
-      if (found) links.push({ node, spec, name, found, choice: opts.noLinks ? 'link' : own.links[spec.id] ?? (spec.kind === 'spell' ? null : 'link') });
+      if (found) links.push({ node, spec, name, found, choice: opts.noLinks ? 'link' : own.links[spec.id] ?? (spec.kind === 'spell' && !opts.linkSpells ? null : 'link') });
       // noLinks: a spell another source already grants stays that source's one row (Sage's Magic Initiate and a High
       // Elf both give Prestidigitation); this grant is skipped.
       else if (opts.noLinks && spec.kind === 'spell' && node.entry.kind !== 'item') {

@@ -294,7 +294,7 @@ export function Equipment({ cat, a, set }: ScreenProps) {
         <div key={g.title} className="col gap-6" role="group" aria-label={g.title}>
           <span className="label">{g.title}</span>
           <div className="tile-grid">
-            <ChoiceTile title="Package A" body={equipText(cat, g.src) + (g.src.gpA ? ` · ${g.src.gpA} GP` : '')} selected={g.cur === 'A'} onSelect={() => g.pick('A')} />
+            <ChoiceTile title="Package A" body={equipText(cat, g.src)} selected={g.cur === 'A'} onSelect={() => g.pick('A')} />
             <ChoiceTile title={`Gold only (${g.src.gpB ?? 0} GP)`} selected={g.cur === 'B'} onSelect={() => g.pick('B')} />
             <ChoiceTile title="None" body="Add no items or coins" selected={g.cur === 'none'} onSelect={() => g.pick('none')} />
           </div>

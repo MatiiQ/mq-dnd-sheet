@@ -3,6 +3,7 @@ import { newId } from './logic';
 import { blankCharacter, druidSample, sampleCharacter } from './defaults';
 import { ABILITIES, charLevel, hasHistory, setBaseRows, valueCtx, profBonus, regainLabel, speedOf, grantChips, restRolls, maxFields, maxOf, normalize, resourceGroups, mergedDefenses, mergedSenses, removeRef, abilityParts, isPermanentGrant, permanentScore, carryUpOf, maxHpOf, modeSpeed, sizeOf, walkSpeed, effScore, hasProf, profList, saveProficient, skillLevel, carriedWeight, carryCapacity, fmt, hitDieRoll, hpColor, hpRingStops, initiative, initiativeAdv, parseWeight, passiveScore, passiveParts, passiveNotes, pillView, resPill, setPill, preparedCount, saveMod, skillMod, slotsLeft, num, speedNow, spellAttack, spellAttackParts, spellDcParts, spellSaveDC, spellUsable, advWord, spellAtkAdv, shortRest, longRest } from './logic';
 import { migrate } from './migrate';
+import { applyPatch } from './storage';
 import { extraDamage } from './actions';
 import { inactiveReason } from './links';
 import type { Character, ClassRow, Feature, Grant, Item } from './types';
@@ -592,8 +593,8 @@ describe('rolled Initiative total (initRoll)', () => {
     expect('initRoll' in normalize(make({ initRoll: '12' as unknown as number }))).toBe(false);
   });
   it('is cleared by a Short or Long Rest', () => {
-    expect('initRoll' in shortRest(make({ initRoll: 14 }))).toBe(false);
-    expect('initRoll' in longRest(make({ initRoll: 14 }))).toBe(false);
+    // Through applyPatch, as the app does: it merges, so a key only left out would keep its old value.
+    for (const rest of [shortRest, longRest]) expect('initRoll' in applyPatch(make({ initRoll: 14 }), (p) => rest(p))).toBe(false);
   });
   it('survives migrate() when valid', () => {
     expect(migrate({ ...make(), initRoll: 9 }).initRoll).toBe(9);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blankCharacter, druidSample } from './defaults';
-import { soulCast, soulLevels, undoHp, castFromItem, castFromScroll, maxHpOf, castLevelOf, itemOfSpell, longRest, normalize, scrollNote, setConc, toggleEffect, walkSpeed, MULTICLASS_SLOTS, casterLevel, pactFor, slotsFor, pactLeft, spellForRow, saveDc, castFree, refundFree, castRitual, freeCastsOf, ownFreeCasts, setOwnFreeCast, spellAttackFor, spellSaveDcFor, removeRef, modeSpeed, castSpell, concAfterEdit, addGrants, preparedCount, prepLimitOf, setExhaustion, sortSpells, spellAttack, spellAttackParts, spellDcParts, spellSaveDC, toggleCondition } from './logic';
+import { soulCast, soulLevels, undoHp, castFromItem, castFromScroll, maxHpOf, castLevelOf, itemOfSpell, longRest, normalize, scrollNote, setConc, toggleEffect, walkSpeed, MULTICLASS_SLOTS, casterLevel, pactFor, slotsFor, pactLeft, spellForRow, saveDc, castFree, refundFree, castRitual, freeCastsOf, ownFreeCasts, setOwnFreeCast, spellAttackFor, spellSaveDcFor, removeRef, modeSpeed, castSpell, concAfterEdit, addGrants, preparedCount, prepLimitOf, setExhaustion, sortSpells, spellAttack, spellAttackParts, spellDcParts, spellSaveDC, toggleCondition, castAtWill, attuneSlots, untrainedArmor, effScore, armorClass } from './logic';
 import { migrate } from './migrate';
 import { applyPatch } from './storage';
 import { addFromCatalog } from './catalog/copy';
@@ -686,5 +686,56 @@ describe('soul cast', () => {
   it('the maximum shows at least 1', () => {
     const p = applyPatch(c, { soulCost: 90 });
     expect([maxHpOf(p), p.hp]).toEqual([1, 1]);
+  });
+});
+
+describe('a class feature’s spells in a multiclass (PHB p.44-45)', () => {
+  const c = withClasses({ ...blankCharacter(), castAb: 'int', abil: { ...blankCharacter().abil, int: 18, wis: 14 },
+    feats: [{ id: 'dom', g: 'sub', name: 'Domain Spells', desc: '', cid: 'feature/cleric/light-domain/light-domain-spells' }, { id: 'own', g: 'other', name: 'Gift', desc: '' }] },
+  [{ name: 'Wizard', clsId: 'class/wizard', lvl: 1, castAb: 'int' }, { name: 'Cleric', clsId: 'class/cleric', lvl: 3, castAb: 'wis' }]);
+  it('use that class’s ability, unless the spell names its own', () => {
+    expect(spellSaveDcFor(c, sp({ from: 'feature:dom' }))).toBe(12);
+    expect(spellSaveDcFor(c, sp({ from: 'feature:dom', castAb: 'cha' }))).toBe(10);
+  });
+  it('any other spell keeps the character’s ability', () => {
+    expect(spellSaveDcFor(c, sp())).toBe(14);
+    expect(spellSaveDcFor(c, sp({ from: 'feature:own' }))).toBe(14);
+  });
+});
+
+describe('what a feature or an item changes about casting and attuning (SRD data)', () => {
+  const k = mergeCatalog(srdEntries, null);
+  const add = (c: Character, id: string, picks: Record<string, string[]> = {}) => normalize(addFromCatalog(c, k, k.byId.get(id)!, { picks, counted: {}, links: {} }));
+  const cls = (id: string, lvl: number, p: Partial<Character> = {}) => withClass({ ...blankCharacter(), ...p }, { clsId: 'class/' + id, name: id, lvl });
+
+  it('Armor of Shadows casts Mage Armor at will: its AC is on and no slot is spent', () => {
+    const c = add(cls('warlock', 2, { pactMax: 2, pactLvl: 1 }), 'feature/warlock/armor-of-shadows'), sp = c.spells[0];
+    const next = applyPatch(c, castAtWill(c, sp)!);
+    expect([armorClass(next).total, next.pactUsed]).toEqual([13, 0]);
+    expect(migrate(JSON.parse(JSON.stringify(next))).spells[0].atWill).toBe(true);
+    expect(castAtWill(c, { ...sp, atWill: undefined })).toBeNull();
+  });
+  it('a Thief attunes to a fourth item from level 13; the fourth goes when the feature does', () => {
+    const items = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: id, qty: 1, eq: true }));
+    const c = { ...add(cls('rogue', 13, { inv: items }), 'feature/rogue/thief/use-magic-device'), attuneIds: ['a', 'b', 'c', 'd'] };
+    expect(attuneSlots(c)).toBe(4);
+    expect(migrate(JSON.parse(JSON.stringify(c))).attuneIds).toEqual(['a', 'b', 'c', 'd']);
+    expect(normalize({ ...c, feats: [], grants: [] }).attuneIds).toEqual(['a', 'b', 'c']);
+    expect(migrate({ ...c, grants: [] }).attuneIds).toEqual(['a', 'b', 'c']);
+  });
+  it('an Eldritch Knight-like casting grant reads scrolls of its spell list, a plain Fighter doesn’t', () => {
+    const c = add(cls('fighter', 7, { slotMax: [0, 4, 2, 0, 0, 0, 0, 0, 0, 0] }), 'item/spell-scroll', { c1: ['spell/shield'] }), sp = c.spells[0];
+    expect(scrollNote(c, sp)).toContain('Not on your spell list');
+    const ek: Character = { ...c, feats: [{ id: 'f', g: 'sub', name: 'Spellcasting', desc: '', cid: 'feature/fighter/eldritch-knight/spellcasting' }],
+      grants: [...c.grants, { id: 'g', kind: 'casting', name: 'Spellcasting', ab: 'int', list: 'wizard', from: 'feature:f' }] };
+    expect(scrollNote(ek, sp)).toBeNull();
+  });
+  it('Elven Chain needs no training; the Thunderous Greatclub sets Strength to 20 while attuned', () => {
+    const wear = (id: string, base?: string) => { const c = addFromCatalog(cls('wizard', 5), k, k.byId.get(id)!, { picks: {}, counted: {}, links: {}, ...(base ? { item: { base } } : {}) }); return normalize({ ...c, inv: c.inv.map((i) => ({ ...i, eq: true })) }); };
+    expect(untrainedArmor(wear('item/elven-chain', 'item/chain-shirt'))).toBeUndefined();
+    expect(untrainedArmor(wear('item/chain-shirt'))?.name).toBe('Chain Shirt');
+    const club = wear('item/thunderous-greatclub');
+    expect(effScore(club, 'str')).toBe(10);
+    expect(effScore({ ...club, attuneIds: [club.inv[0].id, '', ''] }, 'str')).toBe(20);
   });
 });

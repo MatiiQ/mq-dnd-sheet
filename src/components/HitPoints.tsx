@@ -22,7 +22,8 @@ export function HitPoints({ hdPrompt, setHdPrompt }: { hdPrompt: boolean; setHdP
   const conPart = conHpPart(c), typed = c.maxHp + conPart;
   const delta = c.maxHp - c.origHp;
   const max = maxHpOf(c), origShown = maxHpOf({ ...c, maxHp: c.origHp, soulCost: undefined });
-  const perLevel = [...activeGrants(c, 'hpLvl'), ...activeGrants(c, 'hpFlat')];
+  const perLevel = activeGrants(c, 'hpLvl'), flat = activeGrants(c, 'hpFlat');
+  const hasParts = perLevel.length > 0 || flat.length > 0 || conPart !== 0;
   const [maxOpen, setMaxOpen] = useState(false);
   // Hit Dice by die size (PHB p.45). The die to spend is UI state: the chosen pool while it has a die left, else the
   // first pool that has one.
@@ -83,11 +84,11 @@ export function HitPoints({ hdPrompt, setHdPrompt }: { hdPrompt: boolean; setHdP
         </div>
         <div className="col grow" style={{ gap: 2 }}>
           <div className="block-title area-title hp-title">Hit points</div>
-          {perLevel.length > 0 || conPart !== 0
+          {hasParts
             ? <button type="button" className="hp-max link-btn" aria-expanded={maxOpen} aria-label={'Max HP ' + max + '. Show breakdown.'} onClick={() => setMaxOpen(!maxOpen)}>/ {max}</button>
             : <span className="hp-max">/ {max}</span>}
-          {maxOpen && (perLevel.length > 0 || conPart !== 0) && (
-            <span className="small">Base {c.maxHp}{conPart !== 0 ? ' · CON ×level ' + fmt(conPart) : ''}{perLevel.map((g) => ' · ' + g.name + ' ' + fmt(num(c, g.val, g) * classLevel(c, g)) + ' (' + fmt(num(c, g.val, g)) + ' × level ' + classLevel(c, g) + (sourceLabel(c, g) ? ', ' + sourceLabel(c, g) : '') + ')')}</span>
+          {maxOpen && hasParts && (
+            <span className="small">Base {c.maxHp}{conPart !== 0 ? ' · CON ×level ' + fmt(conPart) : ''}{perLevel.map((g) => ' · ' + g.name + ' ' + fmt(num(c, g.val, g) * classLevel(c, g)) + ' (' + fmt(num(c, g.val, g)) + ' × level ' + classLevel(c, g) + (sourceLabel(c, g) ? ', ' + sourceLabel(c, g) : '') + ')')}{flat.map((g) => ' · ' + g.name + ' ' + fmt(num(c, g.val, g)) + (sourceLabel(c, g) ? ' (' + sourceLabel(c, g) + ')' : ''))}</span>
           )}
           {!edit && c.origOn && delta !== 0 && <span className="hp-delta" style={{ color: deltaColor }}>max {fmt(delta)} (original {origShown})</span>}
           {!!c.soulCost && <span className="small">Soul cast {fmt(-c.soulCost)} until a Long Rest</span>}
@@ -132,7 +133,7 @@ export function HitPoints({ hdPrompt, setHdPrompt }: { hdPrompt: boolean; setHdP
           {c.origOn && (
             <div className="row wrap gap-8">
               <label className="row gap-6 muted">Original max
-                <NumInput className="input input-num" value={c.origHp} min={0} max={999} onCommit={(v) => update({ origHp: v })} />
+                <NumInput className="input input-num" value={c.origHp + conPart} min={1} max={999} onCommit={(v) => update((p) => ({ origHp: v - conHpPart(p) }))} />
               </label>
               <span style={{ fontSize: 13, fontWeight: 600, color: deltaColor }}>{delta === 0 ? 'Matches original' : fmt(delta) + ' from original'}</span>
               {delta !== 0 && (

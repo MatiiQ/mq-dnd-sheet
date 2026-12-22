@@ -470,7 +470,8 @@
         "name": "Swim Speed 60 ft",
         "mode": "swim",
         "val": "60",
-        "needEq": true
+        "needEq": true,
+        "needAtt": true
       }
     ]
   },
@@ -486,8 +487,7 @@
     "baseOf": "item/battleaxe,item/club,item/dagger,item/flail,item/glaive,item/greataxe,item/greatclub,item/greatsword,item/halberd,item/handaxe,item/javelin,item/lance,item/light-hammer,item/longsword,item/mace,item/maul,item/morningstar,item/pike,item/quarterstaff,item/rapier,item/scimitar,item/shortsword,item/sickle,item/spear,item/trident,item/war-pick,item/warhammer,item/whip"
   },
   "item/demon-armor": {
-    "armor": "heavy",
-    "acBase": 18,
+    "base": "armor",
     "acBonus": 1,
     "grants": [
       {
@@ -530,8 +530,7 @@
     ]
   },
   "item/dragon-scale-mail": {
-    "armor": "medium",
-    "acBase": 14,
+    "base": "item/scale-mail",
     "acBonus": 1,
     "grants": [
       {
@@ -612,12 +611,14 @@
     ]
   },
   "item/dwarven-plate": {
-    "armor": "heavy",
-    "acBase": 18,
+    "base": "armor",
+    "baseOf": "item/half-plate-armor,item/plate-armor",
     "acBonus": 2
   },
   "item/dwarven-thrower": {
     "base": "item/warhammer",
+    "props": "thrown,versatile",
+    "thrown": "20/60",
     "grants": [
       {
         "id": "g1",
@@ -632,9 +633,10 @@
     ]
   },
   "item/elven-chain": {
-    "armor": "medium",
-    "acBase": 13,
-    "acBonus": 1
+    "base": "armor",
+    "baseOf": "item/chain-mail,item/chain-shirt",
+    "acBonus": 1,
+    "trained": true
   },
   "item/energy-bow": {
     "base": "weapon",
@@ -742,7 +744,8 @@
         "kind": "sense",
         "name": "Darkvision 60 ft",
         "range": "60",
-        "needEq": true
+        "needEq": true,
+        "plus": true
       }
     ]
   },
@@ -1813,6 +1816,8 @@
   },
   "item/sun-blade": {
     "base": "item/longsword",
+    "props": "finesse,versatile",
+    "dtype": "Radiant",
     "grants": [
       {
         "id": "g1",
@@ -1877,6 +1882,14 @@
   "item/thunderous-greatclub": {
     "base": "item/greatclub",
     "grants": [
+      {
+        "id": "g2",
+        "kind": "abilSet",
+        "name": "STR 20",
+        "ab": "str",
+        "val": "20",
+        "needAtt": true
+      },
       {
         "id": "g1",
         "kind": "xdmg",

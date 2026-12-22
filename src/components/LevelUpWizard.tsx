@@ -9,7 +9,7 @@ import { togglePick, type FlowAnswers } from '../catalog/flow';
 import { entriesOf, type Catalog } from '../catalog/merge';
 import type { ChoiceSpec, ClassEntry } from '../catalog/schema';
 import { useCatalog } from '../catalog/useCatalog';
-import { applyLevel, asks, fixedHp, levelPlan, levelScreens, levelSpellOptions, masteryOptions, prereqCheck, swapOptions, takenSpells, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers, type LevelScreenSpec, type Plan, type Step } from '../levelup';
+import { applyLevel, asks, fixedHp, levelPlan, levelScreens, levelSpellOptions, masteryOptions, prereqCheck, stepCharacter, swapOptions, takenSpells, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers, type LevelScreenSpec, type Plan, type Step } from '../levelup';
 import { abilityMod, maxHpOf, maxHpRaw, normName, totalLevel } from '../logic';
 import { Sheet, useSheet } from '../sheet';
 import type { Character, Die, LevelKey } from '../types';
@@ -133,7 +133,7 @@ export function LevelScreen({ cat, c, plan, screen, answers, set, header, review
   cat: Catalog | null; c: Character; plan: Plan; screen: LevelScreenSpec; answers: LevelAnswers;
   set: (f: (a: LevelAnswers) => LevelAnswers) => void; header?: ReactNode; review?: boolean;
 }) {
-  const ctx = { c, update: () => {}, edit: false, form: null, setForm: () => {}, focus: null, reveal: () => {}, markFocusUsed: () => {} };
+  const ctx = { c: screen.kind === 'flow' ? stepCharacter(c, plan, screen.step, answers) : c, update: () => {}, edit: false, form: null, setForm: () => {}, focus: null, reveal: () => {}, markFocusUsed: () => {} };
   let body: ReactNode = null;
   if (screen.kind === 'features') body = <FeaturesScreen plan={plan} header={header} />;
   else if (screen.kind === 'step') {

@@ -1479,7 +1479,8 @@
         "name": "Swim Speed 60 ft",
         "mode": "swim",
         "val": "60",
-        "needEq": true
+        "needEq": true,
+        "needAtt": true
       }
     ]
   },
@@ -1899,8 +1900,7 @@
     "cat": "magic",
     "rarity": "Very Rare",
     "attune": true,
-    "armor": "heavy",
-    "acBase": 18,
+    "base": "armor",
     "acBonus": 1,
     "grants": [
       {
@@ -2034,6 +2034,10 @@
     ]
   },
   {
+    "armor": "medium",
+    "acBase": 14,
+    "stealthDis": true,
+    "wt": 45,
     "id": "item/dragon-scale-mail",
     "kind": "item",
     "name": "Dragon Scale Mail",
@@ -2042,8 +2046,7 @@
     "cat": "magic",
     "rarity": "Very Rare",
     "attune": true,
-    "armor": "medium",
-    "acBase": 14,
+    "base": "item/scale-mail",
     "acBonus": 1,
     "grants": [
       {
@@ -2213,8 +2216,8 @@
     "desc": "While wearing this armor, you gain a +2 bonus to Armor Class. In addition, if an effect moves you against your will along the ground, you can take a Reaction to reduce the distance you are moved by up to 10 feet.",
     "cat": "magic",
     "rarity": "Very Rare",
-    "armor": "heavy",
-    "acBase": 18,
+    "base": "armor",
+    "baseOf": "item/half-plate-armor,item/plate-armor",
     "acBonus": 2
   },
   {
@@ -2222,7 +2225,7 @@
     "wrange": "melee",
     "dmg": "1d8",
     "dtype": "Bludgeoning",
-    "props": "versatile",
+    "props": "thrown,versatile",
     "vers": "1d10",
     "mastery": "push",
     "wt": 5,
@@ -2236,6 +2239,7 @@
     "attune": true,
     "magic": 3,
     "base": "item/warhammer",
+    "thrown": "20/60",
     "grants": [
       {
         "id": "g1",
@@ -2302,9 +2306,10 @@
     "desc": "You gain a +1 bonus to Armor Class while you wear this armor. You are considered trained with this armor even if you lack training with Medium or Heavy armor.",
     "cat": "magic",
     "rarity": "Rare",
-    "armor": "medium",
-    "acBase": 13,
-    "acBonus": 1
+    "base": "armor",
+    "baseOf": "item/chain-mail,item/chain-shirt",
+    "acBonus": 1,
+    "trained": true
   },
   {
     "id": "item/energy-bow",
@@ -2786,7 +2791,8 @@
         "kind": "sense",
         "name": "Darkvision 60 ft",
         "range": "60",
-        "needEq": true
+        "needEq": true,
+        "plus": true
       }
     ]
   },
@@ -7388,8 +7394,8 @@
     "wcat": "martial",
     "wrange": "melee",
     "dmg": "1d8",
-    "dtype": "Slashing",
-    "props": "versatile",
+    "dtype": "Radiant",
+    "props": "finesse,versatile",
     "vers": "1d10",
     "mastery": "sap",
     "wt": 3,
@@ -7568,6 +7574,14 @@
     "attune": true,
     "base": "item/greatclub",
     "grants": [
+      {
+        "id": "g2",
+        "kind": "abilSet",
+        "name": "STR 20",
+        "ab": "str",
+        "val": "20",
+        "needAtt": true
+      },
       {
         "id": "g1",
         "kind": "xdmg",

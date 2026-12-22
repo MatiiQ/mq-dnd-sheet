@@ -67,7 +67,7 @@ describe('SRD items', () => {
     expect(by('Cloak of Protection')!.base).toBeUndefined();
   });
   it('give non-armor magic items their AC as a grant, never acBonus', () => {
-    for (const e of list.filter((x) => x.acBonus !== undefined)) expect([e.name, e.armor]).toEqual([e.name, expect.any(String)]);
+    for (const e of list.filter((x) => x.acBonus !== undefined)) expect([e.name, !!e.armor || e.base === 'armor']).toEqual([e.name, true]);
     expect(by('Ring of Protection')!.grants).toContainEqual(expect.objectContaining({ kind: 'ac', val: '1', needEq: true, needAtt: true }));
   });
 });
@@ -209,7 +209,7 @@ describe('SRD data patterns', () => {
   it('give a base of the player’s choice a baseOf list, unless its type line allows any', () => {
     // "Weapon (Any Simple or Martial)" and "Armor (Any Light, Medium, or Heavy)": every weapon or armor is a base.
     const ANY = ['item/dragon-slayer', 'item/giant-slayer', 'item/holy-avenger', 'item/nine-lives-stealer', 'item/vicious-weapon', 'item/weapon-of-warning',
-      'item/weapon-1-2-or-3', 'item/armor-1-2-or-3', 'item/armor-of-resistance', 'item/armor-of-vulnerability'];
+      'item/weapon-1-2-or-3', 'item/armor-1-2-or-3', 'item/armor-of-resistance', 'item/armor-of-vulnerability', 'item/demon-armor'];
     for (const e of its.filter((x) => x.base === 'weapon' || x.base === 'armor')) expect([e.id, !!e.baseOf || ANY.includes(e.id)]).toEqual([e.id, true]);
   });
   it('point every base and baseOf at a mundane item of the kind the entry allows', () => {
@@ -295,5 +295,16 @@ describe('companions in the catalog', () => {
     const g = feature('feature/druid/wild-companion').grants as GrantSpec[];
     expect(g.map((x) => [x.id, x.kind])).toEqual([['g1', 'action'], ['g2', 'spell']]);
     expect(g[1]).toMatchObject({ spell: 'spell/find-familiar', always: true });
+  });
+});
+
+describe('grants that follow the item or feature text', () => {
+  const grantsOf = (id: string) => (all.find((e) => e.id === id) as { grants?: Spec[] }).grants;
+  it('Goggles of Night add to Darkvision, and the Cloak of the Manta Ray needs attunement', () => {
+    expect(grantsOf('item/goggles-of-night')).toContainEqual(expect.objectContaining({ kind: 'sense', plus: true, needEq: true }));
+    expect(grantsOf('item/cloak-of-the-manta-ray')).toContainEqual(expect.objectContaining({ kind: 'speed', needEq: true, needAtt: true }));
+  });
+  it('Remarkable Athlete gives Advantage on Initiative (PHB p.96)', () => {
+    expect(grantsOf('feature/fighter/champion/remarkable-athlete')).toContainEqual(expect.objectContaining({ kind: 'checkAdv', target: 'init', adv: 'adv' }));
   });
 });

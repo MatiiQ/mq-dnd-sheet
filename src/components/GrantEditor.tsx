@@ -64,7 +64,7 @@ export const GRANT_FIELDS: Record<GrantKind, FieldDef[]> = {
   // The homebrew class is left out: nobody sees its name while its book is off.
   lists: [sel('target', 'Class', CLASS_SLUGS.filter((k) => k !== 'witch').map((k) => [k, k[0].toUpperCase() + k.slice(1)])), t('list', 'Lists to add, e.g. cleric,wizard'), b('lvlOnly', 'Leveled spells only')],
   // Only catalog features set these, so the form doesn't offer them.
-  prepLimit: [], repick: [], soulCast: [],
+  prepLimit: [], repick: [], soulCast: [], attune: [],
   checkAdv: [t('target', 'Skill or ability'), sel('adv', 'Kind', [['adv', 'Advantage'], ['dis', 'Disadvantage']]), b('always', 'Always applies'), t('note', 'When (e.g. relies on sight)')]
 };
 import { LINKABLE } from '../catalog/flow';

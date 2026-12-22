@@ -36,6 +36,12 @@ describe('weapons in hand', () => {
     expect(qty(c, 'd', 0).hands).toEqual([]);
   });
 
+  it('takes the second Dagger in place of the other weapon, whichever was drawn first', () => {
+    const inv = [dagger({ id: 'd', qty: 2 }), shortsword({ id: 's' })];
+    expect(putInHand(make(inv, ['d', 's']), 'd').c.hands).toEqual(['d', 'd']);
+    expect(putInHand(make(inv, ['s', 'd']), 'd').c.hands).toEqual(['d', 'd']);
+  });
+
   it('takes the second Dagger of a pair in the other hand', () => {
     let c = make([dagger({ id: 'd', qty: 2 })]);
     c = putInHand(c, 'd').c;

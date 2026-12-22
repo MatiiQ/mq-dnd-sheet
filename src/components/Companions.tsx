@@ -106,9 +106,10 @@ export function CreatureEditor({ initial, title, saveLabel, onSave, onCancel, in
 export function saveCreature(c: Character, d: CreatureDraft, n = 1, lvl?: number): Character {
   if (d.id && c.creatures?.some((k) => k.id === d.id)) {
     // A linked card keeps its source's current name (R22). A card whose kind changes is saved off: a form turns on
-    // only through assumeForm.
+    // only through assumeForm. The card stays usable while its editor is open, so what the editor doesn't edit (HP,
+    // Temporary HP, conditions, in the pocket) comes from the card.
     const srcName = d.from ? sourceOf(c, d.from)?.name ?? d.srcName : d.srcName;
-    return { ...c, creatures: c.creatures.map((k) => (k.id === d.id ? { ...k, ...d, id: k.id, srcName, hp: Math.min(k.hp, d.maxHp), ...(d.kind !== k.kind ? { on: false } : {}) } : k)) };
+    return { ...c, creatures: c.creatures.map((k) => (k.id === d.id ? { ...k, ...d, id: k.id, srcName, temp: k.temp, conds: k.conds, away: k.away, hp: Math.min(k.hp, d.maxHp), ...(d.kind !== k.kind ? { on: false } : {}) } : k)) };
   }
   const id = d.id ?? newId();
   const out = addCreature(c, { ...d, id, hp: d.maxHp, ...(lvl ? { lvl } : {}) });

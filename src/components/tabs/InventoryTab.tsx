@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 import { armorBaseMissing, BLANK_ITEM, catForKind, draftFromItem, itemFromForm, itemStats, weaponRules, withDetectedArmor, WEAPON_PROPS, type ItemDraft, type ItemKind, type WeaponProp } from '../../catalog/copy';
 import { isValue } from '../../catalog/value';
-import { removeRef, CARRY_MULT, SIZES, regainLabel, capital, coinWeight, maxFields, maxOf, rechargeOf, regainEvent, carriedWeight, carryCapacity, carryUpOf, sizeOf, effScore, fmt, addGrants, grantChips, isContainer, newId, readManual, withoutKeys, type GrantInput } from '../../logic';
+import { attuneSlots, removeRef, CARRY_MULT, SIZES, regainLabel, capital, coinWeight, maxFields, maxOf, rechargeOf, regainEvent, carriedWeight, carryCapacity, carryUpOf, sizeOf, effScore, fmt, addGrants, grantChips, isContainer, newId, readManual, withoutKeys, type GrantInput } from '../../logic';
 import {
   addSection, bagGroups, containerLoad, DEFAULT_SECTION, inventoryGroups, moveInto, moveSection, removeContainer, removeContainerSummary, removeSection, renameSection,
   setItemSection, takeOut
@@ -414,9 +414,9 @@ export function InventoryTab() {
   return (
     <div className="col gap-12">
       <div className="block">
-        <h3 className="block-title">Magic item attunement <span className="muted">· {c.attuneIds.filter(Boolean).length} / 3</span></h3>
+        <h3 className="block-title">Magic item attunement <span className="muted">· {c.attuneIds.filter(Boolean).length} / {attuneSlots(c)}</span></h3>
         <div className="grid" style={{ '--min': '200px', gap: 8 } as CSSProperties}>
-          {c.attuneIds.map((id, i) => {
+          {Array.from({ length: attuneSlots(c) }, (_, i) => c.attuneIds[i] ?? '').map((id, i) => {
             const item = c.inv.find((it) => it.id === id);
             // Equipped items not in another slot (an item inside a container never is), plus this slot's own item (which
             // may have been unequipped or put in a container since).
@@ -424,7 +424,7 @@ export function InventoryTab() {
             return (
               <div key={i} className="col gap-4">
                 <select className={'input attune-slot' + (id ? ' filled' : '')} aria-label={'Attunement slot ' + (i + 1)} value={id}
-                  onChange={(e) => update((p) => { const a = p.attuneIds.slice(); a[i] = e.target.value; return { attuneIds: a }; })}>
+                  onChange={(e) => update((p) => { const a = Array.from({ length: attuneSlots(p) }, (_, j) => p.attuneIds[j] ?? ''); a[i] = e.target.value; return { attuneIds: a }; })}>
                   <option value="">Empty</option>
                   {choices.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}
                 </select>

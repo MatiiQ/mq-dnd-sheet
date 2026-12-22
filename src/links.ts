@@ -89,9 +89,9 @@ export const LINKED_LISTS = ['senses', 'spells', 'feats', 'attacks', 'grants', '
 type LinkedList = (typeof LINKED_LISTS)[number];
 
 // The fields that mean something only with a link: the item checks, "while its effect is on", the aura it rides on
-// (no UI shows or clears needAura on a hand entry), the slot level it waits for (minSlot) and `linked`.
+// (no UI shows or clears needAura on a hand entry), the slot level it waits for (minSlot), `linked` and linkSrcKind.
 export function dropLinkOnly<T extends Linked>(x: T): T {
-  const { needEq: _e, needAtt: _a, needHand: _h, needAura: _n, minSlot: _s, linked: _l, ...rest } = x;
+  const { needEq: _e, needAtt: _a, needHand: _h, needAura: _n, minSlot: _s, linked: _l, linkSrcKind: _k, ...rest } = x;
   return (rest.when === 'active' ? (({ when: _w, ...r }) => r)(rest) : rest) as T;
 }
 const unlink = <T extends Linked>(x: T): T => { const { from: _, ...rest } = x; return dropLinkOnly(rest as T); };
@@ -136,6 +136,10 @@ export function isOn(c: Character, link: string): boolean {
 // Worn or wielded: equipped and not inside a container. The one test every rule reads; the row's equip toggle
 // still reads and writes `eq`.
 export const isEquipped = (it: Item): boolean => it.eq && !it.in && it.qty >= 1;
+
+// Whether an item's magic counts: one that requires Attunement gives only its nonmagical benefits until the character is
+// attuned to it (SRD 5.2.1, Attunement).
+export const magicWorks = (c: Character, it: Item): boolean => !it.attune || c.attuneIds.includes(it.id);
 
 // Why an entry or grant doesn't count right now, or null when it counts. Level and armor conditions apply to every
 // entry; the item checks, "while its effect is on" and the source's own state need a link. The visited set stops loops.

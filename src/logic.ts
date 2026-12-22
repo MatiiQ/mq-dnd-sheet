@@ -5,8 +5,8 @@ import { diceRange, hasDice, isValue, valueAt, type ValueCtx } from './catalog/v
 import type { ProfCat } from './catalog/names';
 import { canLoad, setHands } from './hands';
 import { fixCreatures } from './creatures';
-import { activeGrants, charLevel, classLevel, dropLinkOnly, hasActiveEffect, highestSlot, INCAPACITATING, inactiveReason, isActive, isEquipped, isOn, LINKED_LISTS, srcKindOfLink, type SourceKind, linkOf, parseLink, sourceLabel, sourceOf, SRC_KINDS } from './links';
-import type { AcEffect, Ability, ArmorKind, CastAbility, Character, ClassRow, Coin, Creature, Die, Concentration, Counter, DefenseKind, Econ, FxState, Grant, HpSnapshot, Item, Linked, Recharge, Resource, Sense, Size, Spell, SpeedKind, SpellSort, Tab, Unarmored } from './types';
+import { activeGrants, charLevel, classLevel, dropLinkOnly, hasActiveEffect, highestSlot, INCAPACITATING, inactiveReason, isActive, isEquipped, isOn, LINKED_LISTS, magicWorks, srcKindOfLink, type SourceKind, linkOf, parseLink, sourceLabel, sourceOf, SRC_KINDS } from './links';
+import type { AcEffect, Ability, ArmorKind, CastAbility, Character, ClassRow, Coin, Creature, Die, Concentration, Counter, DefenseKind, Econ, FxState, Grant, HpSnapshot, Item, LevelRecord, Linked, Recharge, Resource, Sense, Size, Spell, SpeedKind, SpellSort, Tab, Unarmored } from './types';
 
 export const ABILITIES: [Ability, string][] = [
   ['str', 'Strength'], ['dex', 'Dexterity'], ['con', 'Constitution'],
@@ -200,8 +200,9 @@ const castGrantParts = (c: Character, kind: 'spellAtk' | 'spellDc'): AcPart[] =>
   activeGrants(c, kind).map((g) => ({ label: sourceOf(c, g.from)?.name ?? g.name, value: num(c, g.val, g) })).filter((p) => p.value !== 0);
 const castBase = (c: Character, ab: Ability): AcPart[] => [{ label: CAST_NAMES[ab as CastAbility] + ' modifier', value: abilityMod(c, ab) }, { label: 'Proficiency Bonus', value: profBonus(charLevel(c)) }];
 export const partsTotal = (parts: AcPart[]): number => parts.reduce((t, p) => t + p.value, 0);
-// The same for one spell, which may cast with its own ability (Light Bearer: Light with CHA).
-export const castAbOf = (c: Character, sp: Spell): Ability | null => sp.castAb ?? (c.castAb === 'none' ? null : c.castAb);
+// The same for one spell, which may cast with its own ability (Light Bearer: Light with CHA). A spell from a class or
+// subclass feature (a Domain's) is that class's, so it casts with the ability of that class's row (PHB p.44-45).
+export const castAbOf = (c: Character, sp: Spell): Ability | null => sp.castAb ?? featureRow(c, sp.from)?.castAb ?? (c.castAb === 'none' ? null : c.castAb);
 const atkParts = (c: Character, ab: Ability): AcPart[] => [...castBase(c, ab), ...castGrantParts(c, 'spellAtk')];
 const dcParts = (c: Character, ab: Ability): AcPart[] => [{ label: 'Base', value: 8 }, ...castBase(c, ab), ...castGrantParts(c, 'spellDc')];
 // A Spell Scroll's save DC and attack bonus by spell level (SRD 5.2.1, Spell Scroll).
@@ -310,11 +311,13 @@ export const acSpellActive = (c: Character, sp: Spell) => !!sp.acFx && !acOnOthe
 // calculations, and only one applies (PHB p.12, p.361). The sheet picks the highest legal one.
 // Light armor adds DEX, medium at most +2, heavy none (PHB p.219). Parts worth 0 are left out.
 const NO_SHIELD_TRAINING = 'no Shield training';
-const armorValue = (i: Item) => (i.acBase || 0) + (i.acBonus || 0);
+// A magic bonus counts only once attuned, where the item requires it (magicWorks).
+const armorValue = (c: Character, i: Item) => (i.acBase || 0) + (magicWorks(c, i) ? i.acBonus || 0 : 0);
+const armorNote = (c: Character, i: Item, note: string) => note + (i.acBonus && !magicWorks(c, i) ? ', not attuned' : '');
 const wornArmor = (c: Character) => c.inv.filter((i) => isEquipped(i) && i.armor && i.armor !== 'shield');
 // Worn armor the character has no training with: Disadvantage on D20 Tests using Strength or Dexterity, and no
 // spellcasting (PHB p.219). The sheet says so and changes no number.
-export const untrainedArmor = (c: Character): Item | undefined => wornArmor(c).find((it) => !hasProf(c, 'armor', capital(it.armor!) + ' armor'));
+export const untrainedArmor = (c: Character): Item | undefined => wornArmor(c).find((it) => !it.trained && !hasProf(c, 'armor', capital(it.armor!) + ' armor'));
 // A base AC spell does nothing while armor is worn (Mage Armor, PHB p.293). It can still be ended.
 export const acSpellIdle = (c: Character, sp: Spell) => sp.acFx === 'base' && wornArmor(c).length > 0;
 export function armorClass(c: Character): { total: number; parts: AcPart[] } {
@@ -323,11 +326,11 @@ export function armorClass(c: Character): { total: number; parts: AcPart[] } {
   // Medium Armor Master: +3 rather than +2 with Dexterity 16 or higher (PHB p.205). A +3 modifier needs that score anyway.
   const medCap = Math.max(2, ...activeGrants(c, 'ac').filter((g) => g.acMode === 'dexCap').map((g) => num(c, g.val, g)));
   const armorParts = (it: Item): AcPart[] => [
-    { label: it.name, value: armorValue(it), note: it.armor + ' armor' },
+    { label: it.name, value: armorValue(c, it), note: armorNote(c, it, it.armor + ' armor') },
     ...(it.armor === 'heavy' ? [] : [dexPart(it.armor === 'medium' ? medCap : Infinity)])
   ];
   const shields = c.inv.filter((i) => isEquipped(i) && i.armor === 'shield');
-  const shield = shields.reduce<Item | null>((b, i) => (!b || armorValue(i) > armorValue(b) ? i : b), null);
+  const shield = shields.reduce<Item | null>((b, i) => (!b || armorValue(c, i) > armorValue(c, b) ? i : b), null);
   const worn = wornArmor(c);
   // A Shield without training gives no AC (PHB p.219). Its part stays, worth 0, to say why.
   const shieldTrained = hasProf(c, 'armor', 'Shields');
@@ -356,7 +359,7 @@ export function armorClass(c: Character): { total: number; parts: AcPart[] } {
   const base = candidates.reduce((b, p) => (partsTotal(p) > partsTotal(b) ? p : b));
   const parts: AcPart[] = [
     ...base,
-    ...(shield ? [shieldTrained ? { label: shield.name, value: armorValue(shield), note: 'shield' } : { label: shield.name, value: 0, note: NO_SHIELD_TRAINING }] : []),
+    ...(shield ? [shieldTrained ? { label: shield.name, value: armorValue(c, shield), note: armorNote(c, shield, 'shield') } : { label: shield.name, value: 0, note: NO_SHIELD_TRAINING }] : []),
     // AC bonus grants (Ring of Protection, Defense): they follow equip, attunement and armor conditions through
     // activeGrants. acBonus counts only on armor and Shields, inside their own part above.
     ...activeGrants(c, 'ac').filter((g) => g.acMode === 'bonus').map((g) => ({ label: g.name, value: num(c, g.val, g), ...(sourceLabel(c, g) ? { note: sourceLabel(c, g) } : {}) })),
@@ -530,6 +533,11 @@ export function effectsAfterEdit(c: Character, sp: Pick<Spell, 'id' | 'c'>): Par
   return sp.c && c.effectsOn.includes(link) ? { effectsOn: c.effectsOn.filter((x) => x !== link) } : {};
 }
 
+// A spell a feature lets the character cast at will: no slot, at its lowest level (Armor of Shadows, SRD 5.2.1, Eldritch
+// Invocation Options). Never an item's spell, which is cast from the item.
+export const castAtWill = (c: Character, sp: Spell): Partial<Character> | null =>
+  (sp.atWill && !itemOfSpell(c, sp) && isActive(c, sp) ? withHpRise(c, castEffects(c, sp)) : null);
+
 // A free cast (a resource that casts the spell): with uses left it uses one and casts, like a slot; at 0 it is
 // refused (null), and the button's tap gives one back through refundFree instead, leaving the effects alone. Above 0
 // a tap never gives a use back (a multi-use resource is undone with its counter in Resources).
@@ -583,14 +591,17 @@ export function dropSpentScrolls(c: Character): Character {
     && !c.spells.some((s) => s.from === linkOf('item', i.id) && isOn(c, linkOf('spell', s.id))));
   return spent.reduce((x, i) => removeRef(x, { kind: 'item', id: i.id }), c);
 }
-// Why a scroll may not work for this character: not on any class's spell list, or above every slot level it has (an
+// Why a scroll may not work for this character: not on the spell list of any class or of a subclass that casts from one
+// (Eldritch Knight: the Wizard list, PHB p.98), or above every slot level it has (an
 // ability check, DC 10 + the spell's level, SRD 5.2.1). The ability is the first casting row's whose class has the
 // spell; a multiclass character with two such lists gets the first one's (simplification). A spell with no class list
 // (typed by hand) gets no note.
 export function scrollNote(c: Character, sp: Spell): string | null {
   if (!sp.classes) return null;
   const list = sp.classes.toLowerCase().split(',').map((x) => x.trim());
-  const onList = c.classes.filter((r) => list.includes((r.clsId.replace(/^class\//, '') || r.name).toLowerCase()));
+  const casting = activeGrants(c, 'casting');
+  const onList = c.classes.filter((r) => list.includes((r.clsId.replace(/^class\//, '') || r.name).toLowerCase())
+    || casting.some((g) => featureRow(c, g.from) === r && (g.list ?? '').split(',').some((k) => list.includes(k))));
   if (!onList.length) return 'Not on your spell list: the scroll is unintelligible';
   if (sp.lvl <= highestSlot(c)) return null;
   const ab = castingRows(c).find((r) => onList.includes(r))?.castAb ?? castAbOf(c, sp);
@@ -761,7 +772,8 @@ export const maxHpRaw = (c: Character) => c.maxHp + conHpPart(c) + activeGrants(
 // Constitution raises no current HP. Deliberate limit: only a cast or the effect's switch does this; an hpFlat grant
 // that starts counting another way (equipping an item, a level-up) raises the maximum only. Switching off lowers only
 // the maximum (normalize() clamps), so switching an effect off and on again at less than full HP pays the rise twice
-// (the sheet keeps no record of what a cast already paid). Leaving 0 HP clears the death saves, as healing does (PHB p.29).
+// (the sheet keeps no record of what a cast already paid). Leaving 0 HP clears the death saves and ends Unconscious,
+// still Prone, as healing does (PHB p.29, p.377).
 // The same switch or cast also gives the Temporary HP of a tempHp grant it turns on (Potion of Heroism's 10, SRD 5.2.1).
 // Temporary HP don't stack: the higher amount stays, as the sheet does for a Wild Shape form (PHB p.29). They stay when
 // the effect ends (they last their own duration); switching off and on again gives them again, like the rise above.
@@ -770,9 +782,10 @@ export function withHpRise(c: Character, patch: Partial<Character>): Partial<Cha
   const temp = Math.max(0, ...activeGrants(next, 'tempHp').filter((g) => !was.has(g.id)).map((g) => num(next, g.val, g)));
   const withTemp = temp > next.temp ? { ...patch, temp } : patch;
   const rise = hpFlatSum(next) - hpFlatSum(c);
-  if (rise <= 0) return withTemp;
-  const hp = patch.hp ?? c.hp;
-  return { ...withTemp, hp: hp + rise, ...(hp === 0 ? { ds: 0, df: 0 } : {}) };
+  // A dead character regains no HP (applyHeal).
+  if (rise <= 0 || isDead(c)) return withTemp;
+  const hp = patch.hp ?? c.hp, conds = patch.conds ?? c.conds;
+  return { ...withTemp, hp: hp + rise, ...(hp === 0 ? { ds: 0, df: 0, ...(conds.Unconscious ? { conds: { ...conds, Unconscious: false, Prone: true } } : {}) } : {}) };
 }
 export const maxHpOf = (c: Character) => Math.max(1, maxHpRaw(c));
 // Current HP against max, temp HP ignored: green from 65%, yellow from 30%, red below.
@@ -800,9 +813,11 @@ export function setExhaustion(c: Character, n: number): Partial<Character> {
   return { exh, ...(exh >= 6 && c.conc ? setConc(null) : {}) };
 }
 
-const snapshot = (c: Character): HpSnapshot => ({ hp: c.hp, temp: c.temp, ds: c.ds, df: c.df, conds: c.conds, conc: c.conc, ...(c.soulCost ? { soulCost: c.soulCost } : {}) });
-// The undo for an HP action: the state before and after, so Undo can leave alone what changed since (see undoHp).
-const undoOf = (before: Character, after: Character, text: string) => ({ prev: snapshot(before), post: snapshot(after), text });
+const snapshot = (c: Character): HpSnapshot => ({ hp: c.hp, temp: c.temp, ds: c.ds, df: c.df, conds: c.conds, conc: c.conc, ...(c.soulCost ? { soulCost: c.soulCost } : {}),
+  ...(c.creatures ? { creaturesOn: c.creatures.filter((k) => k.on).map((k) => k.id) } : {}) });
+// The undo for an HP action: the state before and after, so Undo can leave alone what changed since (see undoHp). After
+// includes the companions, forms and Concentration that normalize() ends because of the action (fixCreatures).
+const undoOf = (before: Character, after: Character, text: string) => ({ prev: snapshot(before), post: snapshot(fixCreatures(after)), text });
 
 export function applyDamage(c: Character): Character {
   if (!c.amount) return c;
@@ -890,11 +905,14 @@ export function undoHp(c: Character): Character {
   if (!c.hpUndo) return c;
   // HP, temp HP and the soul cast cost always go back, and one Hit Die of the size spent on the heal: from the count now,
   // so a die a feature spent since stays spent. Death saves, conditions and Concentration go back only if they still read
-  // as the action left them: a change made by hand since then (Prone, ending Concentration) stays.
+  // as the action left them: a change made by hand since then (Prone, ending Concentration) stays. A companion or form the
+  // action ended is on again; normalize() switches it off when what it needs didn't come back.
   const { prev, post } = c.hpUndo;
   const back = (['ds', 'df', 'conds', 'conc'] as const).filter((k) => post && JSON.stringify(c[k]) === JSON.stringify(post[k]));
   const kept = Object.fromEntries(back.map((k) => [k, prev[k]]));
-  return { ...c, hp: prev.hp, temp: prev.temp, soulCost: prev.soulCost, ...(prev.hdDie === undefined ? {} : { hdUsed: { ...c.hdUsed, [prev.hdDie]: Math.max(0, hdSpent(c, prev.hdDie) - 1) } }), ...kept, hpUndo: null, concCheck: null };
+  const ended = (prev.creaturesOn ?? []).filter((id) => !post?.creaturesOn?.includes(id));
+  const creatures = ended.length && c.creatures ? { creatures: c.creatures.map((k) => (ended.includes(k.id) ? { ...k, on: true } : k)) } : {};
+  return { ...c, hp: prev.hp, temp: prev.temp, soulCost: prev.soulCost, ...(prev.hdDie === undefined ? {} : { hdUsed: { ...c.hdUsed, [prev.hdDie]: Math.max(0, hdSpent(c, prev.hdDie) - 1) } }), ...kept, ...creatures, hpUndo: null, concCheck: null };
 }
 
 // Hides the undo row, unless a newer HP action has replaced it since `shown`.
@@ -956,7 +974,7 @@ export const hitDieRoll = (c: Character, die: Die) => '1d' + die + ' ' + fmt(abi
 // Undoing a Hit Die heal also gives the die back, so the roll can be entered again.
 // The die refunded is the one waiting in hdLast, from its own pool; the action ends the wait.
 const undoGivesDie = (c: Character, next0: Character): Character => {
-  const die = c.hdLast, { hdLast: _, ...next } = next0;
+  const die = c.hdLast, next = { ...next0, hdLast: undefined };
   if (!die || !next.hpUndo || next.hpUndo === c.hpUndo) return next;
   return { ...next, hpUndo: { ...next.hpUndo, prev: { ...next.hpUndo.prev, hdDie: die } } };
 };
@@ -999,6 +1017,14 @@ export function regainLabel(c: Character, x: Partial<Counter> & { from?: string 
   const m = maxOf(c, x);
   return v <= 0 ? '' : m !== null && v >= m ? 'all' : String(v);
 }
+// Each counter goes up by what its maximum rose from `before` to c, and down with it, never below 0: a level's new uses are
+// there at once, and undoing the level takes them back.
+export function followMax(before: Character, c: Character): Resource[] {
+  return c.res.map((r) => {
+    const old = before.res.find((x) => x.id === r.id), was = old ? maxOf(before, old) : null, now = maxOf(c, r);
+    return was === null || now === null || was === now ? r : { ...r, count: clamp(r.count + now - was, 0, now) };
+  });
+}
 export type MaxKind = 'none' | 'number' | 'formula';
 export const maxKindOf = (x: Partial<Counter>): MaxKind => (x.maxV !== undefined ? 'formula' : x.max ? 'number' : 'none');
 // `magic` is a grant-only term: a counter's maximum never reads it.
@@ -1027,6 +1053,9 @@ function fixLoads(c: Character): Character {
   return changed ? { ...c, inv } : c;
 }
 
+// How many magic items the character can attune to: 3, or what an active feature allows (Use Magic Device, SRD 5.2.1, Thief).
+export const attuneSlots = (c: Character): number => Math.max(3, ...activeGrants(c, 'attune').map((g) => num(c, g.val, g)));
+
 // The single clamp, run by update() and migrate() after every change: resource counts at most their maximum, HP at
 // most max HP. Uses lost while a maximum is lower are not given back when it rises. Returns c when nothing moves.
 export function normalize(c0: Character): Character {
@@ -1037,7 +1066,8 @@ export function normalize(c0: Character): Character {
   // Weapon Mastery picks: strings, once each. The player may change them at any time; the rule says on a Long Rest
   // (PHB p.91, Weapon Mastery), which the app doesn't enforce.
   const mastery = uniqueStrings(h.mastery);
-  const c = mastery.length === h.mastery.length ? h : { ...h, mastery };
+  const m = mastery.length === h.mastery.length ? h : { ...h, mastery }, attune = attuneSlots(m);
+  const c = m.attuneIds.length > attune ? { ...m, attuneIds: m.attuneIds.slice(0, attune) } : m;
   let changed = c !== c0;
   const capped = <T extends Partial<Counter>>(x: T): T => {
     const m = x.count === undefined ? null : maxOf(c, x);
@@ -1146,11 +1176,12 @@ export function longRest(c: Character): Character {
   const petsEnded = (c.creatures ?? []).filter((k) => endsNow(k) || (k.on && k.ends === 'conc' && c.conc && k.from === 'spell:' + c.conc.id)).map((k) => k.name);
   const ended = [...c.acOn.map((id) => c.spells.find((x) => x.id === id)?.name), c.conc?.name, ...petsEnded].filter((n): n is string => !!n);
   const restored = [
-    maxHp > c.maxHp ? ', HP maximum back to ' + maxHp : '',
+    // As the sheet shows it: with the CON part and HP grants, without the effects the rest ends.
+    maxHp > c.maxHp ? ', HP maximum back to ' + maxHpOf({ ...c, maxHp, abilAdj, soulCost: undefined, effectsOn: [], conc: null }) : '',
     Object.values(c.abilAdj).some((v) => (v || 0) < 0) ? ', reduced ability scores restored' : ''
   ].join('');
   return {
-    ...withoutKeys(c, ['hdLast', 'initRoll']), maxHp, abilAdj, soulCost: undefined, hp: maxHpOf({ ...c, maxHp, abilAdj, soulCost: undefined }), temp: 0, slotUsed: slots([]), pactUsed: 0, hdUsed: {}, ds: 0, df: 0, acOn: [], effectsOn: [],
+    ...c, hdLast: undefined, initRoll: undefined, maxHp, abilAdj, soulCost: undefined, hp: maxHpOf({ ...c, maxHp, abilAdj, soulCost: undefined }), temp: 0, slotUsed: slots([]), pactUsed: 0, hdUsed: {}, ds: 0, df: 0, acOn: [], effectsOn: [],
     // A pick that changes after a Long Rest opens again (catalog/repick.ts).
     feats: c.feats.map((f) => (f.locked ? withoutKeys(f, ['locked']) : f)),
     hpUndo: null, ...setConc(null), res, inv, exh: Math.max(0, c.exh - 1),
@@ -1173,7 +1204,7 @@ export function shortRest(c: Character, rolls?: Record<string, number>): Charact
   // Pact Magic slots come back on a Short Rest (PHB p.154); they are their own pool, so other slots stay spent.
   const slotsBack = c.pactUsed > 0;
   return {
-    ...withoutKeys(c, ['hdLast', 'initRoll']), res, inv, ...(slotsBack ? { pactUsed: 0 } : {}),
+    ...c, hdLast: undefined, initRoll: undefined, res, inv, ...(slotsBack ? { pactUsed: 0 } : {}),
     restMsg: {
       title: 'Short Rest',
       body: (slotsBack ? 'Spell slots restored. ' : '') +
@@ -1282,7 +1313,7 @@ export function addGrants(c: Character, from: string, inputs: GrantInput[]): Cha
   };
   let out: Character = { ...c };
   const linkTo = <K extends 'res' | 'spells' | 'attacks'>(k: K, id: string) =>
-    ({ ...out, [k]: (out[k] as Entry[]).map((x) => (x.id === id ? { ...x, ...base, linked: true } : x)) });
+    ({ ...out, [k]: (out[k] as Entry[]).map((x) => (x.id === id ? { ...x, ...(x.srcKind ? { linkSrcKind: x.srcKind } : {}), ...base, linked: true } : x)) });
   for (const input of inputs) {
     const s = input.spec, id = ids.get(input)!;
     if (s.kind === 'sense') {
@@ -1309,7 +1340,7 @@ export function addGrants(c: Character, from: string, inputs: GrantInput[]): Cha
         out = linkTo('spells', id);
         out.spells = out.spells.map((x) => (x.id !== id ? x : {
           ...x,
-          ...(s.always && !x.always ? { always: true, linkAlways: true as const } : {}),
+          ...(s.always && !x.always ? { always: true, linkAlways: true as const } : {}), ...(s.atWill ? { atWill: true } : {}),
           ...(ab && ab !== x.castAb ? { castAb: ab, linkCastAb: x.castAb ?? 'none' } : {})
         }));
         continue;
@@ -1324,7 +1355,7 @@ export function addGrants(c: Character, from: string, inputs: GrantInput[]): Cha
       // A leveled spell a class feature gives without preparing it is that class's own, so preparing it counts for the
       // class (PHB p.45).
       const owner = !s.always && sp.lvl > 0 ? featureRow(c, from) : undefined;
-      out.spells = [...out.spells, { ...sp, id, ...(owner ? { cls: owner.id } : {}), ...(s.always ? { always: true } : { prep: false }), ...(castAb ? { castAb } : {}), ...own, ...base, ...common(s) }];
+      out.spells = [...out.spells, { ...sp, id, ...(owner ? { cls: owner.id } : {}), ...(s.always ? { always: true } : { prep: false }), ...(s.atWill ? { atWill: true } : {}), ...(castAb ? { castAb } : {}), ...own, ...base, ...common(s) }];
     } else if (s.kind === 'action' && input.link) {
       out = linkTo('attacks', id);
     } else {
@@ -1360,9 +1391,9 @@ export function removalChain(c: Character, ref: Ref): Ref[] {
 
 // An entry a grant only linked, without the link: back to how it was before the grant.
 function unlinkEntry<T extends Entry>(x: T): T {
-  const { from: _f, linked: _l, srcKind: _k, linkAlways, linkCastAb, always, castAb, ...rest } = x as T & Pick<Spell, 'linkAlways' | 'linkCastAb' | 'always' | 'castAb'>;
+  const { from: _f, linked: _l, srcKind: _k, linkSrcKind, linkAlways, linkCastAb, atWill: _w, always, castAb, ...rest } = x as T & Pick<Spell, 'atWill' | 'linkAlways' | 'linkCastAb' | 'always' | 'castAb'>;
   const ab = linkCastAb === undefined ? castAb : linkCastAb === 'none' ? undefined : linkCastAb;
-  return dropLinkOnly({ ...rest, ...(always && !linkAlways ? { always } : {}), ...(ab ? { castAb: ab } : {}) } as unknown as T);
+  return dropLinkOnly({ ...rest, ...(linkSrcKind ? { srcKind: linkSrcKind } : {}), ...(always && !linkAlways ? { always } : {}), ...(ab ? { castAb: ab } : {}) } as unknown as T);
 }
 
 // The one removal path for features, items, spells, resources, senses, defenses, grants and attacks (roadmap). Removes
@@ -1494,6 +1525,7 @@ function grantTarget(g: Grant): PillTarget {
   if (g.kind === 'prof' || g.kind === 'repick') return { tab: 'features' };
   if (VITAL_GRANTS.includes(g.kind)) return { sec: 'sec-vitals' };
   if (g.kind === 'checkAdv') return g.target === 'spellAtk' ? { tab: 'spells' } : { sec: 'sec-senses' };
+  if (g.kind === 'attune') return { tab: 'inventory' };
   if (g.kind === 'aura') return { sec: 'sec-conditions' };
   if (g.kind === 'hpLvl' || g.kind === 'hpFlat' || g.kind === 'tempHp') return { sec: 'sec-hp' };
   if (g.kind === 'casting' || g.kind === 'spell' || g.kind === 'spellAtk' || g.kind === 'spellDc' || g.kind === 'lists' || g.kind === 'prepLimit' || g.kind === 'soulCast') return { tab: 'spells' };
@@ -1637,6 +1669,11 @@ export function pactFor(c: Character, cat: Catalog): { max: number; lvl: number 
 
 // True once a level was gained through the app (a record that isn't the baseline): levels then change only by level-up and undo.
 export const hasHistory = (c: Character) => c.levels.some((r) => !r.base);
+// The baseline of a character without history: one base record per row in order, n cumulative.
+export function baseLevels(rows: ClassRow[]): LevelRecord[] {
+  let n = 0;
+  return rows.map((r) => ({ base: true, n: (n += r.lvl), cls: r.id, added: [], picks: {}, set: [] }));
+}
 // Class rows set by hand while there is no history (EditDetails): the total is capped at 20 from the last row, and
 // the base records are rewritten from the rows, one per row in order, n cumulative. A removed row takes the entries
 // and grants it granted (class:<id>) with it at once (normalize() doesn't run fixLinks) and its spells lose their tie.
@@ -1656,8 +1693,7 @@ export function setBaseRows(c: Character, rows0: ClassRow[]): Character {
     }
     out = { ...out, spells: out.spells.map((sp) => (sp.cls === gone.id ? withoutKeys(sp, ['cls']) : sp)) };
   }
-  let n = 0;
-  return normalize({ ...out, classes: rows, levels: rows.map((r) => ({ base: true as const, n: (n += r.lvl), cls: r.id, added: [], picks: {}, set: [] })) });
+  return normalize({ ...out, classes: rows, levels: baseLevels(rows) });
 }
 
 export const newId = () => 'n' + Date.now().toString(36) + (idSeq++).toString(36) + Math.random().toString(36).slice(2, 6);

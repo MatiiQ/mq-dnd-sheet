@@ -10,7 +10,7 @@ import type { ClassEntry, Entry } from './catalog/schema';
 import { isObj, SCHEMA_STANDARD_ARRAY } from './catalog/schema';
 import { applyLevel, emptyCharacter, levelPlan, levelScreens, withLevel, type ClassPick, type LevelAnswers, type LevelScreenSpec, type Plan, type Step } from './levelup';
 import type { StepperStage } from './components/ui';
-import { abilityName, DICE, newId, skillLevel } from './logic';
+import { abilityName, DICE, maxOf, newId, skillLevel } from './logic';
 import type { Ability, Character, Die } from './types';
 
 export const DRAFT_KEY = 'dnd-draft', DRAFT_VERSION = 1;
@@ -432,8 +432,9 @@ export function replay(cat: Catalog, a: CreatorAnswers): { c: Character; dropped
   const r = replaySteps(cat, a);
   return { c: details(r.c, a), dropped: r.dropped };
 }
+// Every resource starts full: one was counted when its feature came, before the scores and the later levels.
 export const details = (c: Character, a: CreatorAnswers): Character => ({
-  ...c, ...(a.books ? { books: a.books } : {}), ch: { ...c.ch, name: a.details.name, align: a.details.align },
+  ...c, res: c.res.map((r) => ({ ...r, count: maxOf(c, r) ?? r.count })), ...(a.books ? { books: a.books } : {}), ch: { ...c.ch, name: a.details.name, align: a.details.align },
   notes: { ...c.notes, appearance: a.details.appearance, backstory: a.details.notes }
 });
 

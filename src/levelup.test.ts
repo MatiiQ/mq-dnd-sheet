@@ -4,7 +4,7 @@ import srdEntries from './data/srd/index';
 import type { ChoiceSpec, ClassEntry, Entry, FeatureEntry, SubclassEntry } from './catalog/schema';
 import { applyLevel, asks, swapOptions, emptyCharacter, fixedHp, heldPicks, hpGain, levelPlan, levelScreens, levelSet, levelSpellOptions, levelStepReady, masteryOptions, owedPicks, prereqCheck, stepEntry, takenSpells, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers } from './levelup';
 import { laterLevel } from './links';
-import { abilityMod, hdSpent, longRest, maxHpOf, removeRef } from './logic';
+import { abilityMod, hdSpent, longRest, maxHpOf, preparedCount, removeRef } from './logic';
 import { migrate } from './migrate';
 import { visibleCatalog } from './catalog/books';
 import { addChoicePicks, addFromCatalog, blocksPick, choicesOf, poolOptions } from './catalog/copy';
@@ -608,14 +608,16 @@ describe('levelScreens and levelStepReady', () => {
 });
 
 describe('applyLevel noLinks', () => {
-  it('a level feature granting a spell the sheet already has links it with noLinks, and adds a second row without', () => {
+  it('a level feature granting a spell the sheet already has links it, with noLinks and without; only the answer "new" adds a second row', () => {
     const gift = feat('ranger', 'gift', 2, { grants: [{ id: 'g1', kind: 'spell', name: 'Light', spell: 'Light' }] });
     const k = mergeCatalog([...entries, gift], null);
     const r1 = { ...ranger1(), spells: [{ id: 's1', name: 'Light', lvl: 0 } as Character['spells'][number]] };
     const pick = { row: r1.classes[0].id }, ans = fixed();
     const plan = levelPlan(r1, pick, k, ans)!;
     expect(applyLevel(r1, plan, ans, k, { noLinks: true }).c.spells.filter((s) => s.name === 'Light')).toHaveLength(1);
-    expect(applyLevel(r1, plan, ans, k).c.spells.filter((s) => s.name === 'Light')).toHaveLength(2);
+    expect(applyLevel(r1, plan, ans, k).c.spells.filter((s) => s.name === 'Light')).toHaveLength(1);
+    const asNew = { ...ans, flows: { [plan.steps.find((s) => s.entry?.id === gift.id)!.key]: { '': { picks: {}, counted: {}, links: { g1: 'new' as const } } } } };
+    expect(applyLevel(r1, plan, asNew, k).c.spells.filter((s) => s.name === 'Light')).toHaveLength(2);
   });
 });
 
@@ -1187,5 +1189,109 @@ describe('no option twice in one level, picked by two features', () => {
     const swapped = (inn: string) => look({ ...both([I('misty-visions')], [I('ascendant-step')]), swaps: { [SWAP]: { out: I('eldritch-mind'), in: inn } } })(SWAP);
     expect(swapped(I('misty-visions'))).toMatchObject({ ready: false, missing: 'Already gained on this level: Misty Visions' });
     expect(swapped(I('otherworldly-leap')).ready).toBe(true);
+  });
+});
+
+describe('choices that read what the same level gives', () => {
+  const full = mergeCatalog(srdEntries, null);
+  it('a subclass that brings Spellcasting asks for its cantrips and spells at once (Eldritch Knight, PHB p.97)', () => {
+    let c = up(up(fresh(), { cls: 'class/fighter' }), { cls: 'class/fighter' }, fixed());
+    const ans = fixed({ sub: 'subclass/fighter/eldritch-knight', spells: { 'cantrips:class/fighter@3': ['spell/fire-bolt'], 'prepare:class/fighter@3': ['spell/shield', 'spell/detect'] } });
+    const steps = levelPlan(c, { cls: 'class/fighter' }, cat, ans)!.steps;
+    expect(steps.filter((s) => s.kind === 'cantrips' || s.kind === 'prepare').map((s) => [s.kind, s.owed, s.list, s.maxLvl])).toEqual([['cantrips', 2, 'wizard', 0], ['prepare', 3, 'wizard', 1]]);
+    c = up(c, { cls: 'class/fighter' }, ans);
+    expect(c.spells.map((s) => [s.name, s.castAb])).toEqual([['fire-bolt', 'int'], ['shield', 'int'], ['detect', 'int']]);
+    expect(row(c, 'class/fighter').prep).toBe(3);
+    expect(undoLevel(c, cat).spells).toEqual([]);
+  });
+  it('a cantrip the Spellcasting feature gives by name is not picked again (Arcane Trickster’s Mage Hand)', () => {
+    const at = mergeCatalog([...entries, { ...cls('Thief', 8) }, feat('thief', 'thief-subclass', 3, { grants: [{ kind: 'choice', id: 'sub', name: 'Subclass', pick: 1, pool: 'subclass:cls=thief' }] }), sub('thief', 'trick'),
+      feat('thief', 'spellcasting', 3, { sub: 'trick', grants: [{ id: 'g1', kind: 'casting', name: 'Spellcasting', ab: 'int', list: 'wizard', cantrips: '3:3', prepared: '3:3', s1: '3:2' }, { id: 'g2', kind: 'spell', name: 'Bolt', spell: 'spell/fire-bolt' }] })], null);
+    const c = withClass(fresh(), { name: 'Thief', clsId: 'class/thief', hd: 8, lvl: 2 });
+    expect(levelPlan(c, { cls: 'class/thief' }, at, fixed({ sub: 'subclass/thief/trick' }))!.steps.find((s) => s.kind === 'cantrips')?.owed).toBe(2);
+  });
+  it('Expertise offers the skill a new Rogue has just picked', () => {
+    const c = withClass({ ...blankCharacter(), abil: { ...blankCharacter().abil, dex: 14, int: 14 } }, { name: 'Wizard', clsId: 'class/wizard', hd: 6, lvl: 1 });
+    const pick = { cls: 'class/rogue' }, raised = withLevel(c, pick, full).c;
+    const screen = (skill: string[], exp: string[]) => {
+      const ans = fixed({ flows: { 'profs/mskills': flow({ mskills: skill }), 'feature:feature/rogue/expertise@1': flow({ exp }) } });
+      const s = levelScreens(raised, levelPlan(c, pick, full, ans)!, full, ans).find((x) => x.kind === 'flow' && x.step.entry?.id === 'feature/rogue/expertise')!;
+      return { ready: s.ready, ans };
+    };
+    expect(screen(['stealth'], []).ready).toBe(false);
+    const done = screen(['stealth'], ['stealth']);
+    expect(done.ready).toBe(true);
+    const plan = levelPlan(c, pick, full, done.ans)!;
+    done.ans.flows['feature:feature/rogue/thieves-cant@1'] = flow({ [choicesOf(full.byId.get('feature/rogue/thieves-cant')!)[0].id]: ['Elvish'] });
+    expect(applyLevel(c, plan, done.ans, full).c.grants.some((g) => g.cat === 'expertise' && g.target === 'stealth')).toBe(true);
+  });
+  it('Magical Discoveries offers no spell above the Bard’s slots (PHB p.66)', () => {
+    const c = withClass(blankCharacter(), { name: 'Bard', clsId: 'class/bard', hd: 8, lvl: 6 });
+    const lvls = poolOptions(full, c, choicesOf(full.byId.get('feature/bard/college-of-lore/magical-discoveries')!)[0].pool!, {}).map((o) => (o.entry as { lvl: number }).lvl);
+    expect([Math.min(...lvls), Math.max(...lvls)]).toEqual([0, 3]);
+  });
+});
+
+describe('what an option picked on a later level asks and gives', () => {
+  const k = mergeCatalog(srdEntries, null), I = (m: string) => 'feature/warlock/' + m, EI = I('eldritch-invocations');
+  const eldritch = k.byId.get(EI)!;
+  const lock = (lvl: number, known: string[], p: Partial<Character> = {}): Character => {
+    const c = withClass({ ...blankCharacter(), abil: { ...blankCharacter().abil, cha: 16 }, ...p }, { id: 'c1', clsId: 'class/warlock', lvl, castAb: 'cha' });
+    return known.reduce((x, v) => addChoicePicks(x, k, 'ei', eldritch, 'inv', { picks: { inv: [v] }, counted: {}, links: {} }), { ...c, feats: [{ id: 'ei', g: 'class', name: 'Eldritch Invocations', desc: '', cid: EI }] } as Character);
+  };
+  const up = (c: Character, ans: LevelAnswers) => applyLevel(c, levelPlan(c, { row: c.classes[0].id }, k, ans)!, ans, k).c;
+  const growKey = (c: Character) => levelPlan(c, { row: c.classes[0].id }, k, fixed())!.steps.find((s) => s.kind === 'grow')!.key;
+  const node = (picks: Record<string, string[]>, links: Record<string, 'link' | 'new'> = {}) => ({ picks, counted: {}, links });
+  const invisible: Character['spells'][number] = { id: 'inv', name: 'Invisibility', cid: 'spell/invisibility', lvl: 2, time: 'Action', range: 'Touch', c: true, prep: true, cls: 'c1' };
+
+  it('keeps the answers of the option: Agonizing Blast’s cantrip, the feat of Lessons of the First Ones (PHB p.155-156)', () => {
+    const c = lock(1, [I('armor-of-shadows')]), AB = I('agonizing-blast'), LF = I('lessons-of-the-first-ones');
+    const next = up(c, fixed({ flows: { [growKey(c)]: { '': node({ inv: [AB, LF] }), ['>' + AB]: node({ cantrip: ['spell/eldritch-blast'] }), ['>' + LF]: node({ feat: ['feat/alert'] }) } } }));
+    expect(next.grants.find((g) => g.kind === 'dmgBonus')).toMatchObject({ cantrip: true, spell: 'spell/eldritch-blast', val: 'cha' });
+    expect(next.feats.some((f) => f.cid === 'feat/alert')).toBe(true);
+    expect(noIds(undoLevel(next, k)).feats).toEqual(noIds(c).feats);
+  });
+  it('links a spell already on the sheet, and the level owes a new prepared spell for it (PHB p.45)', () => {
+    const c = lock(4, [I('armor-of-shadows'), I('devils-sight'), I('mask-of-many-faces')], { spells: [invisible] }), OS = I('one-with-shadows');
+    const at = (link: 'link' | 'new') => fixed({ flows: { [growKey(c)]: { '': node({ inv: [OS, I('ascendant-step')] }), ['>' + OS]: node({}, { g1: link }) } } });
+    const owed = (ans: LevelAnswers) => levelPlan(c, { row: c.classes[0].id }, k, ans)!.steps.find((s) => s.kind === 'prepare')!.owed;
+    expect([owed(at('link')), owed(at('new'))]).toEqual([2, 1]);
+    const next = up(c, at('link'));
+    expect(next.spells.filter((s) => s.name === 'Invisibility')).toHaveLength(1);
+    expect(next.spells.find((s) => s.id === 'inv')).toMatchObject({ always: true, atWill: true, linked: true });
+    const back = undoLevel(next, k).spells.find((s) => s.id === 'inv')!;
+    expect([back.always, back.atWill, back.linked, back.prep]).toEqual([undefined, undefined, undefined, true]);
+  });
+  it('Paladin’s Smite takes over a Divine Smite prepared at level 1, and the level owes a new spell for it (PHB p.45)', () => {
+    const smite = { id: 'ds', name: 'Divine Smite', cid: 'spell/divine-smite', lvl: 1, time: 'Bonus Action', range: 'Self', prep: true, cls: 'c1', srcKind: 'class', srcName: 'Paladin' } as Character['spells'][number];
+    const c: Character = { ...withClass(blankCharacter(), { id: 'c1', clsId: 'class/paladin', hd: 10, lvl: 1, prep: 2, castAb: 'cha' }), spells: [smite, { ...smite, id: 'b', name: 'Bless', cid: 'spell/bless' }] };
+    const ans = fixed({ flows: { 'feature:feature/paladin/fighting-style@2': flow({ how: ['feat'], [choicesOf(k.byId.get('feature/paladin/fighting-style')!)[1].id]: ['feat/defense'] }) }, spells: { 'prepare:class/paladin@2': ['spell/command', 'spell/cure-wounds'] } });
+    expect(levelPlan(c, { row: 'c1' }, k, ans)!.steps.find((s) => s.kind === 'prepare')!.owed).toBe(2);
+    const next = up(c, ans);
+    expect(next.spells.filter((s) => s.name === 'Divine Smite')).toMatchObject([{ id: 'ds', always: true, linked: true }]);
+    expect([preparedCount(next, next.classes[0]), next.classes[0].prep]).toEqual([3, 3]);
+    // Undo gives the row back as it was, its source kind too.
+    expect(undoLevel(next, k).spells).toEqual(c.spells);
+  });
+  it('a swap to an option links the spell too', () => {
+    const c = lock(5, [I('armor-of-shadows'), I('devils-sight'), I('mask-of-many-faces'), I('ascendant-step'), I('misty-visions')], { spells: [invisible] });
+    const key = levelPlan(c, { row: c.classes[0].id }, k, fixed())!.steps.find((s) => s.kind === 'swap')!.key;
+    const next = up(c, fixed({ swaps: { [key]: { out: I('devils-sight'), in: I('one-with-shadows') } } }));
+    expect(next.spells.filter((s) => s.name === 'Invisibility')).toHaveLength(1);
+  });
+  it('a level gives a counter its new uses at once, and undoing it takes them back', () => {
+    const monk = (lvl: number, count: number): Character => ({ ...withClass(blankCharacter(), { clsId: 'class/monk', lvl }), feats: [{ id: 'f', g: 'class', name: 'Monk’s Focus', desc: '', cid: 'feature/monk/monks-focus' }],
+      res: [{ id: 'r', name: 'Focus Points', count, maxV: 'lvl', recharge: 'short', from: 'feature:f' }] });
+    const next = up(monk(4, 1), fixed());
+    expect(next.res.find((r) => r.id === 'r')!.count).toBe(2);
+    expect(undoLevel(next, k).res.find((r) => r.id === 'r')!.count).toBe(1);
+  });
+  it('the wasted-increase warning reads the score without items (PHB p.38)', () => {
+    const ASI = 'feat/ability-score-improvement', id = choicesOf(k.byId.get(ASI)!)[0].id;
+    const c: Character = { ...withClass({ ...blankCharacter(), abil: { ...blankCharacter().abil, str: 15 } }, { clsId: 'class/fighter', lvl: 5 }), inv: [{ id: 'g', name: 'Gauntlets', qty: 1, eq: true }],
+      grants: [{ id: 'a', kind: 'abilSet', name: 'STR 19', ab: 'str', val: '19', from: 'item:g' }] };
+    const warn = (x: Character) => levelPlan(x, { row: x.classes[0].id }, k, fixed({ asi: { feat: ASI, flow: flow({ [id]: ['o1', 'o1'] }) } }))!.steps.find((s) => s.kind === 'asi')!.warn;
+    expect(warn(c)).toBeUndefined();
+    expect(warn({ ...c, abil: { ...c.abil, str: 19 } })).toContain('wasted');
   });
 });

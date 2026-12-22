@@ -2804,7 +2804,7 @@
         "id": "md",
         "name": "Magical Discoveries",
         "pick": 2,
-        "pool": "spell:list=cleric|druid|wizard"
+        "pool": "spell:list=cleric|druid|wizard;lvl<=slot-bard"
       },
       {
         "id": "g1",
@@ -4255,6 +4255,13 @@
         "name": "Remarkable Athlete",
         "econ": "other",
         "note": "Advantage on Initiative and Athletics checks; after a Critical Hit, move half your Speed without provoking."
+      },
+      {
+        "id": "g2",
+        "kind": "checkAdv",
+        "name": "Advantage on Initiative",
+        "target": "init",
+        "adv": "adv"
       }
     ],
     "sub": "champion"
@@ -6608,6 +6615,12 @@
         "name": "Use Magic Device",
         "econ": "other",
         "note": "Attune to 4 items; a 6 on a d6 saves a charge; use any Spell Scroll with INT."
+      },
+      {
+        "id": "g2",
+        "kind": "attune",
+        "name": "Attune to 4 magic items",
+        "val": "4"
       }
     ],
     "sub": "thief"
@@ -7316,7 +7329,8 @@
         "kind": "spell",
         "name": "Mage Armor",
         "spell": "spell/mage-armor",
-        "always": true
+        "always": true,
+        "atWill": true
       }
     ]
   },
@@ -7336,7 +7350,8 @@
         "kind": "spell",
         "name": "Levitate",
         "spell": "spell/levitate",
-        "always": true
+        "always": true,
+        "atWill": true
       }
     ]
   },
@@ -7806,7 +7821,8 @@
         "kind": "spell",
         "name": "False Life",
         "spell": "spell/false-life",
-        "always": true
+        "always": true,
+        "atWill": true
       }
     ]
   },
@@ -8013,7 +8029,8 @@
         "kind": "spell",
         "name": "Disguise Self",
         "spell": "spell/disguise-self",
-        "always": true
+        "always": true,
+        "atWill": true
       }
     ]
   },
@@ -8033,7 +8050,8 @@
         "kind": "spell",
         "name": "Alter Self",
         "spell": "spell/alter-self",
-        "always": true
+        "always": true,
+        "atWill": true
       }
     ]
   },
@@ -8053,7 +8071,8 @@
         "kind": "spell",
         "name": "Silent Image",
         "spell": "spell/silent-image",
-        "always": true
+        "always": true,
+        "atWill": true
       }
     ]
   },
@@ -8107,7 +8126,8 @@
         "kind": "spell",
         "name": "Invisibility",
         "spell": "spell/invisibility",
-        "always": true
+        "always": true,
+        "atWill": true
       }
     ]
   },
@@ -8127,7 +8147,8 @@
         "kind": "spell",
         "name": "Jump",
         "spell": "spell/jump",
-        "always": true
+        "always": true,
+        "atWill": true
       }
     ]
   },
@@ -8198,7 +8219,8 @@
         "kind": "spell",
         "name": "Find Familiar",
         "spell": "spell/find-familiar",
-        "always": true
+        "always": true,
+        "atWill": true
       },
       {
         "id": "g2",
@@ -8300,7 +8322,8 @@
         "kind": "spell",
         "name": "Arcane Eye",
         "spell": "spell/arcane-eye",
-        "always": true
+        "always": true,
+        "atWill": true
       }
     ]
   },
@@ -8338,7 +8361,8 @@
         "kind": "spell",
         "name": "Speak With Dead",
         "spell": "spell/speak-with-dead",
-        "always": true
+        "always": true,
+        "atWill": true
       }
     ]
   },
@@ -8575,7 +8599,7 @@
         "id": "exp",
         "name": "Scholar Expertise",
         "pick": 1,
-        "pool": "skill:arcana|history|investigation|medicine|nature|religion"
+        "pool": "skill:proficient|arcana|history|investigation|medicine|nature|religion"
       },
       {
         "id": "pexp",
@@ -8647,14 +8671,16 @@
         "kind": "spell",
         "name": "Spell Mastery (level 1, at will)",
         "spell": "$m1",
-        "always": true
+        "always": true,
+        "atWill": true
       },
       {
         "id": "g2",
         "kind": "spell",
         "name": "Spell Mastery (level 2, at will)",
         "spell": "$m2",
-        "always": true
+        "always": true,
+        "atWill": true
       }
     ]
   },

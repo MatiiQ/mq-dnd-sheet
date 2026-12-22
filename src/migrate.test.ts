@@ -506,10 +506,12 @@ describe('save v2: repair', () => {
     expect(c.levels).toEqual([rec(5, 'a', { base: true }), rec(6, 'a')]);
     expect(c.restMsg).toBeNull();
   });
-  it('collapses records that do not add up to one base record, with a notice', () => {
+  it('collapses records that do not add up to one base record per row, with a notice once', () => {
     const c = migrate({ ...base(), classes: [row('a', 5), row('b', 2)], levels: [rec(5, 'a', { base: true }), rec(6, 'a'), rec(7, 'b')] });
-    expect(c.levels).toEqual([rec(7, 'a', { base: true })]);
+    expect(c.levels).toEqual([rec(5, 'a', { base: true }), rec(7, 'b', { base: true })]);
     expect(c.restMsg?.title).toBe('Levels repaired');
+    const again = migrate({ ...(c as unknown as Raw), restMsg: null });
+    expect([again.levels, again.restMsg]).toEqual([c.levels, null]);
   });
   it('clamps hdUsed per pool and drops other keys', () => {
     const c = migrate({ ...base(), classes: [row('a', 5)], levels: [rec(5, 'a', { base: true })], hdUsed: { 8: 9, 7: 1 } });

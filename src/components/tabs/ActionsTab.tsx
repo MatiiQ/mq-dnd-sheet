@@ -13,7 +13,7 @@ import { advWord, castSpell, COMBAT_ACTIONS, ECON_LABEL, itemOfSpell, pactLeft, 
 import { patchEntry, removeEntry, saveEntry, useEntryForm, useSheet } from '../../sheet';
 import type { Attack, Character, Die, Econ, Item, Rider, Spell } from '../../types';
 import { afterSummonCast } from '../Companions';
-import { AcTargetSwitch, AddButton, applyCast, Caret, DieBadge, EffectSwitch, EntryForm, EntryRow, FreeCastButton, ItemCastButtons, Step, TextField } from '../ui';
+import { AcTargetSwitch, AddButton, applyCast, AtWillButton, Caret, DieBadge, EffectSwitch, EntryForm, EntryRow, FreeCastButton, ItemCastButtons, Step, TextField } from '../ui';
 
 type Filter = 'all' | 'action' | 'bonus' | 'reaction';
 const FILTERS: [Filter, string][] = [['all', 'All'], ['action', 'Action'], ['bonus', 'Bonus'], ['reaction', 'Reaction']];
@@ -435,6 +435,7 @@ function CastButtons({ sp, effect }: { sp: Spell; effect: boolean }) {
   return <>
     <AcTargetSwitch sp={sp} />
     {freeCastsOf(c, sp.id).map((r) => <FreeCastButton key={r.id} sp={sp} r={r} short onCast={onCast} />)}
+    <AtWillButton sp={sp} onCast={onCast} />
     {first !== undefined && (
       <button type="button" className="btn btn-sm toggle-btn" aria-label={'Cast ' + sp.name + ' with a level ' + first + ' slot, ' + slotsLeft(c, first) + ' left'}
         onClick={() => applyCast(update, castSpell(c, sp, first), first, onCast)}>Cast {ORDINAL[first]}</button>

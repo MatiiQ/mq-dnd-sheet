@@ -5,7 +5,7 @@ import type { Catalog } from './catalog/merge';
 import { slug, type SpellPart } from './catalog/schema';
 import { valueAt } from './catalog/value';
 import { hasProp, isWeapon, twoHanded, versatile, weaponKind, weaponMatches, weaponsHeld } from './hands';
-import { activeGrants, hasActiveEffect, isActive, isOn, linkOf, sourceLabel, sourceOf } from './links';
+import { activeGrants, hasActiveEffect, isActive, isOn, linkOf, magicWorks, sourceLabel, sourceOf } from './links';
 import { ABILITIES, abilityMod, charLevel, abilityName, castAbOf, featureHdPools, fmt, normName, num, partsTotal, profBonus, profList, hasProf, saveDc, spellAttackFor, spellSaveDcFor, spellUsable, toggleEffect, valueCtx, type AcPart } from './logic';
 import type { Ability, Character, Econ, Feature, Grant, Item, Resource, Spell } from './types';
 
@@ -51,10 +51,14 @@ export interface WeaponAttack {
   dmg: string; dmgParts: AcPart[]; dtype: string; range: string; props: string; mastery?: string; held: boolean; note?: string; crit?: string;
 }
 
+// The Sun Blade counts as proficient with proficiency in Longswords (its base) or Shortswords (SRD 5.2.1, Sun Blade).
+const SUN_BLADE = 'item/sun-blade';
+const SHORTSWORD: Item = { id: '', name: 'Shortsword', qty: 1, eq: false, base: 'item/shortsword', wcat: 'martial', props: 'finesse,light' };
 // Proficiency with a weapon (PHB p.12): by category — the class lists' 'Simple weapons', 'Martial weapons' and the Monk's
 // and Rogue's partial Martial ones — or by kind, compared as slugs ("Hand Crossbow" = 'hand-crossbow'; a "Longbow +1"
 // or a Dagger of Venom counts as its kind, never by its own name).
 export function weaponProficient(c: Character, it: Item): boolean {
+  if (it.cid === SUN_BLADE && weaponProficient(c, SHORTSWORD)) return true;
   const martial = it.wcat === 'martial', light = hasProp(it, 'light'), finesse = hasProp(it, 'finesse');
   const cats: [string, boolean][] = [
     ['Simple weapons', it.wcat === 'simple'], ['Martial weapons', martial],
@@ -67,11 +71,11 @@ export function weaponProficient(c: Character, it: Item): boolean {
 }
 
 const attackMode = (use: Use): 'melee' | 'ranged' => (use === 'thrown' || use === 'ranged' ? 'ranged' : 'melee');
-// The ability an atkAbil grant offers: 'cast' is the source spell's own casting ability, else the character's.
+// The ability an atkAbil grant offers: 'cast' is the source spell's casting ability (castAbOf), else the character's.
 function overAbility(c: Character, g: Grant): Ability | null {
   if (g.ab !== 'cast') return ABILITIES.some(([k]) => k === g.ab) ? (g.ab as Ability) : null;
   const src = sourceOf(c, g.from) as Spell | null;
-  return (g.from.startsWith('spell:') && src?.castAb) || (c.castAb === 'none' ? null : c.castAb);
+  return g.from.startsWith('spell:') && src ? castAbOf(c, src) : c.castAb === 'none' ? null : c.castAb;
 }
 // Active ability overrides (Shillelagh, Martial Arts, Pact of the Blade) that cover this weapon and attack mode.
 const overridesFor = (c: Character, it: Item, use: Use) =>
@@ -151,8 +155,9 @@ function attackFor(c: Character, it: Item, use: Use): { attack: WeaponAttack; di
   const ab = weaponAbility(c, it, use), mod = abilityMod(c, ab);
   // Loaded magic ammunition adds its own bonus on a ranged use, next to the weapon's: the two come from different
   // items and neither text limits the other (SRD 5.2.1 Ammunition, +1, +2, or +3; Ammunition property, PHB p.213).
-  const loaded = use === 'ranged' && it.load ? c.inv.find((x) => x.id === it.load)?.magic : undefined;
-  const magic = [...(it.magic ? [{ label: 'Magic', value: it.magic }] : []), ...(loaded ? [{ label: 'Ammunition', value: loaded }] : [])];
+  const ammo = use === 'ranged' && it.load ? c.inv.find((x) => x.id === it.load) : undefined;
+  const loaded = ammo && magicWorks(c, ammo) ? ammo.magic : undefined;
+  const magic: AcPart[] = [...(it.magic ? [magicWorks(c, it) ? { label: 'Magic', value: it.magic } : { label: 'Magic', value: 0, note: 'not attuned' }] : []), ...(loaded ? [{ label: 'Ammunition', value: loaded }] : [])];
   const profPart: AcPart = weaponProficient(c, it) ? { label: 'Proficiency Bonus', value: pb } : { label: 'Proficiency Bonus', value: 0, note: 'no training' };
   const hitParts: AcPart[] = [{ label: abilityName(ab), value: mod }, profPart,
     ...magic, ...grantParts(c, 'atkBonus', it, use, ab)].filter((p: AcPart) => p.value !== 0 || p.note);

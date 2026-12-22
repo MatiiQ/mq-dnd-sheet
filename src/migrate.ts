@@ -4,7 +4,7 @@ import { blankCharacter, SAVE_VERSION } from './defaults';
 import { AC_EFFECTS, grantErrors, isDtypes, isObj, ITEM_CATS, partErrors } from './catalog/schema';
 import { isValue } from './catalog/value';
 import { dropLinkOnly, fixLinks, GROUP_SRC, parseLink, sourceOf, SRC_KINDS } from './links';
-import { abilityMod, ABILITIES, CAST_NAMES, clamp, totalLevel, isMaxFormula, LEVEL_KEYS, newId, ROW_FIELDS, normalize, PROF_CATS, regainEvent, sanitizePills, SIZES, slots, SPELL_SORTS, strings, TABS, UNARMORED, uniqueStrings, withoutKeys } from './logic';
+import { abilityMod, ABILITIES, baseLevels, CAST_NAMES, clamp, totalLevel, isMaxFormula, LEVEL_KEYS, newId, ROW_FIELDS, normalize, PROF_CATS, regainEvent, sanitizePills, SIZES, slots, SPELL_SORTS, strings, TABS, UNARMORED, uniqueStrings, withoutKeys } from './logic';
 import type { Ability, AcEffect, Attack, Character, ClassRow, Counter, Creature, CreatureAttack, DefenseKind, Die, Feature, Item, LevelRecord, LevelSet, Linked, Recharge, Resource, Section, Sense, Spell, When } from './types';
 
 const sameType = (def: unknown, v: unknown) => (Array.isArray(def) ? Array.isArray(v) : isObj(def) ? isObj(v) : typeof v === typeof def);
@@ -21,12 +21,13 @@ const WHENS: When[] = ['armor', 'noHeavy', 'noArmor', 'noShield', 'noArmorNoShie
 // The link fields of an entry, checked on load: an unknown source kind reads as Other, any other bad value goes, and
 // the fields that need a link go from an entry without one. Never touches `lvl` (a spell's level).
 function cleanLinked<T extends Linked>(x: T): T {
-  const { from, srcKind, srcName, when, minLvl, needEq, needAtt, linked, needAura, needHand, minSlot, ...rest } = x as Linked & Record<string, unknown>;
+  const { from, srcKind, srcName, when, minLvl, needEq, needAtt, linked, needAura, needHand, minSlot, linkSrcKind, ...rest } = x as Linked & Record<string, unknown>;
   const out = {
     ...rest,
     ...(typeof from === 'string' ? { from } : {}),
     ...(srcKind == null ? {} : { srcKind: SRC_KINDS.some(([k]) => k === srcKind) ? srcKind : 'other' }),
     ...(typeof srcName === 'string' ? { srcName } : {}),
+    ...(SRC_KINDS.some(([k]) => k === linkSrcKind) ? { linkSrcKind } : {}),
     ...(WHENS.includes(when as When) ? { when } : {}),
     ...(Number.isInteger(minLvl) && minLvl! >= 1 && minLvl! <= 20 ? { minLvl } : {}),
     ...(typeof needEq === 'boolean' ? { needEq } : {}),
@@ -74,7 +75,7 @@ const SPELL_FIELDS: Record<string, FieldCheck> = {
   dmgMod: (v) => v === true, dtypes: isDtypes, cls: nonEmpty, acOther: (v) => v === true, linkAlways: (v) => v === true, linkCastAb: among('none', ...ABILITIES.map(([k]) => k)),
   dc: (v) => Number.isInteger(v), atkB: (v) => Number.isInteger(v),
   chg: (v) => wholeIn(v, 1, 50), chgMax: (v) => wholeIn(v, 1, 50), castLvl: (v) => wholeIn(v, 1, 9),
-  makes: among('pet', 'form'), single: (v) => v === true
+  makes: among('pet', 'form'), single: (v) => v === true, atWill: isBool
 };
 const FEATURE_FIELDS: Record<string, FieldCheck> = { makes: among('pet', 'form'), locked: isBool, pickId: isStr };
 // A creature's optional fields on load; the required ones are set in cleanCreature.
@@ -86,7 +87,7 @@ const ATTACK_FIELDS: Record<string, FieldCheck> = { econ: among('action', 'bonus
 const ITEM_FIELDS: Record<string, FieldCheck> = {
   cat: among(...ITEM_CATS), cost: isStr, wcat: among('simple', 'martial'), wrange: among('melee', 'ranged'), dmg: isStr, dtype: isStr, props: isStr,
   thrown: isStr, vers: isStr, ammo: isStr, mastery: isStr, magic: finite, strReq: finite, stealthDis: isBool, cap: finite, capVol: isStr, xdim: isBool,
-  rarity: isStr, attune: isBool, base: (v) => typeof v === 'string' && v.startsWith('item/'), sec: nonEmpty,
+  rarity: isStr, attune: isBool, trained: isBool, base: (v) => typeof v === 'string' && v.startsWith('item/'), sec: nonEmpty,
   in: nonEmpty, load: nonEmpty, reads: (v) => isAbility(v), cp: wholeNonNeg, sp: wholeNonNeg, ep: wholeNonNeg, gp: wholeNonNeg, pp: wholeNonNeg
 };
 // A spell's parts on load: the good ones stay (partErrors, first of a repeated label), parts goes when none is left;
@@ -383,10 +384,11 @@ export function migrate(data: unknown): Character {
 
   // Lists of ids, checked against the entries above.
   c.acOn = strings(c.acOn).filter((id) => c.spells.some((x) => x.id === id && x.acFx && !x.c));
-  // Three attunement slots, each an existing item id or ''. Checked slot by slot, so a bad slot never shifts the ones after it.
+  // Three attunement slots or more (normalize() cuts them to attuneSlots), each an existing item id or ''. Checked slot by
+  // slot, so a bad slot never shifts the ones after it.
   const ids: unknown[] = c.attuneIds;
   c.attuneIds = [];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < clamp(ids.length, 3, 10); i++) {
     const x = ids[i];
     c.attuneIds.push(typeof x === 'string' && c.inv.some((it) => it.id === x) && !c.attuneIds.includes(x) ? x : '');
   }
@@ -397,7 +399,7 @@ export function migrate(data: unknown): Character {
   c.mastery = uniqueStrings(c.mastery);
 
   // Class rows and level records (save v2). A character always has a row; the rows hold at most 20 levels, the last
-  // rows losing levels first; the records must add up to the rows (else one base record, history lost, levels kept).
+  // rows losing levels first; the records must add up to the rows (else one base record per row, history lost, levels kept).
   const notes: string[] = [];
   c.classes = cleanClasses(c.classes);
   if (!c.classes.length) c.classes = [{ id: newId(), name: '', clsId: '', sub: '', subId: '', lvl: 1, hd: 8, prep: 0 }];
@@ -416,10 +418,10 @@ export function migrate(data: unknown): Character {
   const recs = (Array.isArray(c.levels) ? (c.levels as unknown[]) : []).map((x) => cleanLevel(x, c.classes)).filter((x): x is LevelRecord => !!x);
   const firstOpen = recs.findIndex((r) => !r.base);
   const ordered = firstOpen < 0 ? recs : [...recs.slice(0, firstOpen), ...recs.slice(firstOpen).filter((r) => !r.base)];
-  if (!ordered.length) c.levels = [{ base: true, n: totalLevel(c), cls: c.classes[0].id, added: [], picks: {}, set: [] }];
+  if (!ordered.length) c.levels = baseLevels(c.classes);
   else if (levelsAddUp(ordered, c.classes)) c.levels = ordered;
   else {
-    c.levels = [{ base: true, n: totalLevel(c), cls: c.classes[0].id, added: [], picks: {}, set: [] }];
+    c.levels = baseLevels(c.classes);
     notes.push('The level history didn’t match the class levels, so it was cleared; the levels are kept, and earlier levels can no longer be undone.');
   }
   // Hit Dice spent per die size, each at most its pool (the levels of the rows with that die).

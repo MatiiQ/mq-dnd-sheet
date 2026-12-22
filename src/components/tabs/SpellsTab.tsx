@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  removeRef, ABILITIES, castingRows, itemOfSpell, scrollNote, scrollOf, setFxItem, pactLeft, clamp, CAST_NAMES, newId, ORDINAL, ownFreeCasts, setOwnFreeCast, SPELL_SORTS, acAfterEdit, castRitual, castSpell, concAfterEdit, detectAcSpell, effectsAfterEdit, fmt, preparedCount, prepLimitOf, setConc, setSlotUsed,
+  removeRef, ABILITIES, castAbOf, castingRows, itemOfSpell, scrollNote, scrollOf, setFxItem, pactLeft, clamp, CAST_NAMES, newId, ORDINAL, ownFreeCasts, setOwnFreeCast, SPELL_SORTS, acAfterEdit, castRitual, castSpell, concAfterEdit, detectAcSpell, effectsAfterEdit, fmt, preparedCount, prepLimitOf, setConc, setSlotUsed,
   slotsLeft, sortSpells, spellAtkAdv, advWord, spellAttack, spellAttackParts, spellDcParts, spellSaveDC, spellUsable, freeCastsOf, spellAttackFor, spellSaveDcFor, SOUL_DICE, soulCast, soulLevels
 } from '../../logic';
 import { diceRange } from '../../catalog/value';
@@ -12,7 +12,7 @@ import { removalNote } from '../Chips';
 import { SpellPicker } from '../pickers/SpellPicker';
 import { SourcePicker } from '../SourcePicker';
 import { afterSummonCast, SummonStep } from '../Companions';
-import { AcTargetSwitch, AddButton, applyCast, Caret, DamageTypeField, DieBadge, EffectSwitch, EntryForm, EntryRow, FreeCastButton, ItemCastButtons, NumInput, PartTiles, Step, TextField, UsePips } from '../ui';
+import { AcTargetSwitch, AddButton, applyCast, AtWillButton, Caret, DamageTypeField, DieBadge, EffectSwitch, EntryForm, EntryRow, FreeCastButton, ItemCastButtons, NumInput, PartTiles, Step, TextField, UsePips } from '../ui';
 
 const AC_EFFECTS: [AcEffect | '', string][] = [['', 'None'], ['bonus', 'Bonus'], ['base', 'Base (+ DEX)'], ['floor', 'Floor']];
 const TIMES = ['Action', 'Bonus Action', 'Reaction', '1 Minute', '10 Minutes', '1 Hour'];
@@ -397,6 +397,8 @@ function SpellRow({ sp, picking, setPicking, onEdit }: { sp: Spell; picking: boo
 
   // A spell from an item that is off, or granted from a higher level, doesn't count yet.
   const why = inactiveReason(c, sp);
+  // Its own casting ability, or its class's when that isn't the character's (a multiclass Domain spell).
+  const ab = castAbOf(c, sp), ownAb = ab && (sp.castAb || ab !== c.castAb) ? ab : null;
   const note = scrollOf(c, sp) ? scrollNote(c, sp) : null;
   const head = (
     <span className="col" style={{ opacity: (lvl > 0 && !usable) || why ? 0.45 : 1 }}>
@@ -409,7 +411,7 @@ function SpellRow({ sp, picking, setPicking, onEdit }: { sp: Spell; picking: boo
       <span className="muted">{[sp.time, sp.range].filter((x) => x).join(' · ')}</span>
       {(sp.dur || sp.comp) && <span className="muted">{[sp.dur, sp.comp].filter((x) => x).join(' · ')}</span>}
       {sp.dice && <span style={{ fontSize: 14, fontWeight: 700, marginTop: 2 }}>{sp.dice}</span>}
-      {sp.castAb && sp.dc === undefined && sp.atkB === undefined && <span className="muted">Casts with {sp.castAb.toUpperCase()}: save DC {spellSaveDcFor(c, sp)} · attack {fmt(spellAttackFor(c, sp)!)}</span>}
+      {ownAb && sp.dc === undefined && sp.atkB === undefined && <span className="muted">Casts with {ownAb.toUpperCase()}: save DC {spellSaveDcFor(c, sp)} · attack {fmt(spellAttackFor(c, sp)!)}</span>}
       {note && <span className="muted">{note}</span>}
       {(sp.dc !== undefined || sp.atkB !== undefined) && <span className="muted">{[sp.dc !== undefined && 'save DC ' + sp.dc, sp.atkB !== undefined && 'attack ' + fmt(sp.atkB)].filter(Boolean).join(' · ')}</span>}
     </span>
@@ -434,6 +436,7 @@ function SpellRow({ sp, picking, setPicking, onEdit }: { sp: Spell; picking: boo
       )}
       {fromItem && <ItemCastButtons sp={sp} onCast={afterCast} />}
       {!fromItem && (lvl === 0 || usable) && frees.map((r) => <FreeCastButton key={r.id} sp={sp} r={r} onCast={afterCast} />)}
+      <AtWillButton sp={sp} onCast={afterCast} />
       {/* A Ritual spends no slot (PHB p.235); shown on every ritual row, prepared or not (simplification). */}
       {!fromItem && sp.ritual && (
         <button type="button" className="btn btn-sm toggle-btn" aria-label={'Cast ' + sp.name + ' as a Ritual, no slot'}
@@ -466,7 +469,7 @@ function SpellRow({ sp, picking, setPicking, onEdit }: { sp: Spell; picking: boo
     </div>
   );
 
-  const noSlots = !fromItem && lvl > 0 && !frees.some((r) => r.count > 0) && !first && !pact && !souls.length && usable;
+  const noSlots = !fromItem && !sp.atWill && lvl > 0 && !frees.some((r) => r.count > 0) && !first && !pact && !souls.length && usable;
   return (
     <EntryRow id={'spell-' + sp.id} name={sp.name} before={before} head={head} side={side}
       body={sp.desc || sourceLabel(c, sp) ? <>
