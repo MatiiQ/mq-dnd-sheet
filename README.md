@@ -214,7 +214,7 @@ npm run dev
 | `npm run pack` | Builds the private PHB data pack from `reference/`. See below. |
 | `npm run audit-catalog` | Rebuilds the PHB pack, then checks the catalog against the SRD text, `reference/` and the app's code. Needs `reference/` and `resources/srd/srd.txt`, and fails without them. |
 | `npm run check-phb` | Builds the app, then fails if `dist/` or any tracked file contains Player's Handbook text. See below. |
-| `npm run hooks` | Once per clone: points git at `scripts/hooks/`, so the pre-push hook runs `audit-catalog` (when `reference/` exists) and `check-phb` before every push. |
+| `npm run hooks` | Once per clone: points git at `scripts/hooks/`, so the pre-push hook runs the version check (see Deploy), `audit-catalog` (when `reference/` exists) and `check-phb` before every push. |
 
 Stack: React 19, Vite 8, TypeScript 7, Vitest 5. The only other runtime dependency is `@fontsource`
 (Fraunces and Figtree, bundled so they work offline).
@@ -234,6 +234,10 @@ Stack: React 19, Vite 8, TypeScript 7, Vitest 5. The only other runtime dependen
 
 `.github/workflows/deploy.yml` runs the tests, builds, and publishes to GitHub Pages on every push to `main`.
 One-time setup: in the GitHub repo, Settings › Pages › Source: **GitHub Actions**.
+
+Every push to `main` needs a higher version in `package.json`, including docs-only and test-only pushes. Run
+`npm version <x.y.z> --no-git-tag-version`, then commit `package.json` and `package-lock.json`. The menu's About
+section shows this version. The check runs only in the pre-push hook, so `git push --no-verify` skips it.
 
 ## Rules data and the Player's Handbook
 
@@ -356,9 +360,10 @@ app with the SRD data and type the rest by hand.
   prints each hit and exits with an error, or prints `No PHB text found.` It needs `reference/build/check-phrases.json`,
   so run `npm run pack` first. Phrases that the SRD data or the app's own text also contain are skipped, so shared
   wording never blocks.
-- `npm run hooks` (once per clone) installs the pre-push hook. Before a push it runs the same check on `dist/`
-  and the tracked files, and also on **every commit being pushed**: its added lines, its message, and its file
-  names. Text added and later removed still counts, because it would stay public in the history. It also refuses
+- `npm run hooks` (once per clone) installs the pre-push hook. It runs the version check (see Deploy), then
+  `audit-catalog` (when `reference/` exists), then `check-phb`; any failure blocks the push. `check-phb` runs the same
+  check on `dist/` and the tracked files, and also on **every commit being pushed**: its added lines, its message, and
+  its file names. Text added and later removed still counts, because it would stay public in the history. It also refuses
   any file under `reference/`, `resources/` or `scripts/local/`, and any binary file other than the app icons.
 - On a clone without `reference/` the hook says the push is **unchecked** and lets it through. Push only from the
   machine that holds `reference/`.
@@ -430,4 +435,4 @@ A guard against publishing Player's Handbook text. It runs in three places: by h
    under `reference/`, `resources/` or `scripts/local/`, and any binary file other than the app icons.
 4. On a clone without `reference/` it prints that the push is **unchecked** and lets it through.
 
-The hook runs `audit-catalog` first (when `reference/` exists), then `check-phb`. Either one failing blocks the push.
+The hook runs the version check first, then `audit-catalog` (when `reference/` exists), then `check-phb`. Any one failing blocks the push.

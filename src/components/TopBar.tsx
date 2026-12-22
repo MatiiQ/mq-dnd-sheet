@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { version } from '../../package.json';
 import { resetCatalog } from '../catalog/load';
 import { packSummary, parsePackFile } from '../catalog/pack';
 import { deletePack, getPack, putPack } from '../catalog/pack-db';
@@ -353,6 +354,7 @@ function Menu({ store, onClose, onSwitched, onRest, onLevelUp, onUndoLevel, onCh
         <PhbData />
 
         <span className="label">About</span>
+        <span className="small">Version {version}</span>
         <span className="small">
           Rules data: System Reference Document {SRD_VERSION}. This work includes material from the System Reference Document 5.2.1
           (“SRD 5.2.1”) by Wizards of the Coast LLC, available at <a href="https://www.dndbeyond.com/srd">https://www.dndbeyond.com/srd</a>.

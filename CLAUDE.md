@@ -24,7 +24,7 @@ npm run srd      # rebuild src/data/srd/*.json and src/catalog/names.ts from the
 npm run pack     # build reference/build/phb-pack.json (PHB, Arcana Unleashed, DMG, Heroes of Faerûn, Bolo: HomeBrew, Tasha, AAG, MPMM and Xanathar data for the device) and the check phrases, from reference/
 npm run audit-catalog  # rebuild the pack, then catalog against the SRD text, reference/ and the app's code; fails on a missing input, a discrepancy not in reference/audit-known.json, a known one whose note changed or that is gone, or a changed grant hash
 npm run check-phb  # build, then fail if dist/ or a tracked file holds PHB description text (needs reference/ and npm run pack)
-npm run hooks    # once per clone: install the pre-push hook that runs audit-catalog (when reference/ exists) and check-phb on every pushed commit
+npm run hooks    # once per clone: install the pre-push hook: it checks that a push to main raises the version, then runs audit-catalog (when reference/ exists) and check-phb on every pushed commit
 ```
 
 ### Catalog audit
@@ -47,7 +47,7 @@ npm run hooks    # once per clone: install the pre-push hook that runs audit-cat
 | `pack/` | `npm run pack`: `reference/` → `reference/build/phb-pack.json`. `reference.ts` holds `buildReference`, which the pack and the audit both use |
 | `audit/` | the catalog audit above |
 | `lib/` | helpers shared by `srd/` and `pack/` (overlays, text, writers) |
-| `check-phb.ts`, `hooks/pre-push` | the book-text leak check and the push hook |
+| `check-version.ts`, `check-phb.ts`, `hooks/pre-push` | the version check, the book-text leak check and the push hook |
 | `sw-source.ts` | service worker source, written to `dist/sw.js` by `vite.config.ts` |
 | `local/` | gitignored PHB-side tests that need `reference/`; they don't exist in CI or on a clone without it, so a green CI says nothing about them |
 
@@ -97,7 +97,7 @@ Toolchain: Node 22+ (CI uses 22), React 19, Vite 8, TypeScript 7, Vitest 5. The 
 
 ## Deploy
 
-Every push to `main` runs `.github/workflows/deploy.yml` (test → build → deploy-pages). Push only from the machine that holds `reference/`: the pre-push hook (`npm run hooks`) checks every pushed commit for PHB text, and on a clone without `reference/` it lets the push through unchecked. Pages source is "GitHub Actions". Vite uses `base: './'`, so the build works under any repo path. Installed Home Screen apps get the new version on their next online launch.
+Every push to `main` runs `.github/workflows/deploy.yml` (test → build → deploy-pages). Every push to `main` needs a higher version in `package.json`, committed (`npm version <x.y.z> --no-git-tag-version`), including docs-only and test-only pushes. The check runs only in the hook, so `git push --no-verify` skips it. Push only from the machine that holds `reference/`: the pre-push hook (`npm run hooks`) checks every pushed commit for PHB text, and on a clone without `reference/` it lets the push through unchecked. Pages source is "GitHub Actions". Vite uses `base: './'`, so the build works under any repo path. Installed Home Screen apps get the new version on their next online launch.
 
 ## App architecture (`src/`)
 
