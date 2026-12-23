@@ -82,6 +82,8 @@ export interface TraitEntry extends EntryBase { kind: 'trait'; species: string; 
 // primary: the primary abilities, ',' all of them, '|' any one ('str|dex'), for the multiclass prerequisite (PHB p.44).
 // tools: a name list, or a choice over a tool group. multi: what a later class gives (PHB p.44 and each class's
 // "As a Multiclass Character"). equipA/gpA/gpB: starting equipment as on a background.
+// replaces (also on a feature): the kinds of own spell the class replaces on each of its levels: 'cantrip', 'spell' or
+// 'cantrip,spell'. On a feature: the one that gives a subclass its Spellcasting. Never on a grant: a sheet would store it.
 export interface ClassEntry extends EntryBase {
   kind: 'class'; hd: number; saves: string; skills: ChoiceSpec; armor: string; weapons: string; tools?: string | ChoiceSpec;
   castAb?: Ability; slots?: number[][]; pact?: boolean; cantrips?: string; prepared?: string;
@@ -93,13 +95,14 @@ export interface ClassEntry extends EntryBase {
   // The class's spell list when its book brings one: a comma list of spell ids. mergeCatalog adds the class to each
   // spell's `classes`.
   spellList?: string;
+  replaces?: string;
 }
 export interface SubclassEntry extends EntryBase { kind: 'subclass'; cls: string }
 // again: later levels at which the same feature is gained again, as a comma list ('8,12,16').
 // of: an option a pool offers (Eldritch Invocations, Maneuvers, Metamagic, AU's Arcane Shot options and Vestige domains, Tasha's runes), added as its own feature; prereq and repeat as on a feat.
 // makes: the feature makes a creature (Primal Companion) or a form (Wild Shape) without a spell.
 // optional: a class's own feature that no level gives; the player adds it from the Add a feature picker (Tasha's optional class features).
-export interface FeatureEntry extends EntryBase { kind: 'feature'; cls: string; sub?: string; lvl: number; again?: string; of?: (typeof OPTION_KINDS)[number]; prereq?: string; repeat?: boolean; makes?: 'pet' | 'form'; optional?: true; grants: Spec[] }
+export interface FeatureEntry extends EntryBase { kind: 'feature'; cls: string; sub?: string; lvl: number; again?: string; of?: (typeof OPTION_KINDS)[number]; prereq?: string; repeat?: boolean; makes?: 'pet' | 'form'; optional?: true; replaces?: string; grants: Spec[] }
 export interface ProfEntry extends EntryBase { kind: 'prof'; cat: 'armor' | 'weapon' | 'tool' | 'language' }
 export interface RuleEntry extends EntryBase { kind: 'rule'; cat: 'action' | 'sense' | 'condition' | 'property' | 'mastery' }
 export type Entry = SpellEntry | ItemEntry | FeatEntry | BackgroundEntry | SpeciesEntry | TraitEntry | ClassEntry | SubclassEntry | FeatureEntry | ProfEntry | RuleEntry;
@@ -112,7 +115,11 @@ export type Spec = GrantSpec | ChoiceSpec;
 // the option group's label for a choice with options, the picked value for a pool.
 // swapOn (feature: pools only): on level-up the player may replace one known option, each time the choice grows ('pick':
 // Arcane Shot, AU p.13; maneuvers, PHB p.93) or each time the class gains a level ('level': invocations PHB p.153, Metamagic PHB p.141).
-export interface ChoiceSpec { kind: 'choice'; id: string; name: string; pick: number; pickAt?: string; orExpert?: boolean; repeat?: boolean; options?: GrantSpec[]; pool?: string; ifPick?: string; swapOn?: 'pick' | 'level' }
+// replaceOn (spell: pools only, as are the next two): on a level-up one spell of this choice may be replaced: on any
+// character level, or on a level of the feature's class.
+// classCantrip: a cantrip picked here counts among "your cantrips" when the class replaces one (SRD 5.2.1, Bard, Cleric and Druid).
+// listOf: the catalog id of the feat whose spell list this choice shares (Magic Connoisseur's Magic Initiate, AU p.37).
+export interface ChoiceSpec { kind: 'choice'; id: string; name: string; pick: number; pickAt?: string; orExpert?: boolean; repeat?: boolean; options?: GrantSpec[]; pool?: string; ifPick?: string; swapOn?: 'pick' | 'level'; replaceOn?: 'level' | 'class'; classCantrip?: true; listOf?: string }
 export type GrantKind = 'sense' | 'resource' | 'defense' | 'abil' | 'abilSet' | 'prof' | 'saveBonus' | 'checkBonus' | 'spell' | 'speed' | 'ac'
   | 'init' | 'hpLvl' | 'hpFlat' | 'size' | 'carryUp' | 'action' | 'xdmg' | 'attacks' | 'unarmed' | 'atkBonus' | 'dmgBonus' | 'lightExtra' | 'atkAbil'
   | 'casting' | 'crit' | 'spellAtk' | 'spellDc' | 'checkAdv' | 'aura' | 'tempHp' | 'lists' | 'prepLimit' | 'repick' | 'soulCast' | 'attune';
@@ -132,6 +139,7 @@ export interface GrantSpec {
   cat?: 'armor' | 'weapon' | 'tool' | 'language' | 'skill' | 'save' | 'expertise' | 'mastery' | 'half'; orExpert?: boolean;   // prof; orExpert: Expertise if already proficient
   spell?: string; always?: boolean; castAb?: string;                                // spell
   atWill?: boolean;                                                                 // spell: cast without a slot, any number of times (Armor of Shadows)
+  noSlot?: true;                                                                    // spell: cast only with its feature's uses (casts), never with a slot or as a Ritual; always its own row, never counted as known
   mode?: 'walk' | 'climb' | 'swim' | 'fly' | 'burrow'; hover?: boolean;             // speed
   floor?: boolean;                                                                  // speed: walk Speed at least val
   acMode?: 'bonus' | 'unarmored' | 'dexCap'; shieldOk?: boolean; armorOk?: boolean; // ac; dexCap: Medium armor's Dexterity cap; armorOk: an unarmored base that also competes with worn armor (MPMM p.26, Lizardfolk Natural Armor)
@@ -228,7 +236,7 @@ const GRANTS: Record<GrantKind, Record<string, [Check, boolean]>> = {
   aura: { range: [value, true], note: [str, false], incap: [bool, false] },
   // Temporary HP gained when the effect switches on (Potion of Heroism); note: what else rides on it, shown in Active effects.
   tempHp: { val: [value, true], note: [str, false] },
-  spell: { spell: [str, true], always: [bool, false], atWill: [bool, false], castAb: [or(ability, ref), false], dc: [value, false], atkB: [value, false], chg: [whole(1, 50), false], chgMax: [whole(1, 50), false], castLvl: [whole(1, 9), false], slotLvl: [whole(1, 9), false] },
+  spell: { spell: [str, true], always: [bool, false], atWill: [bool, false], noSlot: [oneOf(true), false], castAb: [or(ability, ref), false], dc: [value, false], atkB: [value, false], chg: [whole(1, 50), false], chgMax: [whole(1, 50), false], castLvl: [whole(1, 9), false], slotLvl: [whole(1, 9), false] },
   speed: { mode: [oneOf('walk', 'climb', 'swim', 'fly', 'burrow'), true], val: [or(value, oneOf('walk', 'walk2')), true], hover: [bool, false], floor: [bool, false] },
   ac: { acMode: [oneOf('bonus', 'unarmored', 'dexCap'), true], val: [value, false], ab: [or(ability, ref), false], shieldOk: [bool, false], armorOk: [bool, false] },
   init: { val: [value, true] },
@@ -314,6 +322,7 @@ const PREREQ_TERM = /^(lvl>=\d+|(str|dex|con|int|wis|cha)(\|(str|dex|con|int|wis
 const stdArray: Check = (v) => isObj(v) && Object.keys(v).length === 6 && ABILITY_KEYS.every((k) => k in v)
   && [...Object.values(v)].sort((a, b) => Number(b) - Number(a)).every((n, i) => n === SCHEMA_STANDARD_ARRAY[i]);
 const slotRows: Check = (v) => Array.isArray(v) && (v.length === 0 || (v.length === 20 && v.every((r) => Array.isArray(r) && r.length === 9 && r.every(whole(0, 9)))));
+const REPLACES = oneOf('cantrip', 'spell', 'cantrip,spell');
 const FIELDS: Record<Kind, Record<string, [Check, boolean]>> = {
   spell: SPELL,
   item: ITEM,
@@ -327,10 +336,10 @@ const FIELDS: Record<Kind, Record<string, [Check, boolean]>> = {
     primary: [(v) => typeof v === 'string' && /^(str|dex|con|int|wis|cha)([,|](str|dex|con|int|wis|cha))*$/.test(v) && !(v.includes(',') && v.includes('|')), false],
     multi: [(v) => typeof v === 'object' && v !== null && !Array.isArray(v), false], equipA: [str, false], gpA: [whole(0, 99999), false], gpB: [whole(0, 99999), false],
     blurb: [str, false], likes: [str, false], complexity: [str, false], stdArray: [stdArray, false],
-    spellList: [(v) => typeof v === 'string' && /^spell\/[a-z0-9-]+(,spell\/[a-z0-9-]+)*$/.test(v), false]
+    spellList: [(v) => typeof v === 'string' && /^spell\/[a-z0-9-]+(,spell\/[a-z0-9-]+)*$/.test(v), false], replaces: [REPLACES, false]
   },
   subclass: { cls: [str, true] },
-  feature: { cls: [str, true], sub: [str, false], lvl: [whole(1, 20), true], again: [str, false], of: [oneOf(...OPTION_KINDS), false], prereq: [str, false], repeat: [bool, false], makes: [oneOf('pet', 'form'), false], optional: [oneOf(true), false] },
+  feature: { cls: [str, true], sub: [str, false], lvl: [whole(1, 20), true], again: [str, false], of: [oneOf(...OPTION_KINDS), false], prereq: [str, false], repeat: [bool, false], makes: [oneOf('pet', 'form'), false], optional: [oneOf(true), false], replaces: [REPLACES, false] },
   prof: { cat: [oneOf('armor', 'weapon', 'tool', 'language'), true] },
   rule: { cat: [oneOf('action', 'sense', 'condition', 'property', 'mastery'), true] }
 };
@@ -378,8 +387,10 @@ function checkGrant(g: unknown, e: Record<string, unknown>, where: string, errs:
 }
 
 function checkChoice(c: Record<string, unknown>, e: Record<string, unknown>, where: string, errs: string[]) {
-  checkFields(c, { id: [str, true], name: [str, true], pick: [whole(1, 99), true], pickAt: [value, false], orExpert: [bool, false], repeat: [bool, false], pool: [(v) => typeof v === 'string' && /^[a-z]+:.+$/.test(v), false], ifPick: [str, false], swapOn: [oneOf('pick', 'level'), false] }, where, errs);
+  checkFields(c, { id: [str, true], name: [str, true], pick: [whole(1, 99), true], pickAt: [value, false], orExpert: [bool, false], repeat: [bool, false], pool: [(v) => typeof v === 'string' && /^[a-z]+:.+$/.test(v), false], ifPick: [str, false], swapOn: [oneOf('pick', 'level'), false],
+    replaceOn: [oneOf('level', 'class'), false], classCantrip: [oneOf(true), false], listOf: [str, false] }, where, errs);
   if (c.swapOn !== undefined && !(typeof c.pool === 'string' && c.pool.startsWith('feature:'))) errs.push(`${where}: swapOn is only for feature: pools`);
+  for (const k of ['replaceOn', 'classCantrip', 'listOf']) if (c[k] !== undefined && !(typeof c.pool === 'string' && c.pool.startsWith('spell:'))) errs.push(`${where}: ${k} is only for spell: pools`);
   if (c.options === undefined && c.pool === undefined) errs.push(`${where}: needs options or a pool`);
   if (c.options !== undefined) {
     if (!Array.isArray(c.options)) errs.push(`${where}: options is not a list`);

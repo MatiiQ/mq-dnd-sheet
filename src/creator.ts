@@ -3,14 +3,15 @@
 // result are the same function. Answers name catalog ids and step keys only, never a generated id, so they replay on a
 // fresh sheet. The draft (the answers and the step) lives in its own key, never in a character or the backup.
 import { entryOn, onlyBooks, type Books } from './catalog/books';
-import { addFromCatalog, addPackage, choicesOf, validPicks } from './catalog/copy';
+import { addFromCatalog, addPackage, choicesOf, titled, validPicks, type PoolOption } from './catalog/copy';
 import { buildChoices, choiceKey, choiceStepReady, choiceSteps, type ChoiceStep, type FlowAnswers } from './catalog/flow';
 import { entriesOf, type Catalog } from './catalog/merge';
+import { applyRepick, LATER, repickOptions, repicksOf } from './catalog/repick';
 import type { ClassEntry, Entry } from './catalog/schema';
 import { isObj, SCHEMA_STANDARD_ARRAY } from './catalog/schema';
 import { applyLevel, emptyCharacter, levelPlan, levelScreens, withLevel, type ClassPick, type LevelAnswers, type LevelScreenSpec, type Plan, type Step } from './levelup';
 import type { StepperStage } from './components/ui';
-import { abilityName, DICE, maxOf, newId, skillLevel } from './logic';
+import { abilityName, DICE, maxOf, newId, skillLevel, SKILLS, withoutKeys } from './logic';
 import type { Ability, Character, Die } from './types';
 
 export const DRAFT_KEY = 'dnd-draft', DRAFT_VERSION = 1;
@@ -28,6 +29,7 @@ export interface CreatorAnswers {
   firstDone?: boolean;                                                // an older draft's flag; still accepted, never written
   passed?: string[];                                                  // screen keys moved past with Next (the Stepper's ticks)
   levels: { pick: { cls: string } | { name: string; hd: Die }; ans: LevelAnswers }[];  // levels[0] is level 2
+  hexPicks?: Record<string, string>;                                  // '<hex catalog id>#<copy>' → a spell id, a skill key or LATER; kept apart from the levels
   books?: Books;                                                      // Character.books: only what differs from the defaults
 }
 // step: the key of the screen the creator was on ('origin/background', 'level/3/features').
@@ -211,6 +213,42 @@ export function setFirst(a: CreatorAnswers, f: (ans: LevelAnswers) => LevelAnswe
   return reshapes(a.first, first) ? { ...dropLevelTicks(a, 2), first, levels: [] } : { ...a, first };
 }
 
+// ---- Hex picks ----
+
+// A pick of a hex the finished character has (a `repick` grant), asked once, after the last level: at the level that gave
+// the hex only that level's slots would count. value: only an answer that still fits.
+export interface CreatorHex { key: string; name: string; desc: string; options: PoolOption[]; value?: string }
+export function setHexPick(a: CreatorAnswers, key: string, v: string | undefined): CreatorAnswers {
+  const { [key]: _old, ...rest } = a.hexPicks ?? {};
+  return { ...a, hexPicks: v ? { ...rest, [key]: v } : rest };
+}
+// Removes the answers that no longer fit any of the hexes (replaySteps). dropped: their names, 'Shield (Ward)'. cat names
+// them, so it is the one with every book. The same answers when all fit.
+export function dropHexPicks(a: CreatorAnswers, cat: Catalog, hexes: CreatorHex[]): { a: CreatorAnswers; dropped: string[] } {
+  const picks = Object.entries(a.hexPicks ?? {}), bad = picks.filter(([k, v]) => hexes.find((h) => h.key === k)?.value !== v);
+  if (!bad.length) return { a, dropped: [] };
+  const name = (id: string) => cat.byId.get(id)?.name ?? SKILLS.find(([k]) => k === id)?.[1] ?? titled(id.split('/').at(-1)!);
+  return { a: { ...a, hexPicks: Object.fromEntries(picks.filter((x) => !bad.includes(x))) }, dropped: bad.filter(([, v]) => v !== LATER).map(([k, v]) => `${name(v)} (${name(k.split('#')[0])})`) };
+}
+// The open picks of a character in sheet order, each answer that fits applied, so a later hex doesn't offer it. A new
+// character starts rested, so the pick isn't locked.
+function pickHexes(c0: Character, cat: Catalog, a: CreatorAnswers): { c: Character; hexes: CreatorHex[] } {
+  let c = c0;
+  const hexes: CreatorHex[] = [], copies = new Map<string, number>();
+  for (const f of c0.feats) {
+    const r = repicksOf(c).find((x) => x.featureId === f.id);
+    if (!r || !f.cid) continue;
+    const n = (copies.get(f.cid) ?? 0) + 1, key = `${f.cid}#${n}`, v = a.hexPicks?.[key];
+    copies.set(f.cid, n);
+    const options = repickOptions(cat, c, r).filter((o) => !o.taken), fits = v === LATER || options.some((o) => o.value === v);
+    hexes.push({ key, name: f.name, desc: f.desc, options, ...(fits ? { value: v } : {}) });
+    if (!fits || v === LATER) continue;
+    c = applyRepick(c, cat, r, v!);
+    c = { ...c, feats: c.feats.map((x) => (x.id === f.id ? withoutKeys(x, ['locked']) : x)) };
+  }
+  return { c, hexes };
+}
+
 // ---- Books ----
 
 // The classes picked so far, as catalog ids.
@@ -359,6 +397,7 @@ export interface ReplaySteps {
   originFor: { background: Character; species: Character; full: Character };
   failed: { background?: string; species?: string; languages?: string };
   levels: LevelWork[];
+  hexes?: CreatorHex[];   // only when every level up to the starting level is replayed
 }
 // The creator never asks a swap (it builds from nothing, so nothing needs replacing), nor the class skills at level 1
 // (the origin screens ask them).
@@ -366,7 +405,7 @@ const SKIP = (n: number) => (s: Step) => s.kind === 'swap' || (n === 1 && s.key 
 // A level's answers and class: level 1 is a.first with a.cls, level n ≥ 2 is a.levels[n − 2] (or its default).
 const levelAt = (a: CreatorAnswers, n: number) => (n === 1 ? { pick: { cls: a.cls } as CreatorAnswers['levels'][number]['pick'], ans: a.first } : a.levels[n - 2] ?? defaultLevel(a, n - 2));
 function levelWork(cat: Catalog, before: Character, pick: ClassPick, ans: LevelAnswers, n: number): LevelWork | null {
-  const plan = levelPlan(before, pick, cat, ans);
+  const plan = levelPlan(before, pick, cat, ans, { respell: false });
   if (!plan) return null;
   const raised = withLevel(before, pick, cat).c;
   return { plan, raised, screens: levelScreens(raised, plan, cat, ans, { review: false, skip: SKIP(n) }) };
@@ -376,7 +415,8 @@ export function replaySteps(cat: Catalog, a: CreatorAnswers, opts: { fill?: bool
   const o = replayOrigin(cat, a, opts);
   const dropped = [...o.dropped], before: Character[] = [], levels: LevelWork[] = [];
   let c = o.c;
-  const done = (): ReplaySteps => ({ before, c, dropped, originFor: o.originFor, failed: o.failed, levels });
+  let hexes: CreatorHex[] | undefined, whole = true;
+  const done = (): ReplaySteps => ({ before, c, dropped, originFor: o.originFor, failed: o.failed, levels, ...(hexes ? { hexes } : {}) });
   const cls = cat.byId.get(a.cls);
   if (cls?.kind !== 'class') return done();
   // Level 1: the class skill flow comes from `skills`, minus skills the origin already gives.
@@ -392,7 +432,7 @@ export function replaySteps(cat: Catalog, a: CreatorAnswers, opts: { fill?: bool
   const flows = Object.fromEntries(Object.entries(firstAns.flows).filter(([k]) => k !== 'profs' && k !== 'profs/skills'));
   const first: LevelAnswers = { ...firstAns, flows: { ...flows, 'profs/skills': { '': { picks: { skills: a.skills.filter((k) => !held.includes(k)) }, counted: {}, links: {} } } } };
   try {
-    const plan = levelPlan(c, { cls: a.cls }, cat, first);
+    const plan = levelPlan(c, { cls: a.cls }, cat, first, { respell: false });
     if (!plan) throw new Error('no level to gain');
     c = applyLevel(c, plan, first, cat, { noLinks: true }).c;
   } catch (err) {
@@ -410,18 +450,20 @@ export function replaySteps(cat: Catalog, a: CreatorAnswers, opts: { fill?: bool
     if (opts.fill) {
       w = levelWork(cat, c, L.pick as ClassPick, ans, n);
       if (w) levels[n - 1] = w;
-      if (!workReady(w)) break;
+      if (!workReady(w)) { whole = false; break; }
     }
     try {
-      const plan = w?.plan ?? levelPlan(c, L.pick as ClassPick, cat, ans);
+      const plan = w?.plan ?? levelPlan(c, L.pick as ClassPick, cat, ans, { respell: false });
       if (!plan) throw new Error('no level to gain');
       c = applyLevel(c, plan, ans, cat, { noLinks: true }).c;
       if (n < start) before.push(c);
     } catch (err) {
       for (let j = i; j < a.levels.length && j + 2 <= start; j++) dropped.push('Level ' + (j + 2) + (j === i ? ': ' + errText(err) : ': after a level that no longer fits'));
+      whole = false;
       break;
     }
   }
+  if (whole && a.levels.length >= start - 1) ({ c, hexes } = pickHexes(c, cat, a));
   return done();
 }
 
@@ -442,7 +484,8 @@ export type StageId = 'class' | 'origin' | 'abilities' | 'equipment' | 'details'
 export type ScreenBody =
   | { kind: 'class' | 'start' | 'background' | 'species' | 'languages' | 'skills' | 'scores' | 'bonus' | 'equipment' | 'details' | 'summary' }
   | { kind: 'origin-choice'; source: 'bg' | 'sp'; step: ChoiceStep; c: Character }
-  | { kind: 'level'; n: number; c: Character; plan: Plan; screen: LevelScreenSpec; before: Character };
+  | { kind: 'level'; n: number; c: Character; plan: Plan; screen: LevelScreenSpec; before: Character }
+  | { kind: 'hex'; hex: CreatorHex };
 export interface Screen { stage: StageId; key: string; title: string; ready: boolean; missing?: string; body: ScreenBody }
 export interface Stage { id: StageId; title: string; listed: boolean; done: boolean }
 
@@ -539,6 +582,9 @@ export function creatorScreens(cat: Catalog, a: CreatorAnswers, opts: { fill?: b
         waiting ? not('Open this level to choose its class') : { ready: spec.ready, ...(spec.missing ? { missing: spec.missing } : {}) });
     }
   }
+  // The hex picks, in the last level's stage.
+  if (r.hexes && screens.every((x) => x.ready)) for (const hex of r.hexes)
+    push(`level/${start}`, `level/${start}/repick:${hex.key}`, hex.name, { kind: 'hex', hex }, hex.value || !hex.options.length ? READY : not('Choose one, or Choose later'));
   push('summary', 'summary', 'Summary', { kind: 'summary' }, READY);
   return finish();
 }
@@ -664,6 +710,9 @@ export function readDraft(): { draft: Draft | null; notice?: string } {
     const vals = ORDER.map((k) => answers.scores[k]);
     answers = vals.every((v) => v !== undefined && v >= 3 && v <= 18) ? { ...answers, rolled: vals as number[] } : { ...answers, scores: {} };
   }
+  // A damaged hex pick goes, never the draft.
+  const { hexPicks, ...others } = answers as CreatorAnswers & { hexPicks?: unknown };
+  if (hexPicks !== undefined) answers = isObj(hexPicks) ? { ...others, hexPicks: Object.fromEntries(Object.entries(hexPicks).filter((x): x is [string, string] => typeof x[1] === 'string')) } : others;
   return { draft: { v: DRAFT_VERSION, step, answers } };
 }
 export function writeDraft(d: Draft): boolean {

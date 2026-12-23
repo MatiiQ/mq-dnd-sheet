@@ -4,6 +4,7 @@ import {
   showCompanions, spellOf, summon, summonCopies
 } from '../creatures';
 import { sourceLabel, sourceOf, srcKindOfLink } from '../links';
+import { castText } from '../castText';
 import { castRitual, CONDITIONS, newId } from '../logic';
 import { useSheet, type FormState } from '../sheet';
 import type { Character, Creature, CreatureAttack, Spell } from '../types';
@@ -118,7 +119,7 @@ export function saveCreature(c: Character, d: CreatureDraft, n = 1, lvl?: number
 
 // A pet's card: HP and the Damage / Heal buttons while it is out; tap the name for the rest.
 function PetCard({ k }: { k: Creature }) {
-  const { c, update, reveal, setForm } = useSheet();
+  const { c, update, reveal, setForm, say } = useSheet();
   const [open, setOpen] = useState(false);
   const [amt, setAmt] = useState(0);
   const out = k.on && !k.away;
@@ -131,6 +132,7 @@ function PetCard({ k }: { k: Creature }) {
     const r = castRitual(c, sp!);
     if (r === null) return;
     update({ ...r, creatures: summon({ ...c, ...r }, [k.id], sp!.lvl).creatures });
+    say?.(castText({ ...c, ...r }, sp!, { by: 'ritual' }));
   };
   return (
     <div id={'creature-' + k.id} className={'well col gap-6 pet-card' + (k.on ? '' : ' inactive')}>

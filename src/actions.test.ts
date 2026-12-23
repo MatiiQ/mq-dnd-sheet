@@ -715,3 +715,11 @@ describe('masteryText', () => {
   });
 });
 
+
+it('a spell cast only with a feature’s uses is listed under Other, even without numbers', () => {
+  const s = (p: object) => ({ id: 's1', name: 'Mask', lvl: 1, time: 'Action', range: 'Self', always: true, ...p });
+  const of = (p: object) => spellActions({ ...blankCharacter(), spells: [s(p)] });
+  expect(of({ noSlot: true })).toMatchObject([{ spellId: 's1', group: 'other', econ: 'action', dice: '' }]);
+  expect(of({})).toEqual([]);
+  expect(of({ noSlot: true, save: 'wis' })).toMatchObject([{ group: 'save' }]);
+});

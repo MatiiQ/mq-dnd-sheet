@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { blankCharacter, druidSample } from './defaults';
-import { soulCast, soulLevels, undoHp, castFromItem, castFromScroll, maxHpOf, castLevelOf, itemOfSpell, longRest, normalize, scrollNote, setConc, toggleEffect, walkSpeed, MULTICLASS_SLOTS, casterLevel, pactFor, slotsFor, pactLeft, spellForRow, saveDc, castFree, refundFree, castRitual, freeCastsOf, ownFreeCasts, setOwnFreeCast, spellAttackFor, spellSaveDcFor, removeRef, modeSpeed, castSpell, concAfterEdit, addGrants, preparedCount, prepLimitOf, setExhaustion, sortSpells, spellAttack, spellAttackParts, spellDcParts, spellSaveDC, toggleCondition, castAtWill, attuneSlots, untrainedArmor, effScore, armorClass } from './logic';
+import { soulCast, soulLevels, undoHp, castFromItem, castFromScroll, maxHpOf, castLevelOf, itemOfSpell, longRest, normalize, scrollNote, setConc, toggleEffect, walkSpeed, MULTICLASS_SLOTS, casterLevel, pactFor, slotsFor, pactLeft, spellForRow, saveDc, castFree, refundFree, castRitual, freeCastsOf, ownFreeCasts, setOwnFreeCast, spellAttackFor, spellSaveDcFor, removeRef, modeSpeed, castSpell, concAfterEdit, addGrants, findUnlinked, preparedCount, prepLimitOf, setExhaustion, sortSpells, spellAttack, spellAttackParts, spellDcParts, spellSaveDC, toggleCondition, castAtWill, attuneSlots, untrainedArmor, effScore, armorClass } from './logic';
 import { migrate } from './migrate';
 import { applyPatch } from './storage';
-import { addFromCatalog } from './catalog/copy';
+import { addFromCatalog, poolOptions } from './catalog/copy';
+import { flowNodes, flowReview } from './catalog/flow';
 import { mergeCatalog } from './catalog/merge';
 import type { Entry } from './catalog/schema';
 import srdEntries from './data/srd/index';
 import { dropLinkOnly, effectCanTargetOther, inactiveReason } from './links';
-import { applyLevel, levelPlan, undoLevel } from './levelup';
+import { applyLevel, levelPlan, levelSpellOptions, undoLevel } from './levelup';
 import type { Character, Grant, Item, Spell } from './types';
 import { withClass, withClasses, make, sp, hm } from './test-fixtures';
 
@@ -739,5 +740,46 @@ describe('what a feature or an item changes about casting and attuning (SRD data
     const club = wear('item/thunderous-greatclub');
     expect(effScore(club, 'str')).toBe(10);
     expect(effScore({ ...club, attuneIds: [club.inv[0].id, '', ''] }, 'str')).toBe(20);
+  });
+});
+
+describe('a spell cast only with its feature’s uses', () => {
+  const charm = { id: 'feature/warlock/charm-of-masks', kind: 'feature', name: 'Charm of Masks', src: 'srd', desc: '', cls: 'warlock', lvl: 1, of: 'hex', grants: [
+    { id: 'g1', kind: 'resource', name: 'Charm of Masks', max: 'pb', recharge: 'long', casts: 'g2' },
+    { id: 'g2', kind: 'spell', name: 'Disguise Self', spell: 'spell/disguise-self', always: true, castAb: 'int', noSlot: true }] } as Entry;
+  const other = { id: 'feat/two-faces', kind: 'feat', name: 'Two Faces', src: 'srd', desc: '', cat: 'general', grants: [{ id: 'g1', kind: 'resource', name: 'Two Faces', max: '1', recharge: 'long', casts: 'spell/disguise-self' }] } as Entry;
+  const k = mergeCatalog([...srdEntries, charm, other], null), none = { picks: {}, counted: {}, links: {} };
+  const base = () => withClass({ ...blankCharacter(), usePrep: true, slotMax: [0, 2, 0, 0, 0, 0, 0, 0, 0, 0], pactMax: 1, pactLvl: 1 }, { clsId: 'class/warlock', lvl: 5, castAb: 'cha' });
+  const DS = k.byId.get('spell/disguise-self')!;
+  const flagged = (c: Character) => c.spells.find((s) => s.noSlot)!;
+  it('refuses a slot, the pact slot, a Ritual and a soul cast, and takes a free cast', () => {
+    const c0 = addFromCatalog(base(), k, charm, none);
+    const c = addGrants({ ...c0, hp: 20, maxHp: 20, feats: [...c0.feats, { id: 'so', g: 'class', name: 'Soul', desc: '', cid: 'feature/warlock/soul' }] }, 'feature:so', [{ spec: { id: 'g', kind: 'soulCast', name: 'Soul', val: '5' } }]);
+    const s = flagged(c), res = c.res.find((r) => r.casts === s.id)!;
+    expect(s).toMatchObject({ name: 'Disguise Self', always: true, castAb: 'int', noSlot: true });
+    expect([castSpell(c, s, 1), castSpell(c, s, 1, 'pact'), castRitual(c, { ...s, ritual: true }), soulLevels(c, s)]).toEqual([null, null, null, []]);
+    expect(soulLevels(c, { ...s, noSlot: undefined })).not.toEqual([]);
+    expect([res.name, res.count]).toEqual(['Charm of Masks', 3]);
+    expect(castFree(c, s, res.id)!.res!.find((r) => r.id === res.id)!.count).toBe(2);
+  });
+  it('a Disguise Self known before keeps its ability, preparation and slots, and no link is asked', () => {
+    let c = addFromCatalog(base(), k, DS, none);
+    c = { ...c, spells: c.spells.map((s) => ({ ...s, cls: 'c1', castAb: 'cha' as const })) };
+    expect(flowReview(k, c, flowNodes(k, c, charm, {}), {}).links).toEqual([]);
+    expect(flowReview(k, c, flowNodes(k, c, charm, {}), {}, { noLinks: true }).links).toEqual([]);
+    const both = addFromCatalog(c, k, charm, none);
+    expect(both.spells).toHaveLength(2);
+    expect(both.spells[0]).toEqual(c.spells[0]);
+    expect(castSpell(both, both.spells[0], 1)).not.toBeNull();
+  });
+  it('learning it after the charm works', () => {
+    const c = addFromCatalog(base(), k, charm, none);
+    expect(poolOptions(k, c, 'spell:list=sorcerer;lvl=1', {}).find((o) => o.value === DS.id)!.taken).toBeUndefined();
+    expect(levelSpellOptions(k, c, { key: 'p', kind: 'prepare', title: '', list: 'sorcerer', maxLvl: 1 }).map((e) => e.id)).toContain(DS.id);
+    expect(findUnlinked({ ...c, spells: c.spells.map((s) => ({ ...s, from: undefined })) }, 'spell', 'Disguise Self')).toBeNull();
+  });
+  it('another feature’s free cast never points at it', () => {
+    const c = addFromCatalog(addFromCatalog(base(), k, charm, none), k, other, none);
+    expect(c.res.find((r) => r.name === 'Two Faces')!.casts).toBeUndefined();
   });
 });

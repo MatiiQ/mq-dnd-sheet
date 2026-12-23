@@ -296,6 +296,7 @@
     ],
     "cantrips": "1:2,4:3,10:4",
     "prepared": "1:4,2:5,3:6,4:7,5:9,6:10,7:11,8:12,9:14,10:15,11:16,13:17,15:18,17:19,18:20,19:21,20:22",
+    "replaces": "cantrip,spell",
     "equipA": "item/leather-armor;item/dagger*2;item/musical-instrument;item/entertainers-pack",
     "blurb": "A performer whose music and words weave magic."
   },
@@ -547,6 +548,7 @@
     ],
     "cantrips": "1:3,4:4,10:5",
     "prepared": "1:4,2:5,3:6,4:7,5:9,6:10,7:11,8:12,9:14,10:15,11:16,13:17,15:18,17:19,18:20,19:21,20:22",
+    "replaces": "cantrip",
     "equipA": "item/chain-shirt;item/shield;item/mace;item/holy-symbol;item/priests-pack",
     "blurb": "A priest who channels divine power to heal and smite."
   },
@@ -799,6 +801,7 @@
     ],
     "cantrips": "1:2,4:3,10:4",
     "prepared": "1:4,2:5,3:6,4:7,5:9,6:10,7:11,8:12,9:14,10:15,11:16,13:17,15:18,17:19,18:20,19:21,20:22",
+    "replaces": "cantrip",
     "equipA": "item/leather-armor;item/shield;item/sickle;item/druidic-focus-wooden-staff;item/explorers-pack;item/herbalism-kit",
     "blurb": "A keeper of nature who shapes beasts and the elements."
   },
@@ -1653,6 +1656,7 @@
     ],
     "cantrips": "1:4,4:5,10:6",
     "prepared": "1:2,2:4,3:6,4:7,5:9,6:10,7:11,8:12,9:14,10:15,11:16,13:17,15:18,17:19,18:20,19:21,20:22",
+    "replaces": "cantrip,spell",
     "equipA": "item/spear;item/dagger*2;item/arcane-focus-crystal;item/dungeoneers-pack",
     "blurb": "A caster whose magic flows from an inborn power."
   },
@@ -1905,6 +1909,7 @@
     ],
     "cantrips": "1:2,4:3,10:4",
     "prepared": "1:2,2:3,3:4,4:5,5:6,6:7,7:8,8:9,9:10,11:11,13:12,15:13,17:14,19:15",
+    "replaces": "cantrip,spell",
     "equipA": "item/leather-armor;item/sickle;item/dagger*2;item/arcane-focus-orb;item/book;item/scholars-pack",
     "blurb": "A caster who gained magic through a pact with a patron."
   },
@@ -2804,7 +2809,9 @@
         "id": "md",
         "name": "Magical Discoveries",
         "pick": 2,
-        "pool": "spell:list=cleric|druid|wizard;lvl<=slot-bard"
+        "pool": "spell:list=cleric|druid|wizard;lvl<=slot-bard",
+        "replaceOn": "class",
+        "classCantrip": true
       },
       {
         "id": "g1",
@@ -3196,6 +3203,7 @@
         "name": "Thaumaturge cantrip",
         "pick": 1,
         "pool": "spell:list=cleric;lvl=0",
+        "classCantrip": true,
         "ifPick": "order=Thaumaturge"
       },
       {
@@ -4037,6 +4045,7 @@
         "name": "Magician cantrip",
         "pick": 1,
         "pool": "spell:list=druid;lvl=0",
+        "classCantrip": true,
         "ifPick": "order=Magician"
       },
       {
@@ -5366,6 +5375,7 @@
         "name": "Blessed Warrior cantrips",
         "pick": 2,
         "pool": "spell:list=cleric;lvl=0",
+        "replaceOn": "class",
         "ifPick": "how=blessed-warrior"
       },
       {
@@ -5895,6 +5905,7 @@
         "name": "Druidic Warrior cantrips",
         "pick": 2,
         "pool": "spell:list=druid;lvl=0",
+        "replaceOn": "class",
         "ifPick": "how=druidic-warrior"
       },
       {
@@ -8090,7 +8101,8 @@
         "id": "arc",
         "name": "Mystic Arcanum (level 6, then 7, 8, 9)",
         "pick": 1,
-        "pool": "spell:list=warlock;lvl=6|7|8|9"
+        "pool": "spell:list=warlock;lvl=6|7|8|9",
+        "replaceOn": "class"
       },
       {
         "id": "g1",

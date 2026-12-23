@@ -409,6 +409,22 @@ describe('class rows and level records', () => {
     expect(cleanLevel(rec({ added: ['feature:f1', 'bogus', 3, 'grant:g'] }), [A])!.added).toEqual(['feature:f1', 'grant:g']);
     expect(cleanLevel(rec({ picks: { 'feature:f/c': ['a', 3], bad: 'x' } }), [A])!.picks).toEqual({ 'feature:f/c': ['a'] });
   });
+  it('keeps the spells a level replaced, and drops only what is damaged', () => {
+    const full = { old: 'spell/a', new: 'spell/b', oldId: 's1', castAb: 'cha', always: true, from: 'feature:f',
+      was: { id: 's1', name: 'A', lvl: 1, time: 'Action', range: '', desc: 'Mine', cls: 'a', prep: false, parts: [{ label: 'Burst', fx: 'damage', dice: '1d6' }] },
+      free: { id: 'r1', name: 'A (free cast)' }, own: { name: 'Mine', count: 1, max: 2, recharge: 'long' } };
+    const of = (...respells: unknown[]) => cleanLevel(rec({ respells }), [A])!.respells;
+    expect(of(full, { ...full, linked: true })).toEqual([full, { ...full, linked: true }]);
+    const { oldId: _, ...noId } = full;
+    expect(cleanLevel(rec({ respells: [noId] }), [A])).toEqual(rec());
+    const { castAb: _c, was: _w, own: _o, ...rest } = full;
+    expect(of({ ...full, castAb: 'x', was: { id: 's1' }, own: { ...full.own, count: 'many' } })).toEqual([rest]);
+    // A bad field of the old spell goes, and its id is always the entry's.
+    expect(of({ ...full, was: { ...full.was, id: 'other', dmg: 5 } })).toEqual([full]);
+    expect(of({ ...full, extra: { a: 1 } }, 'x')).toEqual([full]);
+    for (const respells of ['x', []]) expect(cleanLevel(rec({ respells }), [A])).toEqual(rec());
+    expect('respells' in cleanLevel(rec(), [A])!).toBe(false);
+  });
   it('drops a record that names no row, or has no whole level', () => {
     expect(cleanLevel(rec({ cls: 'gone' }), [A])).toBeNull();
     expect(cleanLevel(rec({ n: 1.5 }), [A])).toBeNull();
@@ -639,4 +655,11 @@ it('keeps a whole soulCost of 1 or more and drops anything else', () => {
     expect('soulCost' in load(bad)).toBe(false);
     expect(load(bad).hp).toBe(5);
   }
+});
+
+it('a spell’s noSlot survives; a bad value goes and the spell stays', () => {
+  const of = (noSlot: unknown) => migrate({ ...blankCharacter(), spells: [{ id: 's', name: 'Mask', lvl: 1, time: '', range: '', always: true, noSlot }] }).spells[0];
+  expect(of(true)).toMatchObject({ name: 'Mask', noSlot: true });
+  expect(of('x')).toMatchObject({ name: 'Mask' });
+  expect(of('x')).not.toHaveProperty('noSlot');
 });

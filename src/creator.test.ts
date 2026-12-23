@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mergeCatalog } from './catalog/merge';
+import { LATER, repicksOf } from './catalog/repick';
 import srdEntries from './data/srd/index';
 import { ABILITY_KEYS, type ChoiceSpec, type ClassEntry, type Entry, type FeatureEntry, type GrantSpec } from './catalog/schema';
-import { creatorCatalog, createBlock, creatorScreens, dropLevelTicks, firstOpen, nextOpen, replayOrigin, replaySteps, setBooks, stepperModel, type Screen } from './creator';
+import { creatorCatalog, createBlock, creatorScreens, dropHexPicks, dropLevelTicks, setHexPick, firstOpen, nextOpen, replayOrigin, replaySteps, setBooks, stepperModel, type Screen } from './creator';
 import { applyRolled, arrayFill, assignScore, bonusMode, chooseClass, classArray, classTileText, clearDraft, DRAFT_KEY, dropLowest, ensureLevel, isAnswers, languageOptions, OLD_STEP_KEYS, parseTotals, pointsSpent, readDraft, replay, setBonusMode, setBonusPick, setFirst, setLevelAns, setLevelPick, setMethod, setStart, stageName, STANDARD_ARRAY, staleStep, toAnswerPick, toggleBonusThree, writeDraft, type CreatorAnswers } from './creator';
 import { isActive } from './links';
 import { effScore, maxHpOf, skillLevel } from './logic';
@@ -787,5 +788,112 @@ describe('no spell twice in one level (the creator)', () => {
     const r = replay(k, at('spell/goodberry'));
     expect(r.dropped).toEqual([]);
     expect(r.c.spells.map((s) => s.name).sort()).toEqual(['Cure Wounds', 'Goodberry', 'Guidance', 'Light']);
+  });
+});
+
+describe('hex picks in the creator', () => {
+  afterEach(() => localStorage.clear());
+  const slots = (srdEntries.find((e) => e.id === 'class/warlock') as ClassEntry).slots;
+  const spell = (n: string, l: number, p: object = {}): Entry => ({ id: 'spell/' + n.toLowerCase(), kind: 'spell', name: n, src: 'srd', desc: '', lvl: l, school: 'Abjuration', classes: 'hexer', time: 'Action', range: 'Self', ...p }) as Entry;
+  const hex = (s: string, name: string, pool: string, p: Partial<FeatureEntry> = {}) => feat('hexer', s, 1, { name, desc: 'About ' + name, of: 'hex', grants: [{ id: 'g1', kind: 'repick', name, pool, opens: pool.startsWith('skill') ? 'any' : 'long' }], ...p });
+  const GUARD = 'spell:school=abjuration;lvl>=1;lvl<=slot-hexer';
+  const giving = (id: string) => ({ id: 'g1', kind: 'spell', name: 'Buckler', spell: id, always: true } as GrantSpec);
+  const list: Entry[] = [...entries, { ...ranger, id: 'class/hexer', name: 'Hexer', slots }, spell('Buckler', 1), spell('Bulwark', 1), spell('Rampart', 3), spell('Fogwall', 1, { src: 'tce' }),
+    feat('hexer', 'hexes', 2, { grants: [{ kind: 'choice', id: 'hex', name: 'Hexes', pick: 2, pickAt: '2:2,5:3', pool: 'feature:of=hex' }] }),
+    hex('ward', 'Ward', GUARD), hex('ward-master', 'Ward Master', GUARD), hex('knack', 'Knack', 'skill:arcana|history|nature', { repeat: true }), hex('void', 'Void', 'spell:lvl=9'),
+    feat('hexer', 'gift', 4, { grants: [{ kind: 'choice', id: 'g', name: 'Gift', pick: 1, options: [{ id: 'o1', kind: 'prof', name: 'Dice', cat: 'tool', target: 'Dice' }, { ...giving('spell/buckler'), id: 'o2' }] }] }),
+    { id: 'species/shielded', kind: 'species', name: 'Shielded', src: 'srd', desc: '', sizes: 'medium', speed: 30 } as Entry,
+    { id: 'trait/shielded/born', kind: 'trait', name: 'Born', src: 'srd', desc: '', species: 'shielded', lvl: 1, grants: [giving('spell/buckler')] } as Entry];
+  const k = mergeCatalog(list, null);
+  const W = (x: string) => 'feature/hexer/' + x, WARD = W('ward') + '#1', MASTER = W('ward-master') + '#1', KNACK = W('knack');
+  const level = (n: number, hexes: [string, string], more: string, gift: string) => ({ pick: { cls: 'class/hexer' }, ans: { hp: { mode: 'fixed' as const, val: 6 }, spells: {}, flows: {
+    ...(n === 2 ? { [`feature:${W('hexes')}@2`]: flow({ hex: hexes.map(W) }) } : {}), ...(n === 4 ? { [`feature:${W('gift')}@4`]: flow({ g: [gift] }) } : {}), ...(n === 5 ? { [`grow:${W('hexes')}/hex@5`]: flow({ hex: [W(more)] }) } : {}) } } });
+  const hexer = (start: number, p: Partial<CreatorAnswers> = {}, hexes: [string, string] = ['ward', 'knack'], more = 'knack', gift = 'o1') => base({ cls: 'class/hexer', start, languages: ['Elvish', 'Dwarvish'], first: { flows: {}, spells: {} },
+    levels: Array.from({ length: start - 1 }, (_, i) => level(i + 2, hexes, more, gift)), ...p });
+  const all = (a: CreatorAnswers, c = k) => creatorScreens(c, a, { fill: true });
+  const hexesOf = (a: CreatorAnswers, c = k) => all(a, c).replay.hexes;
+  const offered = (a: CreatorAnswers, key: string, c = k) => hexesOf(a, c)!.find((h) => h.key === key)!.options.map((o) => o.label);
+  const screenOf = (a: CreatorAnswers, key: string) => all(a).screens.find((s) => s.key.endsWith('/repick:' + key));
+  const dropsOf = (a: CreatorAnswers, c = k) => dropHexPicks(a, k, hexesOf(a, c)!);
+
+  it('their screens come after the last level’s own and before Summary, in its stage', () => {
+    const s = all(hexer(5)).screens, keys = s.map((x) => x.key);
+    expect(keys.slice(-5)).toEqual([`level/5/grow:${W('hexes')}/hex@5/_/hex`, `level/5/repick:${WARD}`, `level/5/repick:${KNACK}#1`, `level/5/repick:${KNACK}#2`, 'summary']);
+    expect(s.filter((x) => x.body.kind === 'hex').map((x) => [x.stage, x.title])).toEqual([['level/5', 'Ward'], ['level/5', 'Knack'], ['level/5', 'Knack']]);
+  });
+  it('offers spells up to the final level’s slots, without what the character has or an earlier hex picked', () => {
+    expect(offered(hexer(2), WARD)).toEqual(['Buckler', 'Bulwark', 'Fogwall']);
+    expect(offered(hexer(5), WARD)).toEqual(['Buckler', 'Bulwark', 'Fogwall', 'Rampart']);
+    expect(offered(hexer(5, {}, undefined, undefined, 'o2'), WARD)).not.toContain('Buckler');
+    const two = hexer(2, { hexPicks: { [WARD]: 'spell/buckler' } }, ['ward', 'ward-master']);
+    expect(offered(two, MASTER)).toEqual(['Bulwark', 'Fogwall']);
+    expect(offered(hexer(5, { hexPicks: { [KNACK + '#1']: 'arcana' } }), KNACK + '#2')).toEqual(['History', 'Nature']);
+  });
+  it('is not ready until answered or left for later; nothing on offer is ready', () => {
+    const a = hexer(2);
+    expect(screenOf(a, WARD)).toMatchObject({ ready: false, missing: 'Choose one, or Choose later' });
+    for (const v of ['spell/buckler', LATER]) expect(screenOf(setHexPick(a, WARD, v), WARD)!.ready).toBe(true);
+    expect(screenOf(setHexPick(setHexPick(a, WARD, LATER), WARD, undefined), WARD)!.ready).toBe(false);
+    expect(screenOf(hexer(2, {}, ['void', 'knack']), W('void') + '#1')!.ready).toBe(true);
+  });
+  it('Create puts the picks on the sheet, unlocked, and replays the same', () => {
+    const a = hexer(5, { hexPicks: { [WARD]: 'spell/rampart', [KNACK + '#1']: LATER, [KNACK + '#2']: 'nature' } });
+    const { c, dropped } = replay(k, a);
+    expect(dropped).toEqual([]);
+    expect(repicksOf(c).map((r) => [r.name, r.open])).toEqual([['Rampart', true], [undefined, true], ['Nature', true]]);
+    expect(c.feats.some((f) => 'locked' in f)).toBe(false);
+    expect(c.spells).toMatchObject([{ name: 'Rampart', always: true }]);
+    expect(noIds(replay(k, a).c)).toEqual(noIds(c));
+    expect(noIds(replaySteps(k, a, { fill: true }).c)).toEqual(noIds(replaySteps(k, a).c));
+  });
+  it('drops and names an answer that no longer fits', () => {
+    const picks = { [WARD]: 'spell/buckler', [KNACK + '#1']: 'arcana' }, fits = hexer(2, { hexPicks: picks });
+    expect(dropsOf(fits)).toEqual({ a: fits, dropped: [] });
+    expect(dropsOf(hexer(2, { hexPicks: picks }, ['ward-master', 'knack']))).toMatchObject({ a: { hexPicks: { [KNACK + '#1']: 'arcana' } }, dropped: ['Buckler (Ward)'] });   // the hex is gone
+    expect(dropsOf(hexer(2, { hexPicks: { [WARD]: 'spell/rampart' } })).dropped).toEqual(['Rampart (Ward)']);   // a lower starting level
+    expect(dropsOf(hexer(5, { hexPicks: picks }, undefined, undefined, 'o2')).dropped).toEqual(['Buckler (Ward)']);   // a level gives it
+    expect(dropsOf(hexer(2, { hexPicks: picks, species: 'species/shielded' })).dropped).toEqual(['Buckler (Ward)']);
+    expect(dropsOf(hexer(2, { hexPicks: { ...picks, [KNACK + '#1']: 'nature' }, skills: ['stealth', 'nature'] })).dropped).toEqual(['Nature (Knack)']);
+    expect(dropsOf(hexer(2, { hexPicks: { [WARD]: 'spell/buckler', [MASTER]: 'spell/buckler' } }, ['ward', 'ward-master'])).dropped).toEqual(['Buckler (Ward Master)']);
+    const hidden = hexer(2, { hexPicks: { [WARD]: 'spell/fogwall' } });
+    expect(dropsOf(hidden, creatorCatalog(k, hidden)).dropped).toEqual(['Fogwall (Ward)']);
+  });
+  it('a dropped Choose later isn’t named', () => {
+    const x = dropsOf(hexer(2, { hexPicks: { [MASTER]: LATER } }));
+    expect(x).toMatchObject({ a: { hexPicks: {} }, dropped: [] });
+  });
+  it('are not worked out while a level is unanswered or missing', () => {
+    const a = hexer(5, { hexPicks: { [WARD]: 'spell/rampart' } });
+    const open = { ...a, levels: a.levels.map((L, i) => (i === 1 ? { ...L, ans: { flows: {}, spells: {} } } : L)) };
+    expect([hexesOf(open), hexesOf({ ...a, levels: a.levels.slice(0, 2) })]).toEqual([undefined, undefined]);
+  });
+  it('are not listed while an earlier screen is open, and keep their answers', () => {
+    const a = hexer(2, { languages: [], hexPicks: { [WARD]: 'spell/buckler' } });
+    expect(all(a).screens.some((s) => s.body.kind === 'hex')).toBe(false);
+    expect(dropsOf(a).a).toBe(a);
+  });
+  it('the draft keeps them; a damaged one goes, never the draft', () => {
+    const read = (hexPicks: unknown) => {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ v: 1, step: 'summary', answers: { ...hexer(2), ...(hexPicks === undefined ? {} : { hexPicks }) } }));
+      return readDraft().draft!.answers;
+    };
+    expect(read({ [WARD]: 'spell/buckler' }).hexPicks).toEqual({ [WARD]: 'spell/buckler' });
+    expect(read({ [WARD]: 'spell/buckler', [MASTER]: 3 }).hexPicks).toEqual({ [WARD]: 'spell/buckler' });
+    for (const bad of ['x', undefined, ['a']]) expect(read(bad)).not.toHaveProperty('hexPicks');
+  });
+});
+
+describe('a spell cast only with its uses, in the creator', () => {
+  const given = (id: string, from: Partial<GrantSpec> = {}): GrantSpec[] => [{ id: 'g1', kind: 'resource', name: id, max: '1', recharge: 'long', casts: 'g2' }, { id: 'g2', kind: 'spell', name: 'Mask', spell: 'spell/mask', always: true, ...from }];
+  const spell = { id: 'spell/mask', kind: 'spell', name: 'Mask', src: 'srd', desc: '', lvl: 1, school: 'x', classes: '', time: 'Action', range: 'Self' } as Entry;
+  const born = { id: 'trait/elf/born', kind: 'trait', name: 'Born', src: 'srd', desc: '', species: 'elf', grants: given('Born uses') };
+  // The trait at species level 1 comes before the class feature, at level 2 after it.
+  for (const lvl of [1, 2]) it(`and a species’s own Mask (trait at level ${lvl}) give two rows, each free cast on its own`, () => {
+    const k = mergeCatalog([...entries, spell, { ...born, lvl } as Entry, feat('ranger', 'charm', 1, { grants: given('Charm uses', { noSlot: true }) })], null);
+    const { c, dropped } = replay(k, base({ start: 2, levels: [{ pick: { cls: 'class/ranger' }, ans: { hp: { mode: 'fixed', val: 6 }, flows: {}, spells: {} } }] }));
+    expect(dropped).toEqual([]);
+    expect(c.spells).toHaveLength(2);
+    const of = (res: string) => c.spells.find((s) => s.id === c.res.find((r) => r.name === res)!.casts)!;
+    expect([!!of('Charm uses').noSlot, !!of('Born uses').noSlot]).toEqual([true, false]);
   });
 });

@@ -223,3 +223,9 @@ describe('custom entries', () => {
     expect(saved().spells[0]).toMatchObject({ name: 'Call Hound', makes: 'pet' });
   });
 });
+
+it('a companion card’s Ritual button says what was cast', () => {
+  renderSheet({ spells: [ff], creatures: [card({ from: 'spell:ff', srcName: 'Find Familiar', name: 'Owl' })] });
+  tap([...document.querySelectorAll('.pet-card button')].find((b) => b.textContent!.includes('Ritual')));
+  expect(document.querySelector('.cast-message')!.textContent).toBe('Find Familiar cast as a Ritual · no slot used');
+});

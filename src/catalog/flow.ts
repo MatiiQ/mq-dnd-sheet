@@ -49,13 +49,15 @@ export function flowReview(cat: Catalog, c: Character, nodes: FlowNode[], answer
       const kind = LINKABLE[spec.kind];
       const name = spec.kind === 'spell' ? grantSpellName(cat, spec) : spec.name;
       // An item's spell is cast from the item (its charges, its DC), so it is always its own row, never a link.
-      const found = kind && !(spec.kind === 'spell' && node.entry.kind === 'item') ? findUnlinked(c, kind, name) : null;
+      // So is one cast only with its feature's uses.
+      const ownRow = spec.kind === 'spell' && (node.entry.kind === 'item' || !!spec.noSlot);
+      const found = kind && !ownRow ? findUnlinked(c, kind, name) : null;
       // The defaults: link a resource or an action of the same name; a spell asks.
       if (found) links.push({ node, spec, name, found, choice: opts.noLinks ? 'link' : own.links[spec.id] ?? (spec.kind === 'spell' && !opts.linkSpells ? null : 'link') });
       // noLinks: a spell another source already grants stays that source's one row (Sage's Magic Initiate and a High
       // Elf both give Prestidigitation); this grant is skipped.
-      else if (opts.noLinks && spec.kind === 'spell' && node.entry.kind !== 'item') {
-        const row = c.spells.find((x) => x.from && normName(x.name) === normName(name));
+      else if (opts.noLinks && spec.kind === 'spell' && !ownRow) {
+        const row = c.spells.find((x) => x.from && !x.noSlot && normName(x.name) === normName(name));
         if (row) links.push({ node, spec, name, found: row.id, choice: 'link', granted: true });
       }
     }

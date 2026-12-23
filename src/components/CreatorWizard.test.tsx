@@ -98,10 +98,13 @@ describe('CreatorWizard', () => {
     expect(btn('Next')).toBeUndefined();
     for (const t of ['Create character', 'Back', 'Close']) expect([...document.querySelectorAll('button')].filter((b) => b.textContent === t)).toHaveLength(1);
   });
-  it('Create character says which screen is missing what', () => {
+  it('a draft saved on Summary reopens at the first screen that isn’t ready, else on Summary', () => {
     render(() => {}, at('summary', ready({ languages: [] })));
-    expect(document.querySelector('.wizard-missing')!.textContent).toBe('Languages: Choose 2 more languages');
-    expect(btn('Create character')!.getAttribute('aria-disabled')).toBe('true');
+    expect(document.querySelector('.wizard-missing')!.textContent).toBe('Choose 2 more languages');
+    expect(btn('Next')!.getAttribute('aria-disabled')).toBe('true');
+    unmount();
+    render(() => {}, at('summary', ready()));
+    expect(btn('Create character')).toBeTruthy();
   });
   it('Close closes at once while the draft is saved', () => {
     const onClose = vi.fn();
@@ -133,13 +136,10 @@ describe('CreatorWizard', () => {
     next(); tap(btn('Back'));
     expect(field().value).toBe('');
   });
-  it('Create is refused while a.levels.length < start − 1', () => {
-    const made = vi.fn();
-    render(made, at('summary', ready({ start: 2 })));
-    const b = btn('Create character')!;
-    expect(b.getAttribute('aria-disabled')).toBe('true');
-    tap(b);
-    expect(made).not.toHaveBeenCalled();
+  it('a draft on Summary with a level missing opens that level', () => {
+    render(() => {}, at('summary', ready({ start: 2 })));
+    expect(draft().step).toBe('level/2/features');
+    expect(btn('Create character')).toBeUndefined();
   });
   it('a disabled Next shows the screen\'s missing text', () => {
     render(vi.fn());
@@ -264,5 +264,37 @@ describe('Books on the Class screen', () => {
   it('is not shown with the SRD alone', () => {
     render(() => {});
     expect(label('Books')).toBeNull();
+  });
+});
+
+describe('hex picks on the creator’s screens', () => {
+  const hexer: Entry = { ...cls('Hexer', { equipA: undefined, slots: Array.from({ length: 20 }, () => [2, 0, 0, 0, 0, 0, 0, 0, 0]), prepared: '1:1,2:2', castAb: 'int' }) };
+  const spell = (n: string, p: object = {}): Entry => ({ id: 'spell/' + n.toLowerCase(), kind: 'spell', name: n, src: 'srd', desc: '', lvl: 1, school: 'Abjuration', classes: '', time: 'Action', range: 'Self', ...p }) as Entry;
+  const hcat = mergeCatalog([...entries, hexer, spell('Buckler'), spell('Bulwark'), spell('Fogwall', { src: 'tce' }), spell('Haze', { src: 'tce', school: 'Illusion', classes: 'hexer' }),
+    { id: 'feature/hexer/hexes', kind: 'feature', name: 'Hexes', src: 'srd', desc: '', cls: 'hexer', lvl: 1, grants: [{ kind: 'choice', id: 'hex', name: 'Hexes', pick: 1, pool: 'feature:of=hex' }] } as Entry,
+    { id: 'feature/hexer/ward', kind: 'feature', name: 'Ward', src: 'srd', desc: '', cls: 'hexer', lvl: 1, of: 'hex', grants: [{ id: 'g1', kind: 'repick', name: 'Ward', pool: 'spell:school=abjuration;lvl>=1;lvl<=slot-hexer', opens: 'long' }] } as Entry], null);
+  const WARD = 'feature/hexer/ward#1';
+  const witch = (p: Partial<CreatorAnswers> = {}) => ready({ cls: 'class/hexer', first: { flows: { 'feature:feature/hexer/hexes@1': { '': { picks: { hex: ['feature/hexer/ward'] }, counted: {}, links: {} } } }, spells: { 'prepare:class/hexer@1': ['spell/haze'] } }, books: { tce: true }, ...p });
+  const open = (step: string, answers: CreatorAnswers, made: (c: Character) => void = () => {}) => mount(<CreatorWizard cat={hcat} initial={at(step, answers)} onCreate={made} onClose={() => {}} />);
+  it('an old draft on Summary opens at its first hex screen; the pick is created', () => {
+    const made = vi.fn();
+    open('summary', witch(), made);
+    expect(draft().step).toBe(`level/1/repick:${WARD}`);
+    tap(tile('Buckler'));
+    expect(draft().answers.hexPicks).toEqual({ [WARD]: 'spell/buckler' });
+    next();
+    later();
+    tap(btn('Create character'));
+    expect(made.mock.calls[0][0].spells.map((s: { name: string }) => s.name)).toContain('Buckler');
+  });
+  it('an answer that no longer fits goes with a notice', () => {
+    open('details', witch({ hexPicks: { [WARD]: 'spell/gone' } }));
+    expect(document.body.textContent).toContain('No longer fits, left out: Gone (Ward).');
+    expect(draft().answers.hexPicks).toEqual({});
+  });
+  it('hiding a book that takes a level’s answer and a hex pick names both', () => {
+    open('class', witch({ hexPicks: { [WARD]: 'spell/fogwall' } }));
+    tap([...document.querySelectorAll('[aria-label="Books"] label')].find((l) => l.textContent!.startsWith('Tasha'))!.querySelector('input'));
+    expect(document.body.textContent).toContain('No longer fits, left out: Haze (level 1); Fogwall (Ward).');
   });
 });

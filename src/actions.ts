@@ -281,7 +281,7 @@ export function cantripDice(dice: string, level: number): string {
 }
 
 export interface SpellAction {
-  spellId: string; name: string; group: 'damage' | 'save' | 'healing'; econ: Econ; hit?: number; dc?: number; save?: Ability;
+  spellId: string; name: string; group: 'damage' | 'save' | 'healing' | 'other'; econ: Econ; hit?: number; dc?: number; save?: Ability;
   dice: string; dtype?: string; dtypes?: string; upcast?: string; range: string; source?: string; effect?: boolean; note?: string;
   // part: the index of the spell part this row shows (Ice Knife · Burst); absent on the spell's own row.
   part?: number;
@@ -304,7 +304,8 @@ function cantripBonus(c: Character, sp: Spell): number {
 
 // Spells castable now — cantrips always (as in the Spells tab), others when usable (prepared or always prepared) — that
 // count now (isActive: a granted spell's level and item conditions), with an attack, a save, damage, healing, or an
-// On/Off effect (Shillelagh, shown with its switch and no dice), then one row per part. A save puts a row under
+// On/Off effect (Shillelagh, shown with its switch and no dice), then one row per part. A spell cast only with its
+// feature's uses is listed without any of these too, under Other. A save puts a row under
 // save even when it deals damage (Fireball); otherwise an attack or damage puts it under damage, healing under healing.
 export function spellActions(c: Character): SpellAction[] {
   const out: SpellAction[] = [];
@@ -319,10 +320,11 @@ export function spellActions(c: Character): SpellAction[] {
     // Spells without the printed text (the examples) still say which dice a higher slot adds.
     const slotDie = /^(\d+d\d+)\/slot$/.exec(sp.scale ?? '')?.[1];
     const upcast = sp.higher || (slotDie && `+${slotDie} for each slot level above ${sp.lvl}`);
-    if (sp.atk || sp.save || sp.fx === 'damage' || sp.fx === 'healing' || effect) {
+    const numbers = !!(sp.atk || sp.save || sp.fx === 'damage' || sp.fx === 'healing' || effect);
+    if (numbers || sp.noSlot) {
       out.push({
         ...spellRow(c, sp, { fx: sp.fx, dice: sp.dmg, dtype: sp.dtype, dtypes: sp.dtypes, save: sp.save, atk: sp.atk, dmgMod: sp.dmgMod, healMod: sp.healMod, scale: sp.scale }),
-        name: sp.name, econ, ...(upcast ? { upcast } : {}), ...(source ? { source } : {}), ...(effect ? { effect: true } : {}), ...(note ? { note } : {})
+        ...(numbers ? {} : { group: 'other' as const }), name: sp.name, econ, ...(upcast ? { upcast } : {}), ...(source ? { source } : {}), ...(effect ? { effect: true } : {}), ...(note ? { note } : {})
       });
     }
     // Each part is its own row with numbers only: no upcast, source, or effect (the spell's own row has them).

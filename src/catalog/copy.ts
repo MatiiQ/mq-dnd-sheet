@@ -383,7 +383,8 @@ function filtered<T extends Entry>(list: T[], filter: string, known: string[]): 
 
 // The character already has it: a spell, feature or item with its catalog id, or, without one, the same name.
 const onSheet = (list: { cid?: string; name: string }[], e: Entry) => list.some((x) => (x.cid ? x.cid === e.id : normName(x.name) === normName(e.name)));
-export const hasSpell = (c: Character, e: Entry) => onSheet(c.spells, e);
+// A spell cast only with its feature's uses doesn't count as known.
+export const hasSpell = (c: Character, e: Entry) => onSheet(c.spells.filter((x) => !x.noSlot), e);
 export const hasFeature = (c: Character, e: Entry) => onSheet(c.feats, e);
 export const hasItem = (c: Character, e: Entry) => onSheet(c.inv, e);
 

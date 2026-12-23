@@ -6,13 +6,14 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Catalog } from '../catalog/merge';
 import { useCatalog } from '../catalog/useCatalog';
 import {
-  createBlock, creatorCatalog, creatorScreens, defaultLevel, details, DRAFT_VERSION, ensureLevel, firstOpen, isNote, nextOpen, pickedClasses, replay, setBooks, setFirst, setLevelAns, setLevelPick, staleStep, stepperModel,
+  createBlock, creatorCatalog, creatorScreens, defaultLevel, details, DRAFT_VERSION, dropHexPicks, ensureLevel, firstOpen, isNote, nextOpen, pickedClasses, replay, setBooks, setFirst, setHexPick, setLevelAns, setLevelPick, staleStep, stepperModel,
   toAnswerPick, writeDraft, type CreatorAnswers, type Draft, type Screen
 } from '../creator';
 import type { ClassPick, LevelAnswers } from '../levelup';
 import type { Character } from '../types';
 import { BooksGroup } from './Books';
 import { Bonus, ClassSkills, ClassTiles, Details, Equipment, Languages, OriginChoice, OriginTiles, Scores, StartLevel, Summary, type ScreenProps } from './CreatorScreens';
+import { HexScreen } from './HexScreen';
 import { ClassScreen, LevelScreen } from './LevelUpWizard';
 import { Overlay } from './Overlay';
 import { WizardBar } from './WizardBar';
@@ -63,7 +64,17 @@ function Creator({ full, initial, onCreate, onClose, notice }: { full: Catalog; 
   const key = JSON.stringify(rest);
   const r = useMemo(() => creatorScreens(cat, { ...a, details: NO_DETAILS }, { fill: true }), [cat, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const listed = (k?: string | null) => !!k && r.screens.some((x) => x.key === k);
-  const [at, setAt] = useState(() => (listed(stale) ? stale! : listed(initial?.step) ? initial!.step : firstOpen(r.screens)));
+  // A draft saved on Summary reopens where work is left (a screen added since, or an answer gone), else on Summary.
+  const [at, setAt] = useState(() => (listed(stale) ? stale! : listed(initial?.step) && initial!.step !== 'summary' ? initial!.step : firstOpen(r.screens)));
+  // A hex pick that no longer fits goes, once every level is answered. Added to the notice: hiding a book can drop other
+  // answers in the same change.
+  useEffect(() => {
+    const { hexes } = r.replay;
+    if (!hexes) return;
+    const x = dropHexPicks(a, full, hexes);
+    if (x.a !== a) setA((y) => dropHexPicks(y, full, hexes).a);
+    if (x.dropped.length) setGone((g) => [...new Set([...g, ...x.dropped])]);
+  }, [r]); // eslint-disable-line react-hooks/exhaustive-deps
   // When the current screen leaves the list, the flow moves to the first screen after it that isn't ready.
   const prev = useRef<Screen[]>(r.screens);
   const cur = listed(at) ? at : nextOpen(prev.current, r.screens, at);
@@ -112,6 +123,7 @@ function Creator({ full, initial, onCreate, onClose, notice }: { full: Catalog; 
     case 'equipment': body = <Equipment {...props} />; break;
     case 'details': body = <Details {...props} />; break;
     case 'level': body = <LevelBody cat={cat} a={a} set={set} screen={screen} title={r.stages.find((x) => x.id === screen.stage)?.title ?? ''} />; break;
+    case 'hex': body = <HexScreen cat={cat} title={b.hex.name} desc={b.hex.desc} options={b.hex.options} taken={new Map()} value={b.hex.value} onChange={(v) => set((x) => setHexPick(x, b.hex.key, v))} />; break;
     // Fill only changes unfinished answers, so once every screen is ready the memoized replay is what Create builds.
     case 'summary': body = <Summary a={a} preview={details(r.replay.c, a)} cat={cat} />; break;
   }

@@ -5,7 +5,7 @@ import { AC_EFFECTS, grantErrors, isDtypes, isObj, ITEM_CATS, partErrors } from 
 import { isValue } from './catalog/value';
 import { dropLinkOnly, fixLinks, GROUP_SRC, parseLink, sourceOf, SRC_KINDS } from './links';
 import { abilityMod, ABILITIES, baseLevels, CAST_NAMES, clamp, totalLevel, isMaxFormula, LEVEL_KEYS, newId, ROW_FIELDS, normalize, PROF_CATS, regainEvent, sanitizePills, SIZES, slots, SPELL_SORTS, strings, TABS, UNARMORED, uniqueStrings, withoutKeys } from './logic';
-import type { Ability, AcEffect, Attack, Character, ClassRow, Counter, Creature, CreatureAttack, DefenseKind, Die, Feature, Item, LevelRecord, LevelSet, Linked, Recharge, Resource, Section, Sense, Spell, When } from './types';
+import type { Ability, AcEffect, Attack, Character, ClassRow, Counter, Creature, CreatureAttack, DefenseKind, Die, Feature, Item, LevelRecord, LevelSet, Linked, Recharge, Resource, Respell, Section, Sense, Spell, When } from './types';
 
 const sameType = (def: unknown, v: unknown) => (Array.isArray(def) ? Array.isArray(v) : isObj(def) ? isObj(v) : typeof v === typeof def);
 const DEFENSE_KINDS: DefenseKind[] = ['res', 'vul', 'imm', 'adv'];
@@ -17,6 +17,8 @@ const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 export const isEntry = (x: unknown): x is Record<string, unknown> =>
   isObj(x) && typeof x.name === 'string' && Object.values(x).every((v) => v === null || typeof v !== 'object');
+// A spell's parts are the one list an entry may hold; cleanParts checks them.
+const isSpellEntry = (x: unknown) => isEntry(isObj(x) && 'parts' in x ? { ...x, parts: null } : x);
 const WHENS: When[] = ['armor', 'noHeavy', 'noArmor', 'noShield', 'noArmorNoShield', 'active', 'empty'];
 // The link fields of an entry, checked on load: an unknown source kind reads as Other, any other bad value goes, and
 // the fields that need a link go from an entry without one. Never touches `lvl` (a spell's level).
@@ -75,7 +77,7 @@ const SPELL_FIELDS: Record<string, FieldCheck> = {
   dmgMod: (v) => v === true, dtypes: isDtypes, cls: nonEmpty, acOther: (v) => v === true, linkAlways: (v) => v === true, linkCastAb: among('none', ...ABILITIES.map(([k]) => k)),
   dc: (v) => Number.isInteger(v), atkB: (v) => Number.isInteger(v),
   chg: (v) => wholeIn(v, 1, 50), chgMax: (v) => wholeIn(v, 1, 50), castLvl: (v) => wholeIn(v, 1, 9),
-  makes: among('pet', 'form'), single: (v) => v === true, atWill: isBool
+  makes: among('pet', 'form'), single: (v) => v === true, atWill: isBool, noSlot: (v) => v === true
 };
 const FEATURE_FIELDS: Record<string, FieldCheck> = { makes: among('pet', 'form'), locked: isBool, pickId: isStr };
 // A creature's optional fields on load; the required ones are set in cleanCreature.
@@ -208,17 +210,29 @@ function setFits(e: unknown, rows: ClassRow[]): e is LevelSet {
   return fits(e.was) && fits(e.now);
 }
 const HP_MODES = ['max', 'fixed', 'roll'];
+const RESPELL_FIELDS: Record<string, FieldCheck> = {
+  old: nonEmpty, new: nonEmpty, oldId: nonEmpty, castAb: isAbility, always: isBool, from: nonEmpty, linked: (v) => v === true,
+  was: (v) => isSpellEntry(v),
+  free: (v) => isObj(v) && nonEmpty(v.id) && isStr(v.name),
+  own: (v) => isObj(v) && isStr(v.name) && finite(v.count) && RECHARGES.includes(v.recharge as Recharge) && (v.max === undefined || finite(v.max)) && (v.maxV === undefined || (isStr(v.maxV) && isMaxFormula(v.maxV as string)))
+};
+// The spells a level replaced: a bad field goes, and the entry only without its spells or the old entry's id.
+const cleanRespells = (v: unknown): Respell[] => (Array.isArray(v) ? v : []).filter(isObj)
+  .map((x) => Object.fromEntries(Object.entries(x).filter(([k, y]) => Object.hasOwn(RESPELL_FIELDS, k) && RESPELL_FIELDS[k](y))) as unknown as Respell)
+  .filter((x) => x.old && x.new && x.oldId).map((x) => (x.was ? { ...x, was: { ...cleanSpell(x.was), id: x.oldId } } : x));
 // One level record on load: a bad field goes, and the record goes only without a whole level or a row to name.
 export function cleanLevel(x: unknown, rows: ClassRow[]): LevelRecord | null {
   if (!isObj(x) || !wholeIn(x.n, 1, 20) || typeof x.cls !== 'string' || !rows.some((r) => r.id === x.cls)) return null;
   const hp = x.hp;
   const okHp = isObj(hp) && HP_MODES.includes(hp.mode as string) && finite(hp.val) && finite(hp.gain);
+  const respells = cleanRespells(x.respells);
   const picks = isObj(x.picks) ? Object.entries(x.picks).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, strings(v as unknown[])]) : [];
   return {
     n: x.n, cls: x.cls, ...(x.base === true ? { base: true as const } : {}),
     ...(okHp ? { hp: { mode: hp.mode as 'max' | 'fixed' | 'roll', val: hp.val as number, gain: hp.gain as number } } : {}),
     added: strings(Array.isArray(x.added) ? x.added : []).filter((r) => { const i = r.indexOf(':'); return i > 0 && i < r.length - 1 && REF_KINDS.includes(r.slice(0, i)); }),
-    picks: Object.fromEntries(picks), set: (Array.isArray(x.set) ? x.set : []).filter((e) => setFits(e, rows))
+    picks: Object.fromEntries(picks), set: (Array.isArray(x.set) ? x.set : []).filter((e) => setFits(e, rows)),
+    ...(respells.length ? { respells } : {})
   };
 }
 
@@ -295,8 +309,7 @@ export function migrate(data: unknown): Character {
     d[k] = Object.fromEntries(Object.entries(base).map(([kk, bv]) => [kk, sameType(bv, v[kk]) ? v[kk] : bv]));
   }
   for (const k of ENTRY_LISTS) {
-    // A spell's parts are the one list an entry may hold; cleanParts checks them.
-    const ok = (x: unknown) => isEntry(k === 'spells' && isObj(x) && 'parts' in x ? { ...x, parts: null } : x);
+    const ok = k === 'spells' ? isSpellEntry : isEntry;
     // A missing or repeated id gets a new one (the first keeps it), so removing or editing one entry never hits another.
     // Sections keep their repeats here: cleanSections drops them, as an item names its section by id.
     d[k] = (d[k] as Raw[]).filter(ok).map((x, i, all) => (typeof x.id === 'string' && (k === 'sections' || all.findIndex((y) => y.id === x.id) === i) ? x : { ...x, id: newId() }));

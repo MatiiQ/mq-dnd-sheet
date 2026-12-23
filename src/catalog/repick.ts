@@ -1,13 +1,16 @@
-// A pick changed on the sheet (a `repick` grant): one spell or skill from a pool, chosen on the feature's row and not in
-// the level-up. The feature holds the state: pickId, the entry its pick added, and locked, until a Long Rest opens it.
+// A pick changed on the sheet (a `repick` grant): one spell or skill from a pool, first asked in the level-up or the
+// creator, and changed on the feature's row. The feature holds the state: pickId, the entry its pick added, and locked, until a Long Rest opens it.
 import { activeGrants, linkOf } from '../links';
-import { removeRef, SKILLS, type Ref } from '../logic';
+import { removeRef, SKILLS, withoutKeys, type Ref } from '../logic';
 import type { Character, Feature, Grant } from '../types';
-import { addWithSpells, poolOptions, spellFromEntry, type PoolOption } from './copy';
+import { addWithSpells, classSlotLevel, poolOptions, spellFromEntry, type PoolOption } from './copy';
 import type { Catalog } from './merge';
 
 // open: a pick can be made now (also when a locked pick's entry was removed by hand). current, name: what the last pick gave (a catalog spell id or a skill key), and its name.
 export interface Repick { grant: Grant; featureId: string; open: boolean; current?: string; name?: string }
+
+// The answer "Choose later" of the level-up and the creator: the pick stays open on the sheet.
+export const LATER = 'later';
 
 // The entry the pick added, while it is on the sheet: a spell, or a skill proficiency grant.
 function pickOf(c: Character, f: Feature): { ref: Ref; value?: string; name: string } | undefined {
@@ -47,4 +50,16 @@ export function applyRepick(c: Character, cat: Catalog, r: Repick, value: string
   const list = spell ? 'spells' : 'grants', had = new Set((base[list] as { id: string }[]).map((x) => x.id));
   const pickId = (out[list] as { id: string }[]).find((x) => !had.has(x.id))!.id;
   return { ...out, feats: out.feats.map((f) => (f.id === now.featureId ? { ...f, pickId, ...(now.grant.opens === 'long' ? { locked: true } : {}) } : f)) };
+}
+
+// The class whose spell slots a pick's pool reads ('witch' for lvl<=slot-witch).
+export const pickReads = (r: Repick): string | undefined => /\bslot-([a-z-]+)/.exec(r.grant.pool ?? '')?.[1];
+// The picks that fewer slots of this class could make too high: spells of level 2 or higher from a pool that reads them.
+export const highPicks = (c: Character, cls: string): Repick[] => repicksOf(c).filter((r) => pickReads(r) === cls && pickLevel(c, r) >= 2);
+const pickLevel = (c: Character, r: Repick) => { const id = c.feats.find((f) => f.id === r.featureId)?.pickId; return c.spells.find((sp) => sp.id === id)?.lvl ?? 0; };
+// Takes away the picks above the highest level the class has slots for now; each of their features is open again.
+export function clearHighPicks(c: Character, cat: Catalog, cls: string): { c: Character; cleared: { spell: string; hex: string }[] } {
+  const top = classSlotLevel(cat, c, cls), high = highPicks(c, cls).filter((r) => pickLevel(c, r) > top);
+  const out = high.reduce((x, r) => { const y = without(x, r.featureId); return { ...y, feats: y.feats.map((f) => (f.id === r.featureId ? withoutKeys(f, ['pickId', 'locked']) : f)) }; }, c);
+  return { c: out, cleared: high.map((r) => ({ spell: r.name!, hex: c.feats.find((f) => f.id === r.featureId)!.name })) };
 }

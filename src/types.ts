@@ -96,6 +96,9 @@ export interface Spell extends Linked {
   linkAlways?: true; linkCastAb?: Ability | 'none';
   // atWill: cast without a slot, any number of times; only a grant sets it.
   atWill?: boolean;
+  // noSlot: cast only with its feature's uses, never with a slot; only a grant sets it. It doesn't count as known, so the
+  // same spell can also be learned or given by another source, as its own row.
+  noSlot?: true;
   // acOther: cast on another creature: an AC spell adds no AC, and a ranged or Touch Concentration spell's active effects don't count on you.
   acFx?: AcEffect; acVal?: number; acOther?: true; castAb?: Ability; cid?: string;
   // An item spell's own numbers ("save DC 15"), read before the caster's (spellSaveDcFor, spellAttackFor).
@@ -133,6 +136,18 @@ export interface LevelRecord {
   n: number; cls: string; base?: true;
   hp?: { mode: 'max' | 'fixed' | 'roll'; val: number; gain: number };
   added: string[]; picks: Record<string, string[]>; set: LevelSet[];
+  respells?: Respell[];
+}
+// A spell a level replaced, with what undo needs to bring the old one back. old, new: catalog ids; oldId: the old entry's id;
+// was: the old entry as it was, with the player's changes. linked: the feature had only linked it, so it stayed on the
+// sheet without the link and has no `was`; always, castAb: what the link gave it.
+// free: the feature's free cast that moved to the new spell, and its old name. own: a free cast given by hand, which went
+// with it; never with linked, because that spell stays and keeps its own free cast.
+export interface Respell {
+  old: string; new: string; oldId: string;
+  from?: string; was?: Spell; castAb?: Ability; always?: boolean;
+  linked?: true; free?: { id: string; name: string };
+  own?: { name: string; count: number; max?: number; maxV?: string; recharge: Recharge };
 }
 // makes: the feature makes a creature (Primal Companion) or a form (Wild Shape) without a spell.
 // pickId, locked: a pick changed on the sheet (catalog/repick.ts): the entry it added, and that it waits for a Long Rest.

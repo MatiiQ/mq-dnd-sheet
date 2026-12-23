@@ -29,6 +29,8 @@ export interface SheetCtx {
   focus: Focus | null;
   reveal: (t: RevealTarget) => void;
   markFocusUsed: (n: number) => void;
+  // Shows a cast message. Optional: the wizards' contexts cast nothing.
+  say?: (text: string) => void;
 }
 // cast: a spell row opens its upcast list too ("Cast again" on a dismissed companion).
 export type Focus = { id: string; n: number; tab?: Tab; used: boolean; cast?: true };
