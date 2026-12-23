@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { mergeCatalog } from '../catalog/merge';
 import type { SpellEntry } from '../catalog/schema';
 import css from '../styles.css?raw';
-import { label, mount, tap, type } from '../test-dom';
+import { label, mount, tap, type, unmount } from '../test-dom';
 import { SpellTabs, type SpellItem } from './SpellTabs';
 
 const spell = (name: string, lvl: number, classes = 'bard', p: Partial<SpellEntry> = {}): SpellEntry =>
@@ -45,8 +45,7 @@ describe('SpellTabs', () => {
   it('opens on the level of a chosen spell, else on the highest', () => {
     show(some, ['hum']);
     expect(open()).toBe('Level 1 · 1 ✓');
-  });
-  it('opens on the highest level with nothing chosen', () => {
+    unmount();
     show(some);
     expect(open()).toBe('Level 3');
   });

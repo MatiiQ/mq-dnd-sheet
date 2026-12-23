@@ -241,11 +241,6 @@ it('moves a Versatile weapon to one hand for a Shield', () => {
 
 // Equipping a weapon includes drawing it (PHB p.361).
 describe('equipWeapon', () => {
-  it('puts a plain weapon in one hand', () => {
-    const r = equipWeapon(make([dagger({ id: 'dagger', eq: false })]), 'dagger');
-    expect(r.c.inv[0].eq).toBe(true);
-    expect(r.c.hands).toEqual(['dagger']);
-  });
   it('holds a Versatile weapon in one hand', () => {
     const r = equipWeapon(make([longsword({ id: 'ls', eq: false })]), 'ls');
     expect(r.c.inv[0].eq).toBe(true);

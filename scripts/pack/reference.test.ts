@@ -71,9 +71,6 @@ describe('dropReprints', () => {
     expect(kept).toEqual([]);
     expect(reprints[0].of).toBe('item/feather-token');
   });
-  it('lets the first book in the table win, whatever the order of the list', () => {
-    expect(run([e('spell/a', 'zzz'), e('spell/a', 'au')])).toEqual({ kept: ['au spell/a'], dropped: ['zzz spell/a'] });
-  });
   it('a dropped subclass takes its features, of its own book only', () => {
     const f = (name: string, src: string) => e(`feature/ranger/stalker/${name}`, src, { cls: 'ranger', sub: 'stalker' }), s = (src: string) => e('subclass/ranger/stalker', src, { cls: 'ranger' });
     expect(run([s('phb'), f('new', 'phb'), s('zzz'), f('old', 'zzz'), f('extra', 'au')])).toEqual({

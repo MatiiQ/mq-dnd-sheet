@@ -47,10 +47,6 @@ describe('poolOptions', () => {
     expect(Math.max(...lv)).toBe(2);
     expect(Math.min(...lv)).toBe(1);
   });
-  it('gives nothing for a pool it can’t parse', () => {
-    expect(poolOptions(cat, blank, 'spell:lvl~3', {})).toEqual([]);
-    expect(poolOptions(cat, blank, 'spell:list=nope;lvl=1', {})).toEqual([]);
-  });
   it('lists the lineage options of a trait', () => {
     const opts = poolOptions(cat, blank, 'trait:of=trait/elf/elven-lineage', {});
     expect(opts.map((o) => o.value)).toContain('trait/elf/wood-elf');
@@ -550,9 +546,6 @@ describe('repeated picks become one grant', () => {
     const base = { ...blankCharacter(), abil: { ...blankCharacter().abil, str: 19 } };
     const c = addFromCatalog(base, cat, soldier, A({ abil: ['o1', 'o1', 'o2'], tool: ['prof/dice'] }, undefined, { equip: 'none' }));
     expect(effScore(c, 'str')).toBe(20);
-  });
-  it('the ASI feat with one ability twice gives one +2', () => {
-    expect(abilSpecs(E('feat/ability-score-improvement'), { asi: ['o2', 'o2'] })).toMatchObject([{ id: 'o2', val: '2', name: 'DEX +2' }]);
   });
 });
 

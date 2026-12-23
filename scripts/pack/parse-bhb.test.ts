@@ -147,17 +147,20 @@ describe('the bHB class', () => {
   it('the spell list: ids without suffixes, no double', () =>
     expect(cls.spellList!.split(',').map((i) => i.slice('spell/'.length))).toEqual(
       ['druidcraft', 'gust', 'bane', 'create-or-destroy-water', 'hideous-laughter', 'befuddlement', 'maze']));
-  it.each<[string, string, string, RegExp]>([
-    ['trait row', '| Subclass |', '| Familiar | none |\n| Subclass |', /unknown trait Familiar/],
-    ['missing trait', '| Hit Point die | D6 per Witch level |\n', '', /no trait Hit Point die/],
-    ['table column', '| Cantrips | Spells Known |', '| Kites | Spells Known |', /unknown column Kites/],
-    ['feature without a heading', '| Kite of Magic |', '| Kite of Moths |', /level 10 has no heading Kite of Moths/],
-    ['piece of equipment', 'Robe', 'Kite', /unknown equipment Kite/],
-    ['multiclass prerequisite', 'Intelligence 13', 'Wisdom 13', /bad Multiclass prerequisite/],
-    ['spell count', '### 1st level (3)', '### 1st level (4)', /3 spells/]
-  ])('stops on an unknown or wrong %s', (_, from, to, error) => {
-    expect(CLASS).toContain(from);
-    expect(() => parseBhbClassMd(CLASS.replace(from, to))).toThrow(error);
+  it('stops on an unknown or wrong part of the class', () => {
+    const rows: [string, string, string, RegExp][] = [
+      ['trait row', '| Subclass |', '| Familiar | none |\n| Subclass |', /unknown trait Familiar/],
+      ['missing trait', '| Hit Point die | D6 per Witch level |\n', '', /no trait Hit Point die/],
+      ['table column', '| Cantrips | Spells Known |', '| Kites | Spells Known |', /unknown column Kites/],
+      ['feature without a heading', '| Kite of Magic |', '| Kite of Moths |', /level 10 has no heading Kite of Moths/],
+      ['piece of equipment', 'Robe', 'Kite', /unknown equipment Kite/],
+      ['multiclass prerequisite', 'Intelligence 13', 'Wisdom 13', /bad Multiclass prerequisite/],
+      ['spell count', '### 1st level (3)', '### 1st level (4)', /3 spells/]
+    ];
+    for (const [what, from, to, error] of rows) {
+      expect(CLASS, what).toContain(from);
+      expect(() => parseBhbClassMd(CLASS.replace(from, to)), what).toThrow(error);
+    }
   });
 });
 
@@ -170,11 +173,12 @@ describe('bHB Covens and hexes', () => {
   });
   it('the prerequisite is the first line of the description', () =>
     expect(hexes[0].desc).toBe('Prerequisite: Level 7+ Witch\nA kite follows you home.\nIt lands when you sleep.'));
-  it.each(['Prerequisite:** the Kite feature', 'Prerequisite:** level 5 Wizard'])('another prerequisite stops the build: %s', (p) => {
-    expect(() => parseBhbHexesMd(HEXES.replace(/Prerequisite:\*\* level 7 Witch/, p), {})).toThrow(/Kite Charm: bad prerequisite/);
+  it('another prerequisite, or none, stops the build', () => {
+    const line = '- **Prerequisite:** level 7 Witch\n';
+    expect(HEXES).toContain(line);
+    for (const to of ['- **Prerequisite:** the Kite feature\n', '- **Prerequisite:** level 5 Wizard\n', ''])
+      expect(() => parseBhbHexesMd(HEXES.replace(line, to), {}), to).toThrow(/Kite Charm: bad prerequisite/);
   });
-  it('no prerequisite line stops the build', () =>
-    expect(() => parseBhbHexesMd(HEXES.replace('- **Prerequisite:** level 7 Witch\n', ''), {})).toThrow(/Kite Charm: bad prerequisite/));
   it('appends a sheet note to a hex', () =>
     expect(parseBhbHexesMd(HEXES, { 'witch/kite-charm': 'land it by hand.' })[0].desc.split('\n').at(-1)).toBe('On this sheet: land it by hand.'));
   it('a Coven is a Witch subclass', () => {

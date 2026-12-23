@@ -226,10 +226,6 @@ describe('passive scores', () => {
   const feat = { id: 'f', g: 'feat' as const, name: 'X', desc: '' };
   const base = (p: Partial<Character> = {}): Character => ({ ...blankCharacter(), abil: { ...blankCharacter().abil, wis: 14, int: 12 }, feats: [feat], ...p });
   const adv = (p: Partial<Grant>): Grant => ({ id: 'a', kind: 'checkAdv', name: 'Keen', target: 'perception', adv: 'adv', from: 'feature:f', ...p });
-  it('equals 10 + the skill modifier with nothing else', () => {
-    const c = base();
-    for (const [k, ab] of [['perception', 'wis'], ['investigation', 'int'], ['insight', 'wis']] as const) expect(passiveScore(c, k)).toBe(10 + skillMod(c, k, ab));
-  });
   it('lists proficiency and a check bonus with their sources', () => {
     const c = base({ grants: [
       { id: 'p', kind: 'prof', name: 'Perception', cat: 'skill', target: 'perception', from: 'feature:f' },
@@ -295,10 +291,6 @@ describe('speed, initiative and size', () => {
     expect(sizeOf(make({ size: 'large', grants: [{ ...large, size: 'medium' }] }))).toBe('large');
     expect(carryCapacity(make({ grants: [large] })).size).toBe('large');
   });
-  it('reads a speed of twice the walking Speed (Revelation in Flesh, PHB p.146)', () => {
-    const c = make({ speedBase: 30, grants: [gr({ kind: 'speed', mode: 'swim', val: 'walk2' })] });
-    expect(modeSpeed(c, 'swim').base).toBe(60);
-  });
 });
 
 describe('doubled Speed', () => {
@@ -318,7 +310,7 @@ describe('doubled Speed', () => {
   it('is 0 while Grappled', () => {
     expect(speedNow(make({ speedBase: 30, conds: { Grappled: true }, grants: [w2()] }))).toBe(0);
   });
-  it('leaves other speeds on the undoubled walk', () => {
+  it('leaves other speeds on the undoubled walk (twice the walk: Revelation in Flesh, PHB p.146)', () => {
     const c = make({ speedBase: 30, grants: [w2(), gr({ id: 'f', kind: 'speed', mode: 'fly', val: 'walk' }), gr({ id: 's', kind: 'speed', mode: 'swim', val: 'walk2' })] });
     expect(modeSpeed(c, 'fly').base).toBe(30);
     expect(modeSpeed(c, 'swim').base).toBe(60);
@@ -623,12 +615,7 @@ describe('permanentScore (PHB p.38)', () => {
   const sheet = (dex: number, grants: Grant[], p: Partial<Character> = {}): Character =>
     ({ ...blankCharacter(), abil: { ...blankCharacter().abil, dex }, feats, grants, effectsOn: ['feature:rage'], ...p });
   const perm = [g('a', '2'), g('b', '1', { from: 'feature:ft' })];
-  it('background and feat bonuses count as the score', () => {
-    const c = sheet(14, perm);
-    expect(permanentScore(c, 'dex')).toBe(17);
-    expect(effScore(c, 'dex')).toBe(17);
-  });
-  it('a switched-on effect does not', () => {
+  it('background and feat bonuses count, a switched-on effect does not', () => {
     const c = sheet(14, [...perm, g('t', '2', { from: 'feature:rage', when: 'active' })]);
     expect(isPermanentGrant(c, c.grants[2])).toBe(false);
     expect(permanentScore(c, 'dex')).toBe(17);

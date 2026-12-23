@@ -367,15 +367,16 @@ describe('auras', () => {
     expect(chip.label).toBe('10-ft aura');
     expect(chip.target).toEqual({ sec: 'sec-conditions' });
   });
-  for (const cond of ['Incapacitated', 'Unconscious', 'Stunned']) {
-    it('stops the aura and what rides on it while ' + cond, () => {
-      const on = paladin(10), off = paladin(10, { conds: { [cond]: true } });
-      expect(activeAuras(off)).toEqual([expect.objectContaining({ why: 'Incapacitated' })]);
-      expect(saveMod(on, 'wis')).toBe(saveMod(off, 'wis') + 3);
-      expect(mergedDefenses(on, 'imm').map((d) => d.name)).toContain('Frightened');
-      expect(mergedDefenses(off, 'imm').map((d) => d.name)).not.toContain('Frightened');
-    });
-  }
+  it('stops the aura and what rides on it while Incapacitated, also through Unconscious or Stunned', () => {
+    const on = paladin(10);
+    expect(mergedDefenses(on, 'imm').map((d) => d.name)).toContain('Frightened');
+    for (const cond of ['Incapacitated', 'Unconscious', 'Stunned']) {
+      const off = paladin(10, { conds: { [cond]: true } });
+      expect(activeAuras(off), cond).toEqual([expect.objectContaining({ why: 'Incapacitated' })]);
+      expect(saveMod(on, 'wis'), cond).toBe(saveMod(off, 'wis') + 3);
+      expect(mergedDefenses(off, 'imm').map((d) => d.name), cond).not.toContain('Frightened');
+    }
+  });
   it('needs the Holy Avenger-like item in hand', () => {
     const c = (level: number, hands: string[]) => (withClass({ ...blankCharacter(), inv: [holyAvenger()], attuneIds: ['ha', '', ''], hands, grants: [haAura] }, { lvl: level }));
     expect(inactiveReason(c(16, []), haAura)).toBe('not in hand');

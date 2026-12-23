@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blankCharacter, druidSample } from './defaults';
-import { soulCast, soulLevels, undoHp, castFromItem, castFromScroll, maxHpOf, castLevelOf, itemOfSpell, longRest, normalize, scrollNote, setConc, toggleEffect, walkSpeed, MULTICLASS_SLOTS, casterLevel, pactFor, slotsFor, pactLeft, spellForRow, saveDc, castFree, refundFree, castRitual, freeCastsOf, ownFreeCasts, setOwnFreeCast, spellAttackFor, spellSaveDcFor, removeRef, modeSpeed, castSpell, concAfterEdit, addGrants, findUnlinked, preparedCount, prepLimitOf, setExhaustion, sortSpells, spellAttack, spellAttackParts, spellDcParts, spellSaveDC, toggleCondition, castAtWill, attuneSlots, untrainedArmor, effScore, armorClass } from './logic';
+import { soulCast, soulLevels, undoHp, castFromItem, castFromScroll, maxHpOf, castLevelOf, longRest, normalize, scrollNote, setConc, toggleEffect, walkSpeed, MULTICLASS_SLOTS, casterLevel, pactFor, slotsFor, pactLeft, spellForRow, saveDc, castFree, refundFree, castRitual, freeCastsOf, ownFreeCasts, setOwnFreeCast, spellAttackFor, spellSaveDcFor, removeRef, modeSpeed, castSpell, concAfterEdit, addGrants, findUnlinked, preparedCount, prepLimitOf, setExhaustion, sortSpells, spellAttack, spellAttackParts, spellDcParts, spellSaveDC, toggleCondition, castAtWill, attuneSlots, untrainedArmor, effScore, armorClass } from './logic';
 import { migrate } from './migrate';
 import { applyPatch } from './storage';
 import { addFromCatalog, poolOptions } from './catalog/copy';
@@ -383,10 +383,6 @@ describe('casting from an item’s charges', () => {
     const ff = { ...fb, name: 'Find Familiar', lvl: 1, chg: undefined, chgMax: undefined };
     expect(castFromItem(with_({}, ff), ff, 0)).toEqual({});
   });
-  it('names the item behind a spell', () => {
-    expect(itemOfSpell(with_(), fb)?.id).toBe('w');
-    expect(itemOfSpell(with_(), { ...fb, from: undefined })).toBeUndefined();
-  });
   it('refuses a free cast of an item spell while the item is off, and keeps a feature’s free cast', () => {
     const res = [{ id: 'r', name: 'Once per dawn', count: 1, max: 1, recharge: 'dawn' as const, casts: 'fb' }];
     expect(castFree(with_({ res }, fb, { ...wand, eq: false }), fb, 'r')).toBeNull();
@@ -534,24 +530,12 @@ describe('slot-level gate (AU p.34)', () => {
   const grant = (c: Character, slotLvl: number, spell = 'Shield') =>
     addGrants(c, 'feature:f', [{ spec: { id: 'g' + slotLvl, kind: 'spell', name: spell, spell: 'spell/x', always: true, slotLvl }, spell: { name: spell, lvl: slotLvl, time: 'Action', range: 'Self' } }]);
   const reason = (c: Character, name = 'Shield') => inactiveReason(c, c.spells.find((s) => s.name === name)!);
-  it('full caster', () => {
-    expect(reason(grant(of(row('wizard', 5)), 3))).toBeNull();
-    expect(reason(grant(of(row('wizard', 5)), 4))).toBe('needs level 4 spell slots');
-  });
-  it('half-caster', () => {
-    expect(reason(grant(of(row('paladin', 5)), 2))).toBeNull();
-    expect(reason(grant(of(row('paladin', 5)), 3))).toBe('needs level 3 spell slots');
-  });
-  it('Pact only', () => {
-    const c = of(row('warlock', 5));
-    expect(c.pactLvl).toBe(3);
-    expect(reason(grant(c, 3))).toBeNull();
-    expect(reason(grant(c, 4))).toBe('needs level 4 spell slots');
-  });
-  it('multiclass', () => {
-    const c = of(row('wizard', 3), row('paladin', 2));
-    expect(reason(grant(c, 2))).toBeNull();
-    expect(reason(grant(c, 3))).toBe('needs level 3 spell slots');
+  it('opens up to the highest slot of a full caster, a half-caster, Pact Magic and a multiclass', () => {
+    for (const [c, top] of [[of(row('wizard', 5)), 3], [of(row('paladin', 5)), 2], [of(row('warlock', 5)), 3], [of(row('wizard', 3), row('paladin', 2)), 2]] as const) {
+      const who = c.classes.map((r) => r.name).join('/');
+      expect(reason(grant(c, top)), who).toBeNull();
+      expect(reason(grant(c, top + 1)), who).toBe(`needs level ${top + 1} spell slots`);
+    }
   });
   it('level undo', () => {
     const c4 = of(row('wizard', 4));

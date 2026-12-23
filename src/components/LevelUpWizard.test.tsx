@@ -47,6 +47,7 @@ describe('LevelUpWizard', () => {
     const c = withClass({ ...blankCharacter(), maxHp: 10, conBase: 0, hp: 12, abil: { ...blankCharacter().abil, con: 14 } }, { name: 'Ranger', clsId: 'class/ranger', hd: 10, lvl: 1 });
     const onApply = vi.fn();
     render(c, onApply);
+    expect(document.body.textContent).toContain('Which class gets the level?');
     expect(document.querySelector('[aria-pressed="true"]')?.textContent).toContain('Ranger 1 → 2');
     next();
     next();
@@ -110,14 +111,6 @@ describe('LevelUpWizard', () => {
   });
   const ranger = (lvl: number, p: Partial<Character> = {}) => withClass({ ...blankCharacter(), maxHp: 10, hp: 10, ...p }, { name: 'Ranger', clsId: 'class/ranger', hd: 10, lvl });
   const walkTo = (text: string) => { for (let i = 0; i < 12 && !document.body.textContent?.includes(text); i++) next(); };
-  it('still opens on "Which class gets the level?" and ends in its summary with Finish', () => {
-    render(ranger(1), () => {});
-    expect(document.body.textContent).toContain('Which class gets the level?');
-    next(); next();
-    tap(button('Fixed (6)'));
-    for (let i = 0; i < 8 && !button('Finish'); i++) next();
-    expect(button('Finish')).toBeTruthy();
-  });
   it('the features screen shows a feature\'s description', () => {
     render(ranger(1), () => {});
     next();
@@ -351,7 +344,6 @@ describe('SpellScreen', () => {
     sel.value = v;
     sel.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  it('has no Spell list selector with one list', () => { show('prepare'); expect(label('Spell list')).toBeNull(); });
   it('a Spell list selector changes the spells shown and keeps the picks of every list', () => {
     show('prepare', { list: 'bard', lists: ['bard', 'cleric'], owed: 2 });
     expect([!!tile('verse'), !!tile('bless')]).toEqual([true, false]);

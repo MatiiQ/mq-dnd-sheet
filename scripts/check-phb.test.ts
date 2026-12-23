@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { addedLines, findPhrases, forbiddenPaths, scanPushRanges } from './check-phb.ts';
 import { normText } from './lib/text.ts';
 
@@ -25,16 +25,18 @@ it('flags forbidden paths and binaries outside the icons', () => {
 });
 
 describe('pushed commits', () => {
-  const repo = () => {
-    const dir = mkdtempSync(join(tmpdir(), 'phb-'));
-    // -c settings keep the user's global git config (signing, hooks) out of the throwaway repo
-    const git = (...a: string[]) => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...a], { cwd: dir, encoding: 'utf8' }).trim();
+  // One throwaway repo: each test adds commits on top and scans only from its own base.
+  let dir: string, base: string;
+  // -c settings keep the user's global git config (signing, hooks) out of the throwaway repo
+  const git = (...a: string[]) => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...a], { cwd: dir, encoding: 'utf8' }).trim();
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'phb-'));
     git('init', '-q', '-b', 'main'); git('config', 'user.email', 't@t'); git('config', 'user.name', 't');
     writeFileSync(join(dir, 'a.txt'), 'hello\n'); git('add', '.'); git('commit', '-qm', 'base');
-    return { dir, git, base: git('rev-parse', 'HEAD') };
-  };
+  });
+  beforeEach(() => { base = git('rev-parse', 'HEAD'); });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
   it('catches a phrase added in one pushed commit and removed in the next', () => {
-    const { dir, git, base } = repo();
     writeFileSync(join(dir, 'a.txt'), 'hello\nsecret marker\nphrase\n'); git('commit', '-qam', 'add'); // wrapped over two lines
     writeFileSync(join(dir, 'a.txt'), 'hello\n'); git('commit', '-qam', 'remove');
     const head = git('rev-parse', 'HEAD');
@@ -44,7 +46,6 @@ describe('pushed commits', () => {
     expect(scanPushRanges([`refs/heads/main ${head} refs/heads/main ${'1'.repeat(40)}`], ['secret marker phrase'], dir)).not.toEqual([]);
   });
   it('catches a phrase written while resolving a merge conflict', () => {
-    const { dir, git, base } = repo();
     git('checkout', '-qb', 'side'); writeFileSync(join(dir, 'a.txt'), 'side\n'); git('commit', '-qam', 'side');
     git('checkout', '-q', 'main'); writeFileSync(join(dir, 'a.txt'), 'main\n'); git('commit', '-qam', 'main');
     try { git('merge', '-q', 'side'); } catch { /* conflict expected */ }
@@ -53,20 +54,14 @@ describe('pushed commits', () => {
     expect(scanPushRanges([`refs/heads/main ${merge} refs/heads/main ${base}`], ['secret marker phrase'], dir)).not.toEqual([]);
     expect(scanPushRanges([`refs/heads/main ${merge} refs/heads/main ${git('rev-parse', 'HEAD^1')}`], ['secret marker phrase'], dir)).not.toEqual([]);
   });
-  it('catches a binary file in a pushed commit', () => {
-    const { dir, git, base } = repo();
+  it('catches a binary file in a pushed commit, and lets a deleted one through', () => {
     writeFileSync(join(dir, 'x.pdf'), Buffer.from([0, 1, 2])); git('add', '.'); git('commit', '-qm', 'add');
-    expect(scanPushRanges([`refs/heads/main ${git('rev-parse', 'HEAD')} refs/heads/main ${base}`], [], dir)).toEqual(['forbidden file in the push: x.pdf']);
-  });
-  it('lets a deleted binary through', () => {
-    const { dir, git } = repo();
-    writeFileSync(join(dir, 'x.pdf'), Buffer.from([0, 1, 2])); git('add', '.'); git('commit', '-qm', 'add');
-    const base = git('rev-parse', 'HEAD');
+    const added = git('rev-parse', 'HEAD');
+    expect(scanPushRanges([`refs/heads/main ${added} refs/heads/main ${base}`], [], dir)).toEqual(['forbidden file in the push: x.pdf']);
     rmSync(join(dir, 'x.pdf')); git('add', '.'); git('commit', '-qm', 'remove');
-    expect(scanPushRanges([`refs/heads/main ${git('rev-parse', 'HEAD')} refs/heads/main ${base}`], [], dir)).toEqual([]);
+    expect(scanPushRanges([`refs/heads/main ${git('rev-parse', 'HEAD')} refs/heads/main ${added}`], [], dir)).toEqual([]);
   });
   it('catches a phrase in a commit message', () => {
-    const { dir, git, base } = repo();
     writeFileSync(join(dir, 'a.txt'), 'changed\n'); git('commit', '-qam', 'about the secret marker phrase');
     const head = git('rev-parse', 'HEAD');
     expect(scanPushRanges([`refs/heads/main ${head} refs/heads/main ${base}`], ['secret marker phrase'], dir)).toEqual([`"secret marker phrase" in the message of commit ${head.slice(0, 10)}`]);

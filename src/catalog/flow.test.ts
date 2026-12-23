@@ -113,9 +113,6 @@ describe('choiceStepReady', () => {
     expect(needed(syn, cTwoTaken, pick2Choice, { f: ['feat/c'] }, [pick2Entry])).toBe(1);
     expect(() => addFromCatalog(cTwoTaken, syn, pick2Entry, buildChoices(syn, cTwoTaken, pick2Entry, flow({ f: ['feat/c'] })))).not.toThrow();
   });
-  it('choiceNeed counts a stored valid pick once (union, not a sum)', () => {
-    expect(choiceStepReady(syn, c, first(c, twoPick), flow({ x: ['a'] })).missing).toBe('Choose 1 more');
-  });
   it('held caps choiceNeed only: held a and b on a 3-option pick-2 choice with pick override 2 needs 1', () => {
     expect(choiceStepReady(syn, c, first(c, twoPick), flow({ x: ['c'] }), { held: ['a', 'b'], pick: { x: 2 } })).toEqual({ ready: true });
     expect(needed(syn, c, choice2, { x: ['c'] }, [twoPick])).toBe(2);

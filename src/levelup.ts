@@ -571,7 +571,7 @@ const pickMissing = (need: number, have: number) => (have >= need ? { ready: tru
 export function levelStepReady(cat: Catalog | null, c: Character, step: Step, answers: LevelAnswers, plan?: Plan, all?: ReturnType<typeof stepSpells>): { ready: boolean; missing?: string } {
   switch (step.kind) {
     case 'hp': return answers.hp ? { ready: true } : { ready: false, missing: 'Choose fixed or rolled hit points' };
-    case 'subclass': return answers.sub ? { ready: true } : { ready: false, missing: 'Choose a subclass' };
+    case 'subclass': return answers.sub?.replace(/^name:/, '').trim() ? { ready: true } : { ready: false, missing: 'Choose a subclass' };
     case 'asi': {
       if (!answers.asi) return { ready: false, missing: 'Choose a feat' };
       const ch = step.entry ? choicesOf(step.entry)[0] : undefined;

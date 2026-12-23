@@ -26,41 +26,39 @@ function table(md: string): Record<string, string>[] {
 
 describe.skipIf(!existsSync(REF))('SRD classes against reference/classes', () => {
   if (!existsSync(REF)) return; // a skipped describe still runs its body, which reads the files
-  for (const c of CLASSES) {
-    describe(c.name, () => {
-      const rows = table(readFileSync(new URL(`${c.name.toLowerCase()}.md`, REF), 'utf8'));
+  const rowsOf = new Map(CLASSES.map((c) => [c.name, table(readFileSync(new URL(`${c.name.toLowerCase()}.md`, REF), 'utf8'))]));
+  // One value per class, so a failure shows every class that differs.
+  const perClass = <T>(value: (c: ClassEntry, rows: Record<string, string>[]) => T) => Object.fromEntries(CLASSES.map((c) => [c.name, value(c, rowsOf.get(c.name)!)]));
+
+  it('have every feature of the table at its levels', () => {
+    const missing = perClass((c, rows) => {
       const feats = data.filter((e): e is FeatureEntry => e.kind === 'feature' && e.cls === c.id.split('/')[1] && !e.sub);
       const levels = (f: FeatureEntry) => [f.lvl, ...(f.again ? f.again.split(',').map(Number) : [])];
-      it('has every feature of the table at its levels', () => {
-        const missing: string[] = [];
-        rows.forEach((r, i) => {
-          for (const name of r['Class Features'].split(/,\s*/).map((x) => norm(x.replace(/\s*\(.*\)$/, '')))) {
-            if (name === '—' || name === '-' || name === 'Subclass feature') continue;
-            if (!feats.some((f) => norm(f.name) === name && levels(f).includes(i + 1))) missing.push(`${i + 1}: ${name}`);
-          }
-        });
-        expect(missing).toEqual([]);
-      });
-      it('has the table’s spell slots and cantrips', () => {
-        const slotCols = Object.keys(rows[0]).filter((k) => /^\d(st|nd|rd|th)?$/.test(k));
-        const want = rows.map((r) => {
-          if (c.pact) { const s = Array(9).fill(0); s[Number(r['Slot Level']) - 1] = Number(r['Spell Slots']); return s; }
-          return [...slotCols.map((k) => (/^\d+$/.test(r[k]) ? Number(r[k]) : 0)), ...Array(9 - slotCols.length).fill(0)];
-        });
-        expect(c.slots).toEqual(slotCols.length || c.pact ? want : []);
-        if ('Cantrips' in rows[0]) {
-          const at = (l: number) => Number(c.cantrips!.split(',').map((s) => s.split(':').map(Number)).filter(([lv]) => lv <= l).pop()![1]);
-          expect(rows.map((_, i) => at(i + 1))).toEqual(rows.map((r) => Number(r.Cantrips)));
-        } else expect(c.cantrips).toBeUndefined();
-      });
-      if (RESOURCE_COLUMNS[c.name]) {
-        it('has the table’s resource count at every level', () => {
-          const [column, id] = RESOURCE_COLUMNS[c.name], f = data.find((e): e is FeatureEntry => e.id === id)!;
-          const grant = f.grants!.find((g) => g.kind === 'resource' && 'max' in g) as unknown as { max: string };
-          const at = (level: number) => (level < f.lvl ? 0 : valueAt(grant.max, { level, pb: 0, mod: () => 0 }));
-          expect(rows.map((_, i) => at(i + 1))).toEqual(rows.map((r) => (/^[—-]$/.test(r[column]) ? 0 : Number(r[column]))));
-        });
-      }
+      return rows.flatMap((r, i) => r['Class Features'].split(/,\s*/).map((x) => norm(x.replace(/\s*\(.*\)$/, '')))
+        .filter((name) => !['—', '-', 'Subclass feature'].includes(name) && !feats.some((f) => norm(f.name) === name && levels(f).includes(i + 1)))
+        .map((name) => `${i + 1}: ${name}`));
     });
-  }
+    expect(missing).toEqual(perClass(() => []));
+  });
+  it('have the table’s spell slots and cantrips', () => {
+    const want = perClass((c, rows) => {
+      const slotCols = Object.keys(rows[0]).filter((k) => /^\d(st|nd|rd|th)?$/.test(k));
+      const slots = rows.map((r) => {
+        if (c.pact) { const s = Array(9).fill(0); s[Number(r['Slot Level']) - 1] = Number(r['Spell Slots']); return s; }
+        return [...slotCols.map((k) => (/^\d+$/.test(r[k]) ? Number(r[k]) : 0)), ...Array(9 - slotCols.length).fill(0)];
+      });
+      return { slots: slotCols.length || c.pact ? slots : [], cantrips: 'Cantrips' in rows[0] ? rows.map((r) => Number(r.Cantrips)) : undefined };
+    });
+    const at = (cantrips: string, l: number) => Number(cantrips.split(',').map((s) => s.split(':').map(Number)).filter(([lv]) => lv <= l).pop()![1]);
+    expect(perClass((c, rows) => ({ slots: c.slots, cantrips: c.cantrips === undefined ? undefined : rows.map((_, i) => at(c.cantrips!, i + 1)) }))).toEqual(want);
+  });
+  it('have the table’s resource count at every level', () => {
+    const counted = Object.entries(RESOURCE_COLUMNS);
+    const got = counted.map(([name, [, id]]) => {
+      const f = data.find((e): e is FeatureEntry => e.id === id)!;
+      const grant = f.grants!.find((g) => g.kind === 'resource' && 'max' in g) as unknown as { max: string };
+      return [name, rowsOf.get(name)!.map((_, i) => (i + 1 < f.lvl ? 0 : valueAt(grant.max, { level: i + 1, pb: 0, mod: () => 0 })))];
+    });
+    expect(got).toEqual(counted.map(([name, [column]]) => [name, rowsOf.get(name)!.map((r) => (/^[—-]$/.test(r[column]) ? 0 : Number(r[column])))]));
+  });
 });

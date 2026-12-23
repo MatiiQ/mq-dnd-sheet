@@ -9,14 +9,15 @@ import { SourcePicker } from './SourcePicker';
 import { AddButton, EntryForm, EntryRow, NumInput, StarIcon, Step, TextField } from './ui';
 
 const BLANK = {
-  name: '', note: '', type: '' as SrcKind | 'custom' | '', typeName: '', count: 0, maxKind: 'none' as MaxKind, maxText: '',
+  name: '', note: '', type: '' as SrcKind | 'custom' | '', typeName: '', count: 0 as number | null, maxKind: 'none' as MaxKind, maxText: '',
   recharge: 'long' as Recharge, regain: '', casts: '', from: undefined as string | undefined, srcName: undefined as string | undefined
 };
 type Draft = typeof BLANK;
 const RECHARGE_TEXT: Record<Recharge, string> = { none: 'Manual only', short: 'Refills on Short or Long Rest', long: 'Refills on Long Rest', dawn: 'Refills at dawn' };
 
+// count: null until the player types one, because uses can be spent while the form is open.
 const toDraft = (r: Resource): Draft => ({
-  name: r.name, note: r.note || '', type: r.typeName ? 'custom' : r.srcKind || '', typeName: r.typeName || '', count: r.count,
+  name: r.name, note: r.note || '', type: r.typeName ? 'custom' : r.srcKind || '', typeName: r.typeName || '', count: null,
   maxKind: maxKindOf(r), maxText: r.maxV ?? (r.max ? String(r.max) : ''),
   recharge: rechargeOf(r), regain: r.regain || '', casts: r.casts || '', from: r.from, srcName: r.srcName
 });
@@ -39,7 +40,7 @@ export function Resources() {
     const regain = regainOn && d.regain.trim();
     // All keys always present: undefined clears a field when editing.
     const built: Partial<Resource> = {
-      name, note: d.note.trim() || undefined, count: d.count,
+      name, note: d.note.trim() || undefined, ...(d.count === null ? {} : { count: d.count }),
       srcKind: d.type && d.type !== 'custom' ? d.type : undefined, typeName: d.type === 'custom' ? d.typeName.trim() || undefined : undefined,
       max: maxNow.max, maxV: maxNow.maxV, recharge: d.recharge,
       regain: regain || undefined, regainOn: regain ? regainOn : undefined, casts: d.casts || undefined,
@@ -62,7 +63,7 @@ export function Resources() {
         </label>
         {d.type === 'custom' && <TextField label="Type name" value={d.typeName} placeholder="e.g. Channel Divinity" onChange={(v) => f.set({ typeName: v })} />}
         <label className="field">Current
-          <NumInput className="input" value={d.count} min={0} max={999} onCommit={(count) => f.set({ count })} />
+          <NumInput className="input" value={d.count ?? c.res.find((r) => r.id === f.editingId)?.count ?? 0} min={0} max={999} onCommit={(count) => f.set({ count })} />
         </label>
         <label className="field">Maximum
           <select className="input" value={d.maxKind} onChange={(e) => f.set({ maxKind: e.target.value as MaxKind, maxText: e.target.value === 'number' ? '1' : '' })}>

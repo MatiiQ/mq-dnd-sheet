@@ -9,12 +9,8 @@ describe('ChoiceTile', () => {
     mount(<ChoiceTile title="Alert" selected={false} src="au" />);
     expect(document.querySelector('.src-tag')?.textContent).toBe('AU');
   });
-  it('and nothing for phb', () => {
-    mount(<ChoiceTile title="Alert" selected={false} src="phb" />);
-    expect(document.querySelector('.src-tag')).toBeNull();
-  });
-  it('nor for srd, or a book the table lacks', () => {
-    for (const src of ['srd', 'nope']) {
+  it('and nothing for phb, srd, or a book the table lacks', () => {
+    for (const src of ['phb', 'srd', 'nope']) {
       mount(<ChoiceTile title="Alert" selected={false} src={src} />);
       expect(document.querySelector('.src-tag')).toBeNull();
     }
