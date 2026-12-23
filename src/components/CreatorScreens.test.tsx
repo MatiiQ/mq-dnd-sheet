@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { mergeCatalog } from '../catalog/merge';
 import type { ChoiceSpec, ClassEntry, Entry, GrantSpec } from '../catalog/schema';
 import { creatorScreens, replaySteps, type CreatorAnswers } from '../creator';
-import { label, mount, tap, type, unmount } from '../test-dom';
+import css from '../styles.css?raw';
+import { btn, label, mount, tap, type, unmount } from '../test-dom';
 import { Bonus, ClassTiles, Equipment, Languages, OriginChoice, OriginTiles, Scores, Summary, type ScreenProps } from './CreatorScreens';
 import { blankCharacter } from '../defaults';
 import { withClass } from '../test-fixtures';
@@ -52,9 +53,11 @@ describe('creator screens', () => {
     expect(seen.languages).toEqual(['Elvish', 'Dwarvish']);
     expect(creatorScreens(cat, seen, { fill: true }).screens.find((s) => s.key === 'origin/languages')!.ready).toBe(true);
   });
-  it('class tile shows likes and complexity from the pack, else the blurb', () => {
+  it('class tile shows the description, never likes and complexity', () => {
     render(ClassTiles, A({ cls: '' }));
-    expect(tile('Fighter')!.textContent).toContain('Likes Weapons · Low complexity');
+    expect(tile('Fighter')!.textContent).toContain('A weapon master.');
+    expect(tile('Fighter')!.textContent).not.toMatch(/Likes|complexity/);
+    expect(tile('Fighter')!.textContent).toContain('d10 · Primary: Strength or Dexterity · Saves: INT, WIS');
     expect(tile('Wizard')!.textContent).toContain('A scholar of spells.');
     expect(tile('Wizard')!.textContent).toContain('d6 · Primary: Intelligence · Saves: INT, WIS');
     tap(tile('Fighter'));
@@ -174,7 +177,8 @@ describe('origin tiles explain the choice', () => {
     const t = tileOf(name);
     const box = t.parentElement!;
     tap(box.querySelector('.tile-more'));
-    return box.querySelector('.tile-long')!.textContent!;
+    const texts = (sel: string) => [...box.querySelectorAll('.tile-long ' + sel)].map((x) => x.textContent!);
+    return { heads: texts('h4'), options: texts('li'), text: texts('p'), first: box.querySelector('.tile-long')!.firstElementChild!.firstElementChild! };
   };
   it('the Soldier tile names its feat and the feat’s benefits; More holds both texts', () => {
     show('background');
@@ -183,16 +187,17 @@ describe('origin tiles explain the choice', () => {
     expect(body).toContain('strikes)');
     expect(body).not.toContain('strikes.)');
     const more = moreOf('Soldier');
-    expect(more.startsWith(srd.byId.get('background/soldier')!.desc)).toBe(true);
-    expect(more).toContain('\n\nSavage Attacker: ');
+    expect(more.heads).toEqual(['Savage Attacker']);
+    expect(more.first.tagName).toBe('P');
+    expect(srd.byId.get('background/soldier')!.desc.startsWith(more.first.textContent!)).toBe(true);
   });
   it('the Goliath tile lists the Giant Ancestry options and Large Form’s level', () => {
     show('species');
     const more = moreOf('Goliath');
     for (const id of ['clouds-jaunt-cloud-giant', 'fires-burn-fire-giant', 'frosts-chill-frost-giant', 'hills-tumble-hill-giant', 'stones-endurance-stone-giant', 'storms-thunder-storm-giant'])
-      expect(more).toContain('• ' + srd.byId.get('trait/goliath/' + id)!.name + ': ');
-    expect(more).toContain('You choose one on the next screen.');
-    expect(more).toContain('Large Form (from level 5)');
+      expect(more.options.some((o) => o.startsWith(srd.byId.get('trait/goliath/' + id)!.name + ': '))).toBe(true);
+    expect(more.text).toContain('You choose one on the next screen.');
+    expect(more.heads).toEqual(expect.arrayContaining(['Giant Ancestry', 'Large Form (from level 5)']));
   });
   it('a background offering all six abilities reads "Any ability"; the Sage still lists its three', () => {
     const both = mergeCatalog([...srdEntries, drifter], null);
@@ -204,8 +209,50 @@ describe('origin tiles explain the choice', () => {
   it('the Elf tile lists Keen Senses options without a colon', () => {
     show('species');
     const more = moreOf('Elf');
-    expect(more).toContain('• Insight proficiency');
-    expect(more).not.toContain('proficiency: ');
+    expect(more.options).toContain('Insight proficiency');
+  });
+});
+
+describe('origin search and filter', () => {
+  const srd = mergeCatalog(srdEntries, null);
+  const show = (kind: 'background' | 'species', background?: string) => {
+    const a = A({ cls: 'class/fighter', background });
+    mount(<OriginTiles cat={srd} a={a} set={() => {}} r={replaySteps(srd, a, { fill: true })} kind={kind} />);
+  };
+  const names = () => [...document.querySelectorAll('.tile-title')].map((x) => x.textContent);
+  const none = (kind: string) => document.body.textContent!.includes(`No ${kind} matches.`);
+  it('typing narrows the tiles; an empty result says so and Clear shows all again', () => {
+    show('background');
+    const all = names(), field = label('Search the backgrounds');
+    type(field, 'soldier'); expect(names()).toEqual(['Soldier']); expect(none('background')).toBe(false);
+    type(field, 'zzz'); expect(names()).toEqual([]); expect(none('background')).toBe(true);
+    tap(btn('INT')); tap(btn('Clear'));
+    expect(names()).toEqual(all);
+    expect((field as HTMLInputElement).value).toBe('');
+    expect(btn('INT')!.getAttribute('aria-pressed')).toBe('false');
+  });
+  it('a search that matches nothing keeps the selected tile and still offers Clear', () => {
+    show('background', 'background/sage');
+    type(label('Search the backgrounds'), 'zzz');
+    expect(names()).toEqual(['Sage']);
+    expect(none('background')).toBe(true);
+    expect(btn('Clear')).toBeTruthy();
+  });
+  it('an ability button is a toggle of at least 44 px, on backgrounds only', () => {
+    show('background');
+    const n = names().length;
+    tap(btn('STR'));
+    expect(btn('STR')!.getAttribute('aria-pressed')).toBe('true');
+    expect(names().length).toBeLessThan(n);
+    tap(btn('STR'));
+    expect(names()).toHaveLength(n);
+    expect([...label('Ability')!.querySelectorAll('.filter-btn')].map((b) => b.textContent)).toEqual(['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA']);
+    expect(css).toMatch(/\.filter-btn \{[^}]*min-height:\s*44px/);
+    unmount();
+    show('species');
+    expect(label('Ability')).toBeNull();
+    type(label('Search the species'), 'drow'); expect(names()).toEqual(['Elf']);
+    type(label('Search the species'), 'zzz'); expect(none('species')).toBe(true);
   });
 });
 

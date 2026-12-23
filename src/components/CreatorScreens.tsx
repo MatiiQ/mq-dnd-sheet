@@ -4,17 +4,18 @@ import { useState } from 'react';
 import { choicesOf, equipText, featBenefits, firstSentence, nestedEntries, optionGroups, poolOptions } from '../catalog/copy';
 import { choiceKey, type ChoiceStep, type FlowAnswers } from '../catalog/flow';
 import { entriesOf, type Catalog } from '../catalog/merge';
-import type { BackgroundEntry, ClassEntry, Entry, GrantSpec } from '../catalog/schema';
+import type { BackgroundEntry, ClassEntry, Entry } from '../catalog/schema';
 import {
   applyRolled, assignScore, assigned, bonusMode, chooseClass, classOf, classTileText, dropLowest, languageOptions, parseTotals, POINT_BUDGET, pointsSpent, scorePool,
   setBonusMode, setBonusPick, setMethod, setStart, toggleBonusThree, type CreatorAnswers, type ReplaySteps
 } from '../creator';
 import { masteryText } from '../actions';
+import { backgroundAbilities, backgroundMatches, backgroundProfs, speciesMatches, withPicked } from '../originSearch';
 import { ABILITIES, abilityName, armorClass, classLine, effScore, fmt, maxHpOf, skillLevel } from '../logic';
 import { Sheet } from '../sheet';
 import type { Ability, Character } from '../types';
 import { ChoiceFlow } from './pickers/ChoiceFlow';
-import { ChoiceTile, NumInput, Step } from './ui';
+import { ChoiceTile, NumInput, Step, type MoreSection } from './ui';
 
 export interface ScreenProps { cat: Catalog; a: CreatorAnswers; set: (f: (x: CreatorAnswers) => CreatorAnswers) => void; r: ReplaySteps }
 
@@ -47,44 +48,58 @@ export function StartLevel({ a, set }: ScreenProps) {
 
 // A background's line: its feat, skills and tool, from its `feat` and `prof` grants (never parsed from desc).
 function backgroundBody(cat: Catalog, e: BackgroundEntry): string {
-  const profs = (cat2: string) => (e.grants ?? []).filter((g): g is GrantSpec => g.kind === 'prof' && g.cat === cat2).map((g) => g.name);
+  const { skills, tools } = backgroundProfs(e);
   const feat = cat.byId.get(e.feat.split(':')[0]);
-  const tool = profs('tool').concat((e.grants ?? []).filter((g) => g.kind === 'choice' && g.pool?.startsWith('tool:')).map((g) => g.name));
-  return [feat && 'Feat: ' + feat.name + ' (' + featBenefits(feat.desc).replace(/\.$/, '') + ')', profs('skill').length && 'Skills: ' + profs('skill').join(', '), tool.length && 'Tool: ' + tool.join(', ')].filter(Boolean).join(' · ');
+  return [feat && 'Feat: ' + feat.name + ' (' + featBenefits(feat.desc).replace(/\.$/, '') + ')', skills.length && 'Skills: ' + skills.join(', '), tools.length && 'Tool: ' + tools.join(', ')].filter(Boolean).join(' · ');
 }
 
 // A species trait in More: its text, then the options of a choice it asks on a later screen.
-function traitMore(cat: Catalog, c: Character, t: Entry): string {
+function traitMore(cat: Catalog, c: Character, t: Entry): MoreSection {
   const lvl = 'lvl' in t && typeof t.lvl === 'number' && t.lvl > 1 ? ` (from level ${t.lvl})` : '';
-  const lines = [t.name + lvl + ': ' + t.desc];
+  const bullets: string[] = [];
   for (const ch of choicesOf(t)) {
-    const opts = ch.pool?.startsWith('trait:of=') ? poolOptions(cat, c, ch.pool, {}).map((o) => '• ' + o.label + (o.entry?.desc ? ': ' + firstSentence(o.entry.desc) : ''))
-      : ch.options?.length ? optionGroups(ch).map((g) => '• ' + g.label) : [];
-    if (opts.length) lines.push(...opts, 'You choose one on the next screen.');
+    bullets.push(...(ch.pool?.startsWith('trait:of=') ? poolOptions(cat, c, ch.pool, {}).map((o) => o.label + (o.entry?.desc ? ': ' + firstSentence(o.entry.desc) : ''))
+      : ch.options?.length ? optionGroups(ch).map((g) => g.label) : []));
   }
-  return lines.join('\n');
+  return { title: t.name + lvl, text: t.desc, ...(bullets.length ? { bullets, note: 'You choose one on the next screen.' } : {}) };
 }
 
 export function OriginTiles({ cat, a, set, r, kind }: ScreenProps & { kind: 'background' | 'species' }) {
   const id = kind === 'background' ? a.background : a.species;
+  const [query, setQuery] = useState('');
+  const [abs, setAbs] = useState<Ability[]>([]);
+  const all: Entry[] = entriesOf(cat, kind);
+  const fits = (e: Entry) => (e.kind === 'background' ? backgroundMatches(cat, e, query, abs) : e.kind === 'species' && speciesMatches(cat, e, query));
   // A new pick clears its flow (its answers named the old entry's choices).
   const pick = (e: Entry) => set((x) => (kind === 'background' ? (x.background === e.id ? x : { ...x, background: e.id, bgFlow: {} }) : (x.species === e.id ? x : { ...x, species: e.id, spFlow: {} })));
   return (
     <div className="col gap-8">
       <h3 className="block-title">{kind === 'background' ? 'Background' : 'Species'}</h3>
+      <input type="search" className="input" aria-label={'Search the ' + (kind === 'background' ? 'backgrounds' : 'species')} placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+      {kind === 'background' && (
+        <div className="row wrap gap-6" role="group" aria-label="Ability">
+          {ABILITIES.map(([k]) => <button key={k} type="button" className="filter-btn" aria-pressed={abs.includes(k)} onClick={() => setAbs(abs.includes(k) ? abs.filter((x) => x !== k) : [...abs, k])}>{k.toUpperCase()}</button>)}
+        </div>
+      )}
+      {!all.some(fits) && (
+        <div className="row wrap gap-8" style={{ alignItems: 'center' }}>
+          <span role="status">No {kind} matches.</span>
+          <button type="button" className="btn" onClick={() => { setQuery(''); setAbs([]); }}>Clear</button>
+        </div>
+      )}
       <div className="tile-grid">
-        {entriesOf(cat, kind).map((e) => {
+        {withPicked(all, fits, id).map((e) => {
           if (e.kind === 'background') {
-            const abil = choicesOf(e).find((ch) => ch.id === 'abil');
-            const keys = [...new Set((abil?.options ?? []).map((o) => o.ab).filter(Boolean))];
-            const abs = keys.length === 6 ? 'Any ability' : keys.map((k) => (k as string).toUpperCase()).join(', ');
+            const keys = backgroundAbilities(e);
+            const raises = keys.length === 6 ? 'Any ability' : keys.map((k) => k.toUpperCase()).join(', ');
             const feat = cat.byId.get(e.feat.split(':')[0]);
-            return <ChoiceTile key={e.id} title={e.name} src={e.src} meta={abs || undefined} body={backgroundBody(cat, e) || undefined} more={[e.desc, feat && feat.name + ': ' + feat.desc].filter(Boolean).join('\n\n') || undefined} selected={id === e.id} onSelect={() => pick(e)} />;
+            const more: MoreSection[] = [...(e.desc ? [{ text: e.desc }] : []), ...(feat?.desc ? [{ title: feat.name, text: feat.desc }] : [])];
+            return <ChoiceTile key={e.id} title={e.name} src={e.src} meta={raises || undefined} body={backgroundBody(cat, e) || undefined} more={more.length ? more : undefined} selected={id === e.id} onSelect={() => pick(e)} />;
           }
           const traits = nestedEntries(cat, e, {}).map((n) => n.entry);
           const sp = e as Extract<Entry, { kind: 'species' }>;
           return <ChoiceTile key={e.id} title={e.name} src={e.src} meta={`${sp.sizes.split(',').map((s) => s[0].toUpperCase() + s.slice(1)).join(' or ')} · Speed ${sp.speed} ft`}
-            body={traits.map((t) => t.name).join(', ') || undefined} more={traits.length ? traits.map((t) => traitMore(cat, r.originFor.species, t)).join('\n\n') : undefined}
+            body={traits.map((t) => t.name).join(', ') || undefined} more={traits.length ? traits.map((t) => traitMore(cat, r.originFor.species, t)) : undefined}
             selected={id === e.id} onSelect={() => pick(e)} />;
         })}
       </div>

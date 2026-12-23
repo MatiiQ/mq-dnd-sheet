@@ -9,31 +9,31 @@ import { togglePick, type FlowAnswers } from '../catalog/flow';
 import { entriesOf, type Catalog } from '../catalog/merge';
 import type { ChoiceSpec, ClassEntry } from '../catalog/schema';
 import { useCatalog } from '../catalog/useCatalog';
-import { applyLevel, asks, fixedHp, levelPlan, levelScreens, levelSpellOptions, masteryOptions, prereqCheck, stepCharacter, swapOptions, takenSpells, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers, type LevelScreenSpec, type Plan, type Step } from '../levelup';
+import { applyLevel, asks, fixedHp, hasAnswers, levelPlan, levelScreens, levelSpellOptions, masteryOptions, prereqCheck, stepCharacter, swapOptions, takenSpells, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers, type LevelScreenSpec, type Plan, type Step } from '../levelup';
 import { abilityMod, maxHpOf, maxHpRaw, normName, totalLevel } from '../logic';
 import { Sheet, useSheet } from '../sheet';
 import type { Character, Die, LevelKey } from '../types';
+import { Overlay } from './Overlay';
 import { ChoiceFlow } from './pickers/ChoiceFlow';
-import { ChoiceTile, firstSentence, Stepper, type StepperStage } from './ui';
+import { ChoiceTile, firstSentence, type StepperStage } from './ui';
+import { WizardBar } from './WizardBar';
 
 const EMPTY: LevelAnswers = { flows: {}, spells: {} };
 const DICE: Die[] = [6, 8, 10, 12];
 
-export function LevelUpWizard({ c, onApply, onClose, n, cat: given }: {
-  c: Character; onApply: (next: Character) => void; onClose: () => void; n?: string; cat?: Catalog | null;
+export function LevelUpWizard({ c, onApply, onClose, cat: given }: {
+  c: Character; onApply: (next: Character) => void; onClose: () => void; cat?: Catalog | null;
 }) {
   const state = useCatalog(given === undefined);
   const [without, setWithout] = useState(false);
   // undefined: still loading, or failed and not yet "without it"; null: level up without the catalog.
   const cat = without ? null : given !== undefined ? given ?? undefined : state.status === 'ready' ? state.cat : undefined;
   const failed = given === null || state.status === 'error';
+  const title = 'Level up' + (c.ch.name ? ' · ' + c.ch.name : '');
   return (
-    <div className="wizard" role="dialog" aria-modal="true" aria-label="Level up">
-      <div className="wizard-head row between gap-8">
-        <h2 className="block-title">Level up{n ? ' · ' + n : ''}</h2>
-        <button type="button" className="btn btn-sm" onClick={onClose}>Close</button>
-      </div>
-      {cat !== undefined ? <LevelSteps c={c} cat={cat} onFinish={onApply} />
+    <Overlay className="wizard barred" label="Level up">
+      {cat === undefined && <WizardBar title={title} onClose={onClose} />}
+      {cat !== undefined ? <LevelSteps c={c} cat={cat} title={title} onClose={onClose} onFinish={onApply} />
         : failed ? (
           <div role="status" className="col gap-8">
             <span>Level-up needs the class catalog, which couldn’t be loaded.</span>
@@ -43,20 +43,20 @@ export function LevelUpWizard({ c, onApply, onClose, n, cat: given }: {
             </div>
           </div>
         ) : <span className="muted">Loading the rules…</span>}
-    </div>
+    </Overlay>
   );
 }
 
-// The class pick, then the level's screens (levelScreens) with a Stepper, Back/Next and the summary's Finish. The creator
+// The class pick, then the level's screens (levelScreens) under the WizardBar, whose last button is Finish. The creator
 // reuses LevelScreen for its levels. The class screen offers the books shown for the sheet as it is; the level's screens
 // read the raised sheet, so a first level in a class already offers that class's whole list. onFinish also gets the
 // class pick and the answers.
-export function LevelSteps({ c, cat: full, onFinish }: { c: Character; cat: Catalog | null; onFinish: (next: Character, pick: ClassPick, answers: LevelAnswers) => void }) {
+export function LevelSteps({ c, cat: full, title, onClose, onFinish }: { c: Character; cat: Catalog | null; title: string; onClose: () => void; onFinish: (next: Character, pick: ClassPick, answers: LevelAnswers) => void }) {
   const only = c.classes.length === 1 ? c.classes[0] : undefined;
   const [pick, setPick] = useState<ClassPick | null>(only ? { row: only.id } : null);
   const [answers, setAnswers] = useState<LevelAnswers>(EMPTY);
   const [at, setAt] = useState(-1);   // -1: the class screen
-  if (totalLevel(c) >= 20) return <span role="status">Level 20: nothing more to gain.</span>;
+  if (totalLevel(c) >= 20) return <><WizardBar title={title} onClose={onClose} /><div role="status">Level 20: nothing more to gain.</div></>;
   const raised = pick ? withLevel(c, pick, full).c : c;
   const cat = full && visibleCatalog(full, raised);
   const plan = pick ? levelPlan(c, pick, cat, answers) : null;
@@ -74,56 +74,35 @@ export function LevelSteps({ c, cat: full, onFinish }: { c: Character; cat: Cata
       enabled: classOk && (openUpTo < 0 || i <= openUpTo) }))
   ];
   const screen = idx >= 0 ? screens[idx] : null;
-  const line = screen ? `${screen.title} (${idx + 1} of ${screens.length})` : 'Class';
-  const stepper = <Stepper stages={stages} line={line} onJump={(id) => (id === 'class' ? setAt(-1) : go(screens.findIndex((x) => x.key === id)))} />;
+  const summary = screen?.kind === 'summary';
+  let dry: ReturnType<typeof applyLevel> | null = null, error = '';
+  if (summary) { try { dry = applyLevel(c, plan!, answers, cat); } catch (e) { error = e instanceof Error ? e.message : String(e); } }
+  const next = !screen ? (classOk ? () => setAt(0) : undefined)
+    : summary ? (dry ? () => onFinish(dry.c, pick!, answers) : undefined)
+    : screen.ready ? () => go(idx + 1) : undefined;
+  const missing = !pick ? 'Choose a class' : !screen ? (classOk ? undefined : prereq?.warn) : summary ? error || undefined : screen.ready ? undefined : screen.missing;
+  const bar = <WizardBar title={title} onClose={onClose} ask={hasAnswers(answers) ? 'Discard this level-up?' : undefined} steps={{
+    stages, onJump: (id) => (id === 'class' ? setAt(-1) : go(screens.findIndex((x) => x.key === id))),
+    at: screen?.key ?? 'class', line: screen ? `${screen.title} · ${idx + 1} of ${screens.length}` : 'Class',
+    back: screen ? () => go(idx - 1) : undefined, next: summary ? 'Finish' : 'Next', go: next, longest: 'Finish', missing
+  }} />;
 
+  let body: ReactNode;
   if (!screen || !plan) {
-    return (
-      <div className="col gap-12">
-        {plan && stepper}
+    body = (
+      <>
         <ClassScreen c={c} cat={full && visibleCatalog(full, c)} pick={pick} onPick={choose} />
         {prereq && <div role="status" className={prereq.warn ? 'notice notice-blue col gap-6' : 'muted'}>
           <span>{prereq.warn ?? prereq.title}</span>
           {prereq.warn && <label className="check"><input type="checkbox" checked={!!answers.anyway} onChange={(e) => setAnswers((a) => ({ ...a, anyway: e.target.checked || undefined }))} />Do it anyway</label>}
         </div>}
-        <Nav back={null} next={classOk ? () => setAt(0) : undefined} />
-      </div>
+      </>
     );
-  }
-  if (screen.kind === 'summary') {
-    let dry: ReturnType<typeof applyLevel> | null = null, error = '';
-    try { dry = applyLevel(c, plan, answers, cat); } catch (e) { error = e instanceof Error ? e.message : String(e); }
-    const finish = dry ? () => onFinish(dry!.c, pick!, answers) : undefined;
-    return (
-      <div className="col gap-12">
-        {stepper}
-        {dry ? <Summary c={c} dry={dry} plan={plan.steps} cat={cat} useTable={answers.useTable ?? []} setUseTable={(u) => setAnswers((a) => ({ ...a, useTable: u }))} />
-          : <div role="status" className="notice notice-blue">{error}</div>}
-        <div className="row wrap gap-8">
-          <button type="button" className="btn" onClick={() => go(idx - 1)}>Back</button>
-          <button type="button" className="btn btn-primary" aria-disabled={!finish} onClick={() => finish?.()}>Finish</button>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="col gap-12">
-      {stepper}
-      <LevelScreen cat={cat} c={raised} plan={plan} screen={screen} answers={answers} set={setAnswers} />
-      {!screen.ready && screen.missing && <span className="small" role="status">{screen.missing}</span>}
-      <Nav back={() => go(idx - 1)} next={screen.ready ? () => go(idx + 1) : undefined} />
-    </div>
-  );
-}
-
-// Back and Next; next undefined: shown disabled; null: not shown.
-function Nav({ back, next }: { back: (() => void) | null; next: (() => void) | undefined | null }) {
-  return (
-    <div className="row wrap gap-8">
-      {back && <button type="button" className="btn" onClick={back}>Back</button>}
-      {next !== null && <button type="button" className="btn btn-primary" aria-disabled={!next} onClick={() => next?.()}>Next</button>}
-    </div>
-  );
+  } else if (summary) {
+    body = dry ? <Summary c={c} dry={dry} plan={plan.steps} cat={cat} useTable={answers.useTable ?? []} setUseTable={(u) => setAnswers((a) => ({ ...a, useTable: u }))} />
+      : <><h3 className="block-title">Summary</h3><span>This level can’t be applied.</span></>;
+  } else body = <LevelScreen cat={cat} c={raised} plan={plan} screen={screen} answers={answers} set={setAnswers} />;
+  return <>{bar}<div className="col gap-12">{body}</div></>;
 }
 
 // One screen of a level (levelScreens), shared by the level-up wizard and the creator. c: the raised character, which

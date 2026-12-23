@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import css from '../styles.css?raw';
 import { btn, label, mount, tap } from '../test-dom';
 import { ChoiceTile, firstSentence, Stepper } from './ui';
@@ -73,10 +73,42 @@ describe('firstSentence', () => {
   });
 });
 
+describe('ChoiceTile More', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+  it('an open tile takes the full width; a string keeps its paragraphs', () => {
+    mount(<ChoiceTile title="T" selected={false} more={'One.\nTwo.\n\nThree.'} />);
+    tap(btn('More'));
+    expect(document.querySelector('.tile')!.classList.contains('open')).toBe(true);
+    expect([...document.querySelectorAll('.tile-long p')].map((p) => p.textContent)).toEqual(['One.', 'Two.', 'Three.']);
+    expect(css).toMatch(/\.tile\.open \{[^}]*grid-column:\s*1 \/ -1/);
+    expect(css).toMatch(/\.tile-long \{[^}]*font-size:\s*16px/);
+    expect(css).toMatch(/\.tile-long \{[^}]*max-width:\s*70ch/);
+  });
+  it('sections: a heading, the text, bulleted options and a note', () => {
+    mount(<ChoiceTile title="T" selected={false} more={[{ title: 'Trait', text: 'Text.', bullets: ['A: one', 'B'], note: 'Later.' }]} />);
+    tap(btn('More'));
+    expect(document.querySelector('.tile-long h4')!.textContent).toBe('Trait');
+    expect([...document.querySelectorAll('.tile-long li')].map((x) => x.textContent)).toEqual(['A: one', 'B']);
+    expect([...document.querySelectorAll('.tile-long p')].map((x) => x.textContent)).toEqual(['Text.', 'Later.']);
+  });
+  it('two tiles can be open; Less closes one and keeps it in view', () => {
+    const into = vi.fn();
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(into);
+    mount(<><ChoiceTile title="A" selected={false} more="a text" /><ChoiceTile title="B" selected={false} more="b text" /></>);
+    tap(btn('More')); tap(btn('More'));
+    expect(document.querySelectorAll('.tile.open')).toHaveLength(2);
+    expect(into).not.toHaveBeenCalled();
+    tap(btn('Less'));
+    expect([...document.querySelectorAll('.tile.open .tile-title')].map((x) => x.textContent)).toEqual(['B']);
+    expect(into).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+  });
+  it('a tile scrolled into view stays clear of the sheet’s top bar', () => { expect(css).toMatch(/\.tile \{[^}]*scroll-margin-top:\s*calc\(var\(--topbar-h\)/); });
+});
+
 describe('Stepper', () => {
   it('labels, states, disabled stages do not jump', () => {
     const onJump = vi.fn();
-    mount(<Stepper line="Origin · Background (1 of 7)" onJump={onJump} stages={[
+    mount(<Stepper onJump={onJump} stages={[
       { id: 'class', label: 'Class', state: 'done', enabled: true },
       { id: 'origin', label: 'Origin', state: 'current', enabled: true },
       { id: 'details', label: 'Details', state: 'ahead', enabled: false }]} />);
@@ -88,6 +120,5 @@ describe('Stepper', () => {
     tap(d);
     expect(onJump).toHaveBeenCalledTimes(1);
     expect(document.querySelector('.stepper')).toBeTruthy();
-    expect(document.body.textContent).toContain('Origin · Background (1 of 7)');
   });
 });

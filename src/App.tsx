@@ -60,8 +60,16 @@ export default function App() {
       )}
     </>
   );
+  // A created character's sheet starts at the top. An effect, so it runs after the closing wizard gave the page its scroll back.
+  const fresh = useRef(false);
+  useEffect(() => {
+    if (creating || !fresh.current) return;
+    fresh.current = false;
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    document.querySelectorAll('.sheet-right, .tab-col').forEach((x) => { x.scrollTop = 0; });
+  }, [creating]);
   const creator = creating && <CreatorWizard initial={creating.from} onClose={() => { setCreating(null); setDraftAsk(readDraft()); }}
-    onCreate={(made) => { store.add(made); clearDraft(); setCreating(null); setWelcome(false); }} />;
+    onCreate={(made) => { fresh.current = true; store.add(made); clearDraft(); setCreating(null); setWelcome(false); }} />;
   // Nothing open (no character of your own, no example open), or Menu › Characters: the welcome screen.
   if (!store.c || welcome) return (
     <>

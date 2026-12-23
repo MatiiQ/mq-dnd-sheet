@@ -54,14 +54,12 @@ export const STANDARD_LANGUAGES = ['Common Sign Language', 'Draconic', 'Dwarvish
 // The catalog's languages a new character chooses from.
 export const languageOptions = (cat: Catalog) => entriesOf(cat, 'prof').filter((p) => p.cat === 'language' && STANDARD_LANGUAGES.includes(p.name));
 
-// A class tile's two lines: "d12 · Primary: Strength · Saves: STR, CON", then the likes and complexity (Class Overview,
-// PHB p.33) when the pack gives both, else the app's blurb.
+// A class tile's two lines: "d12 · Primary: Strength · Saves: STR, CON", then the app's blurb.
 export function classTileText(cls: ClassEntry): { meta: string; body: string } {
   const p = cls.primary;
   const primary = p ? p.split(/[,|]/).map((a) => abilityName(a as Ability)).join(p.includes('|') ? ' or ' : ' and ') : '';
   const meta = ['d' + cls.hd, primary && 'Primary: ' + primary, 'Saves: ' + cls.saves.split(',').map((x) => x.toUpperCase()).join(', ')].filter(Boolean).join(' · ');
-  const { blurb = '', likes, complexity } = cls;
-  return { meta, body: likes && complexity ? `Likes ${likes} · ${complexity} complexity` : blurb };
+  return { meta, body: cls.blurb ?? '' };
 }
 // The class's suggested Standard Array (PHB p.38), when it is a permutation of STANDARD_ARRAY.
 export function classArray(cls: ClassEntry): Record<Ability, number> | undefined {
@@ -597,10 +595,22 @@ export function stepperModel(r: { stages: Stage[]; screens: Screen[] }, at: stri
   let line = '';
   if (cur) {
     const own = r.screens.filter((x) => x.stage === cur.stage);
-    const count = `(${own.indexOf(cur) + 1} of ${own.length})`;
-    line = collapse && isLevel(cur.stage) ? `Level ${cur.stage.split('/')[1]} · ${cur.title} ${count}` : `${r.stages.find((x) => x.id === cur.stage)?.title} · ${cur.title} ${count}`;
+    const stage = isLevel(cur.stage) ? stageName(cur.stage) : r.stages.find((x) => x.id === cur.stage)?.title;
+    line = `${stage === cur.title ? stage : stage + ': ' + cur.title} · ${own.indexOf(cur) + 1} of ${own.length}`;
   }
   return { stages: out, line, jump };
+}
+
+// A line of `dropped` that only tells the player something: it doesn't stop Create.
+export const isNote = (d: string) => d.startsWith('Class skill ');
+// Why Create is refused: the first screen that isn't ready (a level's with its level, as every level has a Features
+// screen), a level without answers, or what no longer fits.
+export function createBlock(r: { screens: Screen[]; replay: ReplaySteps }, a: CreatorAnswers): string | undefined {
+  const open = r.screens.find((x) => !x.ready);
+  if (open) return `${open.stage.startsWith('level/') ? stageName(open.key) + ' · ' : ''}${open.title}: ${open.missing}`;
+  if (a.levels.length < a.start - 1) return `Level ${a.levels.length + 2}: Open this level to choose its class`;
+  const lost = r.replay.dropped.filter((d) => !isNote(d));
+  return lost.length ? 'No longer fits: ' + lost.join('; ') : undefined;
 }
 
 // The first screen of the stage naming a catalog id the catalog lacks (a pack change): the creator reopens there.

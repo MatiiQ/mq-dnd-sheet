@@ -10,7 +10,7 @@ import srdEntries from './data/srd/index';
 import { addFromCatalog } from './catalog/copy';
 import { GRANT_FIELDS } from './components/GrantEditor';
 import { firstMasteryFeature } from './components/tabs/FeaturesTab';
-import { btnStarting, label, mount, tap, type, unmount } from './test-dom';
+import { btnStarting, label, later, mount, tap, type, unmount } from './test-dom';
 import { haAura, holyAvenger, paladin, withClass, withClasses } from './test-fixtures';
 import type { Character, Feature, Item } from './types';
 
@@ -599,6 +599,7 @@ describe('level-up and undo from the menu', () => {
     tap(button('Next'));
     tap(button('Fixed (6)'));
     for (let i = 0; i < 5 && !button('Finish'); i++) tap(button('Next'));
+    later();
     tap(button('Finish'));
     expect(saved().classes[0].lvl).toBe(2);
     expect(saved().levels).toHaveLength(before + 1);

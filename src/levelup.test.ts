@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mergeCatalog } from './catalog/merge';
 import srdEntries from './data/srd/index';
 import type { ChoiceSpec, ClassEntry, Entry, FeatureEntry, SubclassEntry } from './catalog/schema';
-import { applyLevel, asks, swapOptions, emptyCharacter, fixedHp, heldPicks, hpGain, levelPlan, levelScreens, levelSet, levelSpellOptions, levelStepReady, masteryOptions, owedPicks, prereqCheck, stepEntry, takenSpells, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers } from './levelup';
+import { applyLevel, asks, hasAnswers, swapOptions, emptyCharacter, fixedHp, heldPicks, hpGain, levelPlan, levelScreens, levelSet, levelSpellOptions, levelStepReady, masteryOptions, owedPicks, prereqCheck, stepEntry, takenSpells, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers } from './levelup';
 import { laterLevel } from './links';
 import { abilityMod, hdSpent, longRest, maxHpOf, preparedCount, removeRef } from './logic';
 import { migrate } from './migrate';
@@ -67,6 +67,12 @@ const fresh = (abil: Partial<Character['abil']> = {}) => ({ ...emptyCharacter(),
 const ranger1 = (abil: Partial<Character['abil']> = {}) => up(fresh(abil), { cls: 'class/ranger' }, A({ flows: { 'profs/skills': flow({ skills: ['stealth'] }) } }));
 const fighter1 = (abil: Partial<Character['abil']> = {}) => up(fresh(abil), { cls: 'class/fighter' }, A({ flows: { 'profs/skills': flow({ skills: ['stealth'] }) } }));
 const fixed = (p: Partial<LevelAnswers> = {}) => A({ hp: { mode: 'fixed', val: 6 }, ...p });
+it('hasAnswers: a class alone or "Do it anyway" is no answer, a question answered is', () => {
+  expect(hasAnswers(A())).toBe(false);
+  expect(hasAnswers(A({ anyway: true, useTable: [], spells: { k: [] }, flows: { k: flow({ x: [] }) }, swaps: {}, mastery: [] }))).toBe(false);
+  for (const a of [fixed(), A({ sub: 'subclass/x' }), A({ asi: { feat: 'feat/x', flow: {} } }), A({ spells: { k: ['spell/cure'] } }), A({ flows: { k: flow({ x: ['y'] }) } }),
+    A({ mastery: ['dagger'] }), A({ swaps: { k: { out: 'a', in: '' } } })]) expect(hasAnswers(a)).toBe(true);
+});
 const row = (c: Character, clsId: string) => c.classes.find((r) => r.clsId === clsId)!;
 const rogue1 = () => up(fresh(), { cls: 'class/rogue' }, A({ flows: { 'profs/skills': flow({ skills: ['stealth', 'insight'] }), 'feature:feature/rogue/expertise@1': flow({ exp: ['stealth', 'insight'] }) } }));
 const levelTo = (c: Character, clsId: string, n: number) => { while (row(c, clsId).lvl < n) c = up(c, { row: row(c, clsId).id }, fixed()); return c; };
