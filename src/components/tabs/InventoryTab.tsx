@@ -18,8 +18,11 @@ import { AddButton, DamageTypeField, EffectSwitch, EntryForm, EntryRow, MenuIcon
 
 const COINS: [Coin, string, string][] = [['cp', 'CP', 'var(--coin-cp)'], ['sp', 'SP', 'var(--coin-sp)'], ['ep', 'EP', 'var(--coin-ep)'], ['gp', 'GP', 'var(--accent)'], ['pp', 'PP', 'var(--coin-pp)']];
 // The item form's draft (catalog/copy.ts) plus the grants of a new item (pending), added once it exists.
-type Draft = ItemDraft & { pending: GrantInput[] };
+// qtyTyped, countTyped: the player typed that number in the form; until then an edit keeps the item's own.
+type Draft = ItemDraft & { pending: GrantInput[]; qtyTyped?: true; countTyped?: true };
 const BLANK: Draft = { ...BLANK_ITEM, pending: [] };
+// The draft with the item's quantity and charges as they are now: both can change while the form is open (Dawn, a cast).
+const withLive = (d: Draft, it?: Item): Draft => (!it ? d : { ...d, ...(d.qtyTyped ? {} : { qty: it.qty }), ...(d.countTyped || it.count === undefined ? {} : { chCount: it.count }) });
 const RECHARGE_NAMES: Record<Recharge, string> = { none: 'Manual', short: 'Short Rest', long: 'Long Rest', dawn: 'Dawn' };
 const KINDS: [ItemKind, string][] = [['none', 'None'], ['weapon', 'Weapon'], ['armor', 'Armor or Shield'], ['container', 'Container']];
 const ARMOR_KINDS: [ArmorKind, string][] = [['light', 'Light armor'], ['medium', 'Medium armor'], ['heavy', 'Heavy armor'], ['shield', 'Shield']];
@@ -95,8 +98,8 @@ export function InventoryTab() {
     }
     update((s) => { const next = { ...s, inv: patchEntry(s.inv, it.id, { eq: !it.eq }) }; return it.eq ? setHands(next, next.hands) : next; });
   };
-  const d = f.draft;
   const editing = f.editingId ? c.inv.find((i) => i.id === f.editingId) : undefined;
+  const d = withLive(f.draft, editing);
   // An AC bonus left on an item that isn't armor isn't counted (its AC is a grant); saving clears it.
   const oldBonus = editing && !editing.armor && editing.acBonus ? editing.acBonus : 0;
   const maxErr = d.charges && d.chMaxKind !== 'none' && maxFields(d.chMaxKind, d.chMaxText) === null;
@@ -104,9 +107,9 @@ export function InventoryTab() {
   const save = () => {
     if (!d.name.trim() || maxErr || regainErr || armorBaseMissing(d)) return;
     // A new item named like armor (e.g. "+1 Chain Mail") fills itself in. Editing never re-detects, so None sticks.
-    const built = itemFromForm(f.editingId ? d : withDetectedArmor(d));
     const id = f.editingId ?? newId();
     update((p) => {
+      const built = itemFromForm(f.editingId ? withLive(f.draft, p.inv.find((i) => i.id === f.editingId)) : withDetectedArmor(d));
       const next: Character = { ...p, inv: saveEntry<Item>(p.inv, built, f.editingId, { eq: false, id, ...(target ? { sec: target } : {}) }) };
       return !f.editingId && d.pending.length ? addGrants(next, linkOf('item', id), d.pending) : next;
     });
@@ -301,7 +304,7 @@ export function InventoryTab() {
       <div className="row wrap gap-6">
         {text('Weight (lb each)', 'wt', 'e.g. 0.5', '1 1 100px')}
         <label className="field" style={{ flex: '1 1 90px' }}>Quantity
-          <NumInput className="input" value={d.qty} min={0} max={9999} onCommit={(qty) => f.set({ qty })} />
+          <NumInput className="input" value={d.qty} min={0} max={9999} onCommit={(qty) => f.set({ qty, qtyTyped: true })} />
         </label>
         <label className="check" style={{ flex: '1 1 180px' }}><input type="checkbox" checked={d.attune} onChange={(e) => f.set({ attune: e.target.checked })} />Requires attunement</label>
       </div>
@@ -392,7 +395,7 @@ export function InventoryTab() {
             </label>
           )}
           <label className="field" style={{ flex: '1 1 90px' }}>Charges left
-            <NumInput className="input" value={d.chCount} min={0} max={999} onCommit={(chCount) => f.set({ chCount })} />
+            <NumInput className="input" value={d.chCount} min={0} max={999} onCommit={(chCount) => f.set({ chCount, countTyped: true })} />
           </label>
           <label className="field" style={{ flex: '1 1 120px' }}>Recharge
             <select className="input" value={d.chRecharge} onChange={(e) => f.set({ chRecharge: e.target.value as Recharge })}>

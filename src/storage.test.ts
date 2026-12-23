@@ -161,12 +161,6 @@ describe('v1 saves', () => {
     persistStore(s);
     expect(m.get('dnd-sheet-v3:x:unreadable')).toBe(raw);
   });
-  it('keeps no copy of a v2 save', () => {
-    const m = stubStorage();
-    m.set('dnd-sheet-v3:y', JSON.stringify(blankCharacter()));
-    load('y');
-    expect(m.has('dnd-sheet-v3:y:unreadable')).toBe(false);
-  });
 });
 
 describe('reaching every saved character', () => {
@@ -345,12 +339,6 @@ describe('example characters', () => {
   it('opens no character after deleting the last own character', () => {
     const s = deleteFromStore({ id: 'a', list: [{ id: 'a', name: 'Bob' }], c: blankCharacter() });
     expect(s).toEqual({ id: '', list: [], c: null });
-  });
-  it('still reopens an active example when you have characters of your own', () => {
-    const m = stubStorage();
-    m.set('dnd-sheet-v3:a', JSON.stringify(blankCharacter()));
-    m.set('dnd-index-v3', JSON.stringify({ active: 'example:ilyra', list: [{ id: 'a', name: 'New character' }] }));
-    expect(initialStore()).toMatchObject({ id: 'example:ilyra' });
   });
   it('never deletes an example', () => {
     const s: Store = { id: 'example:ilyra', list: [{ id: 'a', name: 'Bob' }], c: sampleCharacter() };

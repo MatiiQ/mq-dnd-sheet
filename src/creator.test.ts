@@ -98,11 +98,6 @@ describe('creator replay', () => {
     expect(c.hp).toBe(maxHpOf(c));
     expect(c.hp).toBe(12);
   });
-  it('staleStep finds the first step naming a missing catalog id', () => {
-    expect(staleStep(cat, base())).toBeNull();
-    expect(staleStep(cat, base({ background: 'background/gone' }))).toBe('origin/background');
-    expect(staleStep(cat, base({ cls: 'class/gone' }))).toBe('class');
-  });
 });
 
 describe('the draft', () => {

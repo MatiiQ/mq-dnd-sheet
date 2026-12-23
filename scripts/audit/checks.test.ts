@@ -157,12 +157,15 @@ describe('text checks', () => {
     expect(one('A sentence.\nThe Rolls table lists them:\nRolls 1 Cat 2 Dog')).toEqual([]);
     expect(textChecks([item('Longsword', { desc: '', cat: 'weapon' })])).toEqual([]);
   });
-  it.each([
-    ['text-empty', ''], ['text-markdown', 'Text.\n##### Table'], ['text-markdown', 'Text.\n| a | b |'], ['text-markdown', 'Text.\n---'],
-    ['text-soft-hyphen', 'Meta­magic text.'], ['text-page-junk', 'Text. System Reference Document 5.2.1.'], ['text-page-junk', 'Some Table (PHB p.97)\nText.'],
-    ['text-table-header-tail', 'Rows 1 Cold 2 Freezing Condition'], ['text-cut-short', 'such as manipulating a simple tool and a very long clause,'],
-    ['text-heading-tail', 'A list of things and Other Tools'], ['table-missing', 'Roll on the Wild Weather table.'], ['table-cut', 'The Costs table shows it.\nCosts Level Price']
-  ])('%s', (check, desc) => expect(one(desc)).toContain(check));
+  it('finds each kind of bad text', () => {
+    const rows = [
+      ['text-empty', ''], ['text-markdown', 'Text.\n##### Table'], ['text-markdown', 'Text.\n| a | b |'], ['text-markdown', 'Text.\n---'],
+      ['text-soft-hyphen', 'Meta­magic text.'], ['text-page-junk', 'Text. System Reference Document 5.2.1.'], ['text-page-junk', 'Some Table (PHB p.97)\nText.'],
+      ['text-table-header-tail', 'Rows 1 Cold 2 Freezing Condition'], ['text-cut-short', 'such as manipulating a simple tool and a very long clause,'],
+      ['text-heading-tail', 'A list of things and Other Tools'], ['table-missing', 'Roll on the Wild Weather table.'], ['table-cut', 'The Costs table shows it.\nCosts Level Price']
+    ];
+    expect(rows.filter(([check, desc]) => !one(desc).includes(check))).toEqual([]);
+  });
   it('finds a citation of any book left in a text', () => {
     // CITES, not SOURCES: it is built on import, so it has no row that this file adds to the table.
     for (const cite of CITES.split('|')) expect(keys(textChecks([spell('Tune', { desc: `It sings (${cite} p.12).` })]))).toEqual(['text-page-junk|spell/tune']);
@@ -298,30 +301,35 @@ describe('what a feature or feat says against what the sheet gets', () => {
   const spellGrant = (extra: object = {}) => ({ id: 's', kind: 'spell', name: 'Spell', spell: 'spell/burning-tune', ...extra });
   const feat = (name: string, extra: object = {}) => ({ id: `feat/${name.toLowerCase()}`, kind: 'feat', name, src: 'srd', desc: 'Some text.', cat: 'general', grants: [], ...extra }) as unknown as Entry;
 
-  it.each([
-    ['mechanic-no-grant|feature/wizard/a:free cast', 'You can cast Test Spell without expending a spell slot.', { kind: 'resource', id: 'r', name: 'R', recharge: 'long', casts: 'spell/x' }],
-    ['mechanic-no-grant|feature/wizard/a:cantrip', 'You learn two Wizard cantrips.', { kind: 'spell', id: 's', name: 'S', spell: 'spell/x' }],
-    ['mechanic-no-grant|feature/wizard/a:sense', 'You have Truesight with a range of 30 feet.', { kind: 'sense', id: 's', name: 'S', range: '30' }],
-    ['mechanic-no-grant|feature/wizard/a:extra attacks', 'You gain the Extra Attack feature for this weapon.', { kind: 'attacks', id: 'x', name: 'X', val: '2' }],
-    ['mechanic-no-grant|feature/wizard/a:attack ability', 'You can use your Charisma modifier for the attack rolls.', { kind: 'atkAbil', id: 'x', name: 'X', ab: 'cha' }],
-    ['mechanic-no-grant|feature/wizard/a:damage bonus', 'You add your Charisma modifier to that damage.', { kind: 'dmgBonus', id: 'x', name: 'X', val: 'cha' }],
-    ['mechanic-no-grant|feature/wizard/a:attack bonus', 'You add your Charisma modifier to attack rolls with it.', { kind: 'atkBonus', id: 'x', name: 'X', val: 'cha' }],
-    ['mechanic-no-grant|feature/wizard/a:spell save DC', 'The spell save DC of your spells increases by 1.', { kind: 'spellDc', id: 'x', name: 'X', val: '1' }],
-    ['mechanic-no-grant|feature/wizard/a:damage die', 'The die becomes a d8.', { kind: 'unarmed', id: 'x', name: 'X', die: '1d8', abs: 'str' }],
-    ['mechanic-no-grant|feature/wizard/a:Light extra attack', 'You can make one extra attack as a Bonus Action.', { kind: 'lightExtra', id: 'x', name: 'X', addMod: false }],
-    ['mechanic-no-grant|feature/wizard/a:feat pick', 'You gain an Origin feat of your choice.', { kind: 'choice', id: 'c', name: 'C', pick: 1, pool: 'feat:cat=origin' }],
-    ['mechanic-no-grant|feature/wizard/a:save Advantage', 'You have Advantage on Constitution saving throws.', { kind: 'defense', id: 'x', name: 'X', def: 'adv', target: 'Con' }]
-  ])('%s, until a grant carries it', (key, desc, grant) => {
-    expect(keys(mechanicChecks([feature('A', { desc })]))).toEqual([key]);
-    expect(mechanicChecks([feature('A', { desc, grants: [grant] })])).toEqual([]);
+  it('finds a stated mechanic until a grant carries it', () => {
+    const rows: [string, string, object][] = [
+      ['free cast', 'You can cast Test Spell without expending a spell slot.', { kind: 'resource', id: 'r', name: 'R', recharge: 'long', casts: 'spell/x' }],
+      ['cantrip', 'You learn two Wizard cantrips.', { kind: 'spell', id: 's', name: 'S', spell: 'spell/x' }],
+      ['sense', 'You have Truesight with a range of 30 feet.', { kind: 'sense', id: 's', name: 'S', range: '30' }],
+      ['extra attacks', 'You gain the Extra Attack feature for this weapon.', { kind: 'attacks', id: 'x', name: 'X', val: '2' }],
+      ['attack ability', 'You can use your Charisma modifier for the attack rolls.', { kind: 'atkAbil', id: 'x', name: 'X', ab: 'cha' }],
+      ['damage bonus', 'You add your Charisma modifier to that damage.', { kind: 'dmgBonus', id: 'x', name: 'X', val: 'cha' }],
+      ['attack bonus', 'You add your Charisma modifier to attack rolls with it.', { kind: 'atkBonus', id: 'x', name: 'X', val: 'cha' }],
+      ['spell save DC', 'The spell save DC of your spells increases by 1.', { kind: 'spellDc', id: 'x', name: 'X', val: '1' }],
+      ['damage die', 'The die becomes a d8.', { kind: 'unarmed', id: 'x', name: 'X', die: '1d8', abs: 'str' }],
+      ['Light extra attack', 'You can make one extra attack as a Bonus Action.', { kind: 'lightExtra', id: 'x', name: 'X', addMod: false }],
+      ['feat pick', 'You gain an Origin feat of your choice.', { kind: 'choice', id: 'c', name: 'C', pick: 1, pool: 'feat:cat=origin' }],
+      ['save Advantage', 'You have Advantage on Constitution saving throws.', { kind: 'defense', id: 'x', name: 'X', def: 'adv', target: 'Con' }]
+    ];
+    const found = (desc: string, grants: object[]) => keys(mechanicChecks([feature('A', { desc, grants })]));
+    expect(rows.map(([what, desc, grant]) => [what, found(desc, []), found(desc, [grant])]))
+      .toEqual(rows.map(([what]) => [what, [`mechanic-no-grant|feature/wizard/a:${what}`], []]));
   });
   it('reads a die only from the grant\'s die or dice, not from its name', () => {
     expect(keys(mechanicChecks([feature('A', { desc: 'The die becomes a d8.', grants: [{ kind: 'unarmed', id: 'x', name: 'd6, or 1d8 bare handed', die: '1d6', abs: 'str' }] })]))).toEqual(['mechanic-no-grant|feature/wizard/a:damage die']);
   });
-  it.each([
-    ['save DC', 'The DC equals 8 plus your Wisdom modifier.'], ['half a number', 'You gain half your Wizard level.'],
-    ['regain on Initiative', 'When you roll Initiative, you regain all uses.'], ['stat block', 'It uses the stat block below.'], ['state to track', 'Record the foretelling rolls.'], ['state to track', 'The ward has Hit Points equal to your level.']
-  ])('%s has no field to hold it', (label, desc) => expect(keys(mechanicChecks([feature('A', { desc })]))).toEqual([`mechanic-no-field|feature/wizard/a:${label}`]));
+  it('names a mechanic no field can hold', () => {
+    const rows = [
+      ['save DC', 'The DC equals 8 plus your Wisdom modifier.'], ['half a number', 'You gain half your Wizard level.'],
+      ['regain on Initiative', 'When you roll Initiative, you regain all uses.'], ['stat block', 'It uses the stat block below.'], ['state to track', 'Record the foretelling rolls.'], ['state to track', 'The ward has Hit Points equal to your level.']
+    ];
+    expect(rows.map(([, desc]) => keys(mechanicChecks([feature('A', { desc })])))).toEqual(rows.map(([what]) => [`mechanic-no-field|feature/wizard/a:${what}`]));
+  });
   it('lets a half-proficiency grant answer the half cue, and skips class setup and pool options', () => {
     expect(mechanicChecks([feature('A', { desc: 'Add half your Proficiency Bonus.', grants: [{ kind: 'prof', id: 'x', name: 'X', cat: 'half' }] })])).toEqual([]);
     expect(mechanicChecks([feature('Spellcasting', { desc: 'You know two cantrips.' }), feature('B', { of: 'metamagic', desc: 'You know two cantrips.' })])).toEqual([]);
@@ -375,39 +383,23 @@ describe('what a feature or feat says against what the sheet gets', () => {
   });
 });
 
-it('accepts a regain on Initiative held by an action with regainTo', () => {
-  const f = { id: 'feature/wizard/a', kind: 'feature', name: 'A', cls: 'wizard', lvl: 1, src: 'srd', desc: 'When you roll Initiative, you regain all uses.',
-    grants: [{ id: 'g', kind: 'action', name: 'G', econ: 'free', uses: 'feature/wizard/b', regainTo: 'all' }] } as unknown as Entry;
-  expect(mechanicChecks([f])).toEqual([]);
-});
-
-it('accepts a save DC held by an action with dc', () => {
-  const f = { id: 'feature/wizard/a', kind: 'feature', name: 'A', cls: 'wizard', lvl: 1, src: 'srd', desc: 'The target saves against DC 8 + your bonus.',
-    grants: [{ id: 'g', kind: 'action', name: 'G', econ: 'other', dc: '8+pb', dcAb: 'wis' }] } as unknown as Entry;
-  expect(mechanicChecks([f])).toEqual([]);
+it('accepts a mechanic held by an action, a resource or an always-prepared spell', () => {
+  const action = { id: 'g', kind: 'action', name: 'G', econ: 'other' };
+  const rows: [string, object][] = [
+    ['When you roll Initiative, you regain all uses.', { ...action, uses: 'feature/wizard/b', regainTo: 'all' }],
+    ['The target saves against DC 8 + your bonus.', { ...action, dc: '8+pb', dcAb: 'wis' }],
+    ['Add half your Wizard level.', { ...action, dice: '1d6+hlvl' }],
+    ['You can cast Jump without expending a spell slot.', { id: 'g', kind: 'spell', name: 'Jump', spell: 'spell/jump', always: true }],
+    ['Your ward has 10 Hit Points.', { id: 'g', kind: 'resource', name: 'Ward HP', max: '10', recharge: 'long' }],
+    ['Your ward has 10 Hit Points.', { ...action, econ: 'reaction', uses: 'feature/wizard/b' }]
+  ];
+  const checked = (desc: string, grants: object[]) => mechanicChecks([{ id: 'feature/wizard/a', kind: 'feature', name: 'A', cls: 'wizard', lvl: 1, src: 'srd', desc, grants } as unknown as Entry]);
+  expect(rows.filter(([desc, g]) => !checked(desc, []).length || checked(desc, [g]).length)).toEqual([]);
 });
 it('takes the Light extra attack row for the Bonus Action its text names', () => {
   const f = { id: 'feat/a', kind: 'feat', name: 'A', cat: 'general', src: 'srd', desc: 'You attack as a Bonus Action.',
     grants: [{ id: 'g', kind: 'lightExtra', name: 'G', addMod: false, anyMelee: true }] } as unknown as Entry;
   expect(rowChecks([f])).toEqual([]);
-});
-
-it('accepts half a level held by an hlvl value', () => {
-  const f = { id: 'feature/wizard/a', kind: 'feature', name: 'A', cls: 'wizard', lvl: 1, src: 'srd', desc: 'Add half your Wizard level.',
-    grants: [{ id: 'g', kind: 'action', name: 'G', econ: 'other', dice: '1d6+hlvl' }] } as unknown as Entry;
-  expect(mechanicChecks([f])).toEqual([]);
-});
-
-it('accepts a free cast held by an always-prepared spell', () => {
-  const f = { id: 'feature/wizard/a', kind: 'feature', name: 'A', cls: 'wizard', lvl: 1, src: 'srd', desc: 'You can cast Jump without expending a spell slot.',
-    grants: [{ id: 'g', kind: 'spell', name: 'Jump', spell: 'spell/jump', always: true }] } as unknown as Entry;
-  expect(mechanicChecks([f])).toEqual([]);
-});
-
-it('accepts state to track held by a resource, or by an action using another feature\'s', () => {
-  const f = (g: object) => ({ id: 'feature/wizard/a', kind: 'feature', name: 'A', cls: 'wizard', lvl: 1, src: 'srd', desc: 'Your ward has 10 Hit Points.', grants: [g] }) as unknown as Entry;
-  expect(mechanicChecks([f({ id: 'g', kind: 'resource', name: 'Ward HP', max: '10', recharge: 'long' })])).toEqual([]);
-  expect(mechanicChecks([f({ id: 'g', kind: 'action', name: 'Ward', econ: 'reaction', uses: 'feature/wizard/b' })])).toEqual([]);
 });
 
 describe('dmg-srd-item', () => {
@@ -459,9 +451,6 @@ describe('classes of any book', () => {
   const step = (cls: string, s: string, extra: object = {}) => feature(s, { id: `feature/${cls}/${s}`, cls, ...extra });
   const own = (cls: string, extra: object = {}) => [`${cls}-subclass`, 'ability-score-improvement', 'epic-boon'].map((s) => step(cls, s, extra));
   const witch = klass('Witch', { src: 'au', castAb: 'int' }), steps = own('witch', { src: 'au' }), tune = spell('Tune', { classes: 'witch' });
-  it('a complete class gives nothing', () => {
-    expect(classChecks([witch, ...steps, tune])).toEqual([]);
-  });
   it('finds a caster no spell names, and lets a class that doesn’t cast be', () => {
     expect(keys(classChecks([witch, ...steps]))).toEqual(['class-no-spells|class/witch']);
     expect(classChecks([klass('Witch', { src: 'au' }), ...steps])).toEqual([]);
@@ -480,15 +469,6 @@ describe('classes of any book', () => {
 });
 
 describe('Arcana Unleashed', () => {
-  it('rowChecks and mechanicChecks skip arcane-shot and vestige-domain options', () => {
-    const opts = [feature('Gusty Shot', { of: 'arcane-shot', desc: 'As a Reaction you know two cantrips.' }), feature('Gear Domain', { of: 'vestige-domain', desc: 'As a Reaction you know two cantrips.' })];
-    expect(rowChecks(opts)).toEqual([]);
-    expect(mechanicChecks(opts)).toEqual([]);
-  });
-  it('spellListChecks leaves au spells out of onList', () => {
-    const md = '## Wizard Spell List\n- Burning Tune\n';
-    expect(spellListChecks('wizard', md, [spell('Burning Tune'), spell('Cog Spark', { src: 'au' })])).toEqual([]);
-  });
   it('auSubclassSections splits "### X (Fighter)" sections with class fighter', () => {
     const md = '# Subclasses\n### Kite Archer (Fighter) (AU p.13)\n#### Level 3: Gusty Shot (AU p.13)\nText.\n### Bell Patron (Warlock) (AU p.18)\n#### Level 3: Ring (AU p.18)\n### Bell Companion (AU p.18)\nStat block.\n';
     const out = auSubclassSections(md);

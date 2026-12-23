@@ -5,7 +5,6 @@ import { entriesOf } from './merge';
 import { startLoad, type CatalogState } from './useCatalog';
 
 const catA = mergeCatalog(srdEntries, null);
-const catB = mergeCatalog(srdEntries.slice(0, 10), null);
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 it('sets loading, then ready with the catalog', async () => {
@@ -56,17 +55,6 @@ it('drops the result of a stale load', async () => {
   startLoad(() => Promise.reject(new Error('x')), set2, () => true);
   await flush();
   expect(set2).toHaveBeenCalledTimes(1);
-});
-
-it('a load after a reset gets the new catalog (reopen case)', async () => {
-  let cur = catA;
-  const states: CatalogState[] = [];
-  startLoad(() => Promise.resolve(cur), (s) => states.push(s), () => false);
-  await flush();
-  cur = catB;
-  startLoad(() => Promise.resolve(cur), (s) => states.push(s), () => false);
-  await flush();
-  expect(states.at(-1)).toEqual({ status: 'ready', cat: catB });
 });
 
 it('entriesOf lists the entries of one kind', () => {

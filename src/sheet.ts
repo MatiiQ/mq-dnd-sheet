@@ -1,8 +1,9 @@
 import { createContext, useContext, useState } from 'react';
+import { dropLinkOnly } from './links';
 import { newId } from './logic';
 import type { Patch } from './storage';
 import type { RevealTarget } from './components/nav';
-import type { Character, Creature, Tab } from './types';
+import type { Character, Creature, Linked, Tab } from './types';
 
 // Only one add/edit form is open at a time across the sheet.
 // pick-*: the catalog pickers, which count as a form (opening one closes any other).
@@ -80,9 +81,13 @@ export function useEntryForm<D extends object>(kind: FormKind, blank: D, noun: s
   };
 }
 
-// Adds a new entry, or merges the edit into the entry being edited.
+// Adds a new entry, or merges the edit into the entry being edited. An edit that clears the source also clears what only
+// a source gives (the slot level it waits for), as a reload does.
 export function saveEntry<E extends { id: string }>(list: E[], built: Omit<E, 'id'> | Partial<E>, editingId: string | null, extra: Partial<E> = {}): E[] {
-  if (editingId) return patchEntry(list, editingId, built as Partial<E>);
+  if (editingId) {
+    const out = patchEntry(list, editingId, built as Partial<E>);
+    return 'from' in built && built.from === undefined ? out.map((x) => (x.id === editingId ? dropLinkOnly(x as E & Linked) : x)) : out;
+  }
   return [...list, { id: newId(), ...extra, ...built } as E];
 }
 

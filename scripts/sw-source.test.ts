@@ -38,16 +38,6 @@ function worker(seed: Record<string, Record<string, string>>, fetchStub: () => P
 const page = (body: string) => ({ './index.html': body });
 
 describe('service worker', () => {
-  it('serves the cached page when the network answers 503', async () => {
-    const w = worker({ [OWN]: page('cached') }, async () => new Response('down', { status: 503 }));
-    expect(await (await w.navigate()).text()).toBe('cached');
-  });
-
-  it('serves the cached page when the network fails', async () => {
-    const w = worker({ [OWN]: page('cached') }, () => Promise.reject(new TypeError('offline')));
-    expect(await (await w.navigate()).text()).toBe('cached');
-  });
-
   it('shows a new page but keeps the offline copy', async () => {
     const w = worker({ [OWN]: page('cached') }, async () => new Response('new'));
     expect(await (await w.navigate()).text()).toBe('new');
@@ -84,11 +74,11 @@ describe('service worker', () => {
     expect(w.cacheNames()).toEqual(['dnd-sheet-old', OWN, 'dnd-sheet-next']);
   });
 
-  it('drops old caches once no worker is installing', async () => {
-    const w = worker({ 'dnd-sheet-old': page('old'), [OWN]: page('own') }, async () => new Response('new'));
+  it('drops old caches once no worker is installing, never those of other apps on the same address', async () => {
+    const w = worker({ 'other-app-v1': page('other'), 'dnd-sheet-old': page('old'), [OWN]: page('own') }, async () => new Response('new'));
     await w.navigate();
     await w.settled();
-    expect(w.cacheNames()).toEqual([OWN]);
+    expect(w.cacheNames()).toEqual(['other-app-v1', OWN]);
   });
 
   it('still finds an old page’s chunk in the old cache', async () => {

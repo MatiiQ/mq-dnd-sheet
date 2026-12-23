@@ -1,5 +1,5 @@
 // The PHB-only entries of the vertical slice exist in the merged catalog and validate. Names only: their grants are
-// checked in code/scripts/local/ (gitignored), because those numbers are PHB-only data. Checks below compare an entry's
+// checked in scripts/local/ (gitignored), because those numbers are PHB-only data. Checks below compare an entry's
 // grants with its own pack fields, so they hold no PHB data. Runs where the pack is built.
 import { existsSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';

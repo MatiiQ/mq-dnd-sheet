@@ -14,11 +14,11 @@ const reason = () => document.querySelector('.wizard-missing')!;
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('WizardBar', () => {
-  it('Back without a target is shown disabled, never removed', () => {
+  it('the line starts with the title; Back without a target is shown disabled, never removed', () => {
     mount(bar());
+    expect(document.querySelector('.wizard-line')!.textContent).toBe('New character · B · 2 of 2');
     expect(btn('Back')!.getAttribute('aria-disabled')).toBe('true');
   });
-  it('the line starts with the title', () => { mount(bar()); expect(document.querySelector('.wizard-line')!.textContent).toBe('New character · B · 2 of 2'); });
   it('the reason line is there with and without a reason', () => {
     mount(bar({ go: () => {} })); expect(reason().textContent).toBe('');
     unmount(); mount(bar({ missing: 'Choose 2' })); expect(reason().textContent).toBe('Choose 2');

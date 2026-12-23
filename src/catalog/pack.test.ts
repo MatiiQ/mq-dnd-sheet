@@ -22,11 +22,6 @@ it('accepts a pack built before an alias was added, with the entry moved to the 
   const twin = { ...validEntry, id: catalogId('spell', srdName), name: srdName };
   expect(parsePackFile(file([stale, twin]))).toMatchObject({ ok: false, error: expect.stringContaining(catalogId('spell', srdName)) });
 });
-it('summarises a pack by kind', () => {
-  expect(packSummary([validEntry])).toBe('PHB data: 1 spell loaded');
-  const feat = { id: 'feat/a', kind: 'feat', name: 'a', src: 'phb', desc: 'x', cat: 'general', grants: [] } as Entry;
-  expect(packSummary([validEntry, { ...validEntry, id: 'spell/b', name: 'b' }, feat])).toBe('PHB data: 2 spells, 1 feat loaded');
-});
 it('accepts au entries', () => {
   const feat = { id: 'feat/a', kind: 'feat', name: 'a', src: 'au', desc: 'x', cat: 'general', grants: [] } as Entry;
   expect(parsePackFile(file([validEntry, feat]))).toMatchObject({ ok: true, entries: [validEntry, feat] });

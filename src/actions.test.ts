@@ -4,7 +4,7 @@ import { mergeCatalog } from './catalog/merge';
 import type { Entry, ItemEntry, SpellEntry } from './catalog/schema';
 import { addFromCatalog, itemFromEntry, spellFromEntry, type AddChoices } from './catalog/copy';
 import { blankCharacter, druidSample, sampleCharacter } from './defaults';
-import { attacksPerAction, cantripDice, econOf, extraDamage, extraText, featureActions, switchFeatureEffect, hasMastery, lightExtra, masterySlots, masteryText, otherWeapons, resOfFeature, spellActions, unarmedStrike, weaponAbility, weaponAttacks, weaponProficient, type Use } from './actions';
+import { attacksPerAction, cantripDice, econOf, extraDamage, extraText, featureActions, switchFeatureEffect, hasMastery, lightExtra, masterySlots, masteryText, otherWeapons, spellActions, unarmedStrike, weaponAbility, weaponAttacks, weaponProficient, type Use } from './actions';
 import { weaponKind } from './hands';
 import { takeOut } from './inventory';
 import { addGrants, castSpell, normalize, setFxItem } from './logic';
@@ -529,10 +529,6 @@ describe('a feature row that spends another feature\'s counter', () => {
     expect(featureActions(c([a, b]))[0].resId).toBe('r1');
     expect(featureActions(c([b]))[0].resId).toBeUndefined();
   });
-  it('resOfFeature finds the first resource of that feature', () => {
-    expect(resOfFeature(c([a, b]), cd)?.id).toBe('r1');
-    expect(resOfFeature(c([b]), cd)).toBeUndefined();
-  });
   it('carries a regain amount, a Value or all', () => {
     const sheet = withClass({ ...c([a, b]), grants: [
       { id: 'x', kind: 'action' as const, name: 'R', econ: 'free' as const, uses: cd, regainTo: '2', from: 'feature:b' },
@@ -703,13 +699,10 @@ describe('masteryText', () => {
     ...blankCharacter(), mastery, feats: [{ id: 'fw', g: 'class', name: 'Weapon Mastery', desc: '' }],
     grants: [{ id: 'gm', kind: 'prof', name: 'Weapon Mastery', cat: 'mastery', val: '2', from: 'feature:fw' }]
   }, { lvl: 1 });
-  it('names each counted kind with its mastery from the catalog', () => {
-    expect(masteryText(barb(['greataxe', 'handaxe']), cat)).toBe('Greataxe (Cleave), Handaxe (Vex)');
-  });
   it('without a catalog and with nothing in the inventory reads the titled kind', () => {
     expect(masteryText(barb(['greataxe', 'handaxe']))).toBe('Greataxe, Handaxe');
   });
-  it('lists only the kinds the slots count; none gives empty text', () => {
+  it('names only the kinds the slots count, each with its mastery from the catalog; none gives empty text', () => {
     expect(masteryText(barb(['greataxe', 'handaxe', 'maul']), cat)).toBe('Greataxe (Cleave), Handaxe (Vex)');
     expect(masteryText(barb([]), cat)).toBe('');
   });

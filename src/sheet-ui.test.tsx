@@ -885,3 +885,49 @@ describe('the cast message', () => {
     expect(css).toMatch(/\.cast-message \{[^}]*safe-area-inset-bottom/);
   });
 });
+
+describe('numbers that change while a form is open', () => {
+  const ki = { id: 'k', name: 'Ki', count: 3, max: 3, recharge: 'long' as const };
+  const wand: Item = { id: 'w', name: 'Wand', qty: 1, eq: false, count: 2, max: 7, recharge: 'dawn' };
+  it('saving a resource edit keeps a use spent meanwhile, and a typed count wins', () => {
+    renderSheet({ res: [ki], feats: [feat], grants: [{ id: 'g', kind: 'action', name: 'Flurry', econ: 'bonus', res: 'k', from: 'feature:f' }] });
+    editMode();
+    tap(label('Edit Ki'));
+    tap(label('Use Ki'));
+    tap(btn('Save changes'));
+    expect(saved().res[0].count).toBe(2);
+    tap(label('Edit Ki'));
+    const field = [...document.querySelectorAll('#form-res label')].find((l) => l.textContent === 'Current')!.querySelector('input');
+    type(field, '1');
+    tap(btn('Save changes'));
+    expect(saved().res[0].count).toBe(1);
+  });
+  it('saving an item edit keeps the charges Dawn gave back', () => {
+    renderSheet({ tab: 'inventory', inv: [wand] });
+    editMode();
+    tap(label('Edit Wand'));
+    tap(label('Menu: rests and characters'));
+    tap([...document.querySelectorAll('a')].find((a) => a.textContent === 'Dawn'));
+    tap(btn('Save changes'));
+    expect(saved().inv[0].count).toBe(7);
+  });
+});
+
+describe('a roll before Dawn', () => {
+  it('runs only with a number the dice can give', () => {
+    renderSheet({ inv: [{ id: 'w', name: 'Wand', qty: 1, eq: false, count: 0, max: 7, recharge: 'dawn', regain: '1d6+1', regainOn: 'dawn' }] });
+    tap(label('Menu: rests and characters'));
+    tap([...document.querySelectorAll('a')].find((a) => a.textContent === 'Dawn'));
+    const field = () => document.querySelector('[aria-label="Dawn: roll regains"] input');
+    for (const bad of ['', '1', '8']) {
+      if (bad) type(field(), bad);
+      tap(btn('Dawn'));
+      expect(field()).not.toBeNull();
+      expect(saved().inv[0].count).toBe(0);
+    }
+    type(field(), '5');
+    tap(btn('Dawn'));
+    expect(field()).toBeNull();
+    expect(saved().inv[0].count).toBe(5);
+  });
+});

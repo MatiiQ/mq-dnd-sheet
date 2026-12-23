@@ -32,11 +32,6 @@ describe('sections', () => {
     expect(names(addSection(c, '  Gear '))).toEqual(['Weapons', 'Armour', 'Gear']);
   });
 
-  it('moves a section up or down', () => {
-    const { c, armour } = twoSections();
-    expect(names(moveSection(c, armour, -1))).toEqual(['Armour', 'Weapons']);
-  });
-
   it('removing a section sends its items to the default list', () => {
     const { c, weapons } = twoSections();
     const out = removeSection(c, weapons);

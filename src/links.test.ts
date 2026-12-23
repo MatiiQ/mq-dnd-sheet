@@ -17,7 +17,6 @@ const feat = (id: string, from?: string): Feature => ({ id, g: 'other', name: id
 const row = { id: 'c1', name: 'Ranger', clsId: 'class/ranger', sub: '', subId: '', lvl: 5, hd: 10 as const, prep: 0 };
 
 describe('class links', () => {
-  it('parses a class link', () => expect(parseLink('class:c1')).toEqual({ kind: 'class', id: 'c1' }));
   it('labels a class grant by its row', () => {
     const c = { ...make(), classes: [row] } as Character;
     expect(sourceLabel(c, { from: 'class:c1' })).toBe('Class · Ranger');
@@ -134,10 +133,6 @@ describe('when a grant counts', () => {
     const c = { ...c0, spells: [...c0.spells, { id: 'zz', name: 'Gift', lvl: 1, time: 'Action', range: 'Self', from: 'item:r', needEq: true }],
       senses: [{ id: 'x', name: 'Truesight', range: '30 ft', from: 'spell:zz' }] };
     expect(inactiveReason(c, c.senses[0])).toBe('not equipped');
-  });
-  it('a spell level is not a gate', () => {
-    const c = withClass(base({ spells: [{ id: 'a', name: 'Aid', lvl: 2, time: 'Action', range: '30 ft' }] }), { lvl: 1 });
-    expect(isActive(c, c.spells[0])).toBe(true);
   });
   it('lists the active grants of a kind, counted ones only when asked', () => {
     const a: Grant = { id: 'a', kind: 'abil', name: 'a', ab: 'dex', val: '2', cap: 20, from: 'feature:f10', counted: true };

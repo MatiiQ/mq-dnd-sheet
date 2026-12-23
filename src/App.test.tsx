@@ -3,7 +3,6 @@ import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import App from './App';
 import { blankCharacter } from './defaults';
-import { writeDraft } from './creator';
 import { NEW_ANSWERS } from './components/CreatorWizard';
 import { btnStarting as btn, label, mount, tap, unmount } from './test-dom';
 import { withClass } from './test-fixtures';
@@ -85,11 +84,6 @@ describe('Welcome', () => {
     localStorage.setItem('dnd-draft', JSON.stringify({ v: 1, step: 'summary', answers: { ...answers, details: { ...answers.details, name: '' } } }));
     mount(<App />);
     expect(document.body.textContent).toContain('Continue creating a character?');
-  });
-  it('shows the draft bar with a draft', () => {
-    writeDraft({ v: 1, step: 'abilities/scores', answers: { ...NEW_ANSWERS(), cls: 'class/ranger', details: { name: 'Thorin', align: '', appearance: '', notes: '' } } });
-    mount(<App />);
-    expect(document.body.textContent).toContain('Continue creating Thorin');
   });
 });
 

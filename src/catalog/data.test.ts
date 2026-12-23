@@ -285,8 +285,13 @@ describe('effect grants from the catalog audit', () => {
     ['item/rod-of-lordly-might', 'xdmg', 'dice', '2d6'], ['item/staff-of-striking', 'xdmg', 'dice', '1d6'], ['item/staff-of-thunder-and-lightning', 'xdmg', 'dice', '2d6'], ['item/staff-of-withering', 'xdmg', 'dice', '2d10'],
     ['item/sun-blade', 'xdmg', 'dice', '1d8'], ['item/sword-of-wounding', 'xdmg', 'dice', '2d6'], ['item/thunderous-greatclub', 'xdmg', 'dice', '1d8'], ['item/vicious-weapon', 'xdmg', 'dice', '2d6']
   ];
-  it.each(GRANTS)('gives %s its %s grant', (id, kind, f, v) => {
-    expect(flat(all.find((e) => e.id === id)!).find((g) => g.kind === kind && (g as unknown as Record<string, unknown>)[f] === v), id).toBeTruthy();
+  it('gives each entry its grant', () => {
+    const byId = new Map(all.map((e) => [e.id, e]));
+    const missing = GRANTS.filter(([id, kind, f, v]) => {
+      const e = byId.get(id);
+      return !e || !flat(e).some((g) => g.kind === kind && (g as unknown as Record<string, unknown>)[f] === v);
+    });
+    expect(missing).toEqual([]);
   });
   it('keeps Frost Brand’s Fire Resistance beside its new damage', () => {
     expect(flat(all.find((e) => e.id === 'item/frost-brand')!).map((g) => g.kind).sort()).toEqual(['defense', 'xdmg']);

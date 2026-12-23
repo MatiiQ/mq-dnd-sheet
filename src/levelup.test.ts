@@ -575,6 +575,9 @@ describe('levelScreens and levelStepReady', () => {
     const p3 = levelPlan(c2, { row: c2.classes[0].id }, catW, A())!;
     const subStep = p3.steps.find((s) => s.kind === 'subclass')!;
     expect(levelStepReady(catW, c2, subStep, A())).toEqual({ ready: false, missing: 'Choose a subclass' });
+    // A typed name that was deleted again is no answer: the level would finish without a subclass.
+    for (const sub of ['name:', 'name:  ']) expect(levelStepReady(catW, c2, subStep, A({ sub })).ready).toBe(false);
+    expect(levelStepReady(catW, c2, subStep, A({ sub: 'name:Homebrew' })).ready).toBe(true);
     expect(levelStepReady(catW, c2, subStep, A({ sub: 'subclass/fighter/eldritch-knight' }))).toEqual({ ready: true });
   });
   it('cantrips, prepare and mastery now need min(owed, offered)', () => {
@@ -829,10 +832,6 @@ describe('swap a known option', () => {
     const back = undoLevel(c7, k);
     expect(back.classes[0].lvl).toBe(6);
     expect(back.feats.some((f) => f.cid === M('ambush') || f.cid === M('feint'))).toBe(false);
-  });
-  it('replay', () => {
-    expect(swapStep(f6, 'class/fighter').key).toBe(csKey);
-    expect(swapStep(f6, 'class/fighter').key).not.toMatch(/n[0-9a-z]{8,}/);
   });
   it('runes: two at 3, a swap at each later Fighter level, a third at 7 that may need level 7 (TCE p.44)', () => {
     const R = (m: string) => 'feature/fighter/rune-knight/' + m;

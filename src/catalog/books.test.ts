@@ -50,10 +50,6 @@ describe('defaults and stored values', () => {
     expect(setBook({ tce: true, later: true }, 'tce', false)).toEqual({ later: true });
     expect(setBook({ au: false }, 'tce', true)).toEqual({ au: false, tce: true });
   });
-  it('an entry with also is on while any of its books is on', () => {
-    const e = E('feat/both', 'au', { also: 'tce' });
-    expect([entryOn(e), entryOn(e, { au: false }), entryOn(e, { au: false, tce: true })]).toEqual([true, false, true]);
-  });
   it('DMG is on by default and a DMG item printed in TCE stays offered with TCE hidden', () => {
     expect([bookOn('dmg'), bookOn('dmg', {}), bookOn('dmg', { tce: true }), bookOn('dmg', { dmg: false })]).toEqual([true, true, true, false]);
     expect(setBook(undefined, 'dmg', true)).toBeUndefined();

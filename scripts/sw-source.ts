@@ -6,8 +6,9 @@ self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
+// Only this app's caches: every site on the same address shares the list.
 // Old caches stay until the next page load: a page still open from the old version loads its lazy chunks from them.
-const dropOld = () => caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))));
+const dropOld = () => caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('dnd-sheet-') && k !== CACHE).map((k) => caches.delete(k))));
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(self.clients.claim());

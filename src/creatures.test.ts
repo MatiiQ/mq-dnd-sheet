@@ -240,14 +240,7 @@ describe('Long Rest', () => {
 });
 
 describe('removal', () => {
-  it('removeRef unlinks and switches off a card, keeping srcName; never deletes it (R31, R15)', () => {
-    const c = ch({ spells: [spell()], creatures: [pet({ from: 'spell:ss', srcKind: 'spell', srcName: 'Summon Beast' })] });
-    const out = removeRef(c, { kind: 'spell', id: 'ss' });
-    expect(out.creatures).toHaveLength(1);
-    expect(k(out)).toMatchObject({ on: false, srcName: 'Summon Beast', srcKind: 'spell' });
-    expect(k(out).from).toBeUndefined();
-  });
-  it('unlinks cards of a spell the chain removes (R39)', () => {
+  it('unlinks and switches off cards of a spell the chain removes, keeping srcName; never deletes them (R39, R31, R15)', () => {
     const c = ch({
       feats: [{ id: 'pc', g: 'class', name: 'Pact of the Chain', desc: '' }],
       spells: [spell({ id: 'ff', name: 'Find Familiar', c: false, from: 'feature:pc' })],
