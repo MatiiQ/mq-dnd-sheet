@@ -4,7 +4,7 @@ import srdEntries from './data/srd/index';
 import type { ChoiceSpec, ClassEntry, Entry, FeatureEntry, SubclassEntry } from './catalog/schema';
 import { applyRepick, LATER, repicksOf } from './catalog/repick';
 import { respellOptions } from './respell';
-import { applyLevel, asks, freeHexPick, gainedHexes, hasAnswers, hexOptions, hexTaken, keepHexPicks, undoNeedsCatalog, swapOptions, emptyCharacter, fixedHp, heldPicks, hpGain, levelPlan, levelScreens, levelSet, levelSpellOptions, levelStepReady, masteryOptions, owedPicks, prereqCheck, stepEntry, takenSpells, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers } from './levelup';
+import { acBonusLine, applyLevel, asks, freeHexPick, gainedHexes, hasAnswers, hexOptions, hexTaken, keepHexPicks, undoNeedsCatalog, swapOptions, emptyCharacter, fixedHp, heldPicks, hpGain, levelPlan, levelScreens, levelSet, levelSpellOptions, levelStepReady, masteryOptions, owedPicks, prereqCheck, stepEntry, takenSpells, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers } from './levelup';
 import { laterLevel } from './links';
 import { abilityMod, hdSpent, longRest, maxHpOf, preparedCount, removeRef } from './logic';
 import { migrate } from './migrate';
@@ -557,11 +557,25 @@ describe('levelScreens and levelStepReady', () => {
     const done = screens(c, pick, A({ hp: FIXED, mastery: ['longsword', 'dagger', 'spear'], asi: asi('feat/ability-score-improvement', { asi: ['o1', 'o1'] }) })).s;
     expect(done.filter((x) => !x.ready).map((x) => x.key)).toEqual([]);
   });
-  it('review screens appear with review on and not with it off', () => {
-    const c = { ...f3(), acMods: [{ id: 'm', name: 'Ring', val: 1 }] as Character['acMods'] }, pick = { row: c.classes[0].id };
+  const isReview = (x: { kind: string; flow?: { kind: string } }) => x.kind === 'flow' && x.flow?.kind === 'review';
+  it('no "Already counted" screen, also with custom AC bonuses', () => {
+    const c = { ...f3(), acMods: [{ id: 'm', name: 'Ring', val: 1 }] }, pick = { row: c.classes[0].id };
     const a = A({ hp: FIXED, asi: { feat: 'feat/ac-feat', flow: {} } });
-    expect(screens(c, pick, a).s.some((x) => x.kind === 'flow' && x.flow.kind === 'review')).toBe(true);
-    expect(screens(c, pick, a, { review: false }).s.some((x) => x.kind === 'flow' && x.flow.kind === 'review')).toBe(false);
+    for (const o of [{}, { review: false }]) expect(screens(c, pick, a, o).s.some(isReview)).toBe(false);
+  });
+  it('a spell already on the sheet still asks link or add, titled "Already on your sheet"; not with review off', () => {
+    const glow = { id: 'feat/glow', kind: 'feat', name: 'Glow', src: 'srd', desc: '', cat: 'general', grants: [{ id: 'g1', kind: 'spell', name: 'Light', spell: 'Light' }] } as Entry;
+    const k = mergeCatalog([...entries, glow], null), c = { ...f3(), spells: [{ id: 's1', name: 'Light', lvl: 0 } as Character['spells'][number]] };
+    const pick = { row: c.classes[0].id }, a = A({ hp: FIXED, asi: { feat: 'feat/glow', flow: {} } });
+    expect(screens(c, pick, a, {}, k).s.find(isReview)).toMatchObject({ title: 'Already on your sheet', ready: false });
+    expect(screens(c, pick, a, { review: false }, k).s.some(isReview)).toBe(false);
+  });
+  it('a level never marks a grant as counted: a feature without choices and a feat', () => {
+    const shell = feat('fighter', 'shell', 4, { grants: [{ id: 'g1', kind: 'ac', name: 'Shell', acMode: 'bonus', val: '1' }] });
+    const k = mergeCatalog([...entries, acFeat, shell], null), c = { ...f3(), acMods: [{ id: 'm', name: 'Ring', val: 1 }] };
+    const a = A({ hp: FIXED, asi: { feat: 'feat/ac-feat', flow: {} } });
+    const got = applyLevel(c, levelPlan(c, { row: c.classes[0].id }, k, a)!, a, k).c.grants.filter((g) => g.kind === 'ac');
+    expect(got.map((g) => [g.name, g.counted]).sort()).toEqual([['AC +1', undefined], ['Shell', undefined]]);
   });
   it('levelStepReady matches the old flags for hp, subclass and asi', () => {
     const c = f3(), pick = { row: c.classes[0].id };
@@ -853,6 +867,38 @@ describe('swap a known option', () => {
     const c7 = next(c6, { flows: { [`grow:${R('carver')}/rune@7`]: flow({ rune: [R('hill')] }) } });
     expect(runes(c7)).toEqual([R('fire'), R('frost'), R('hill')]);
     expect(c7.feats.find((f) => f.cid === R('hill'))!.minLvl).toBeUndefined();
+  });
+  it('nothing is counted: an option picked, one swapped in, and one an undo restores', () => {
+    const shell = man('shell', { grants: [{ id: 'g1', kind: 'ac', name: 'Shell', acMode: 'bonus', val: '1' }] }), k = mergeCatalog([...base, ...own, shell], null);
+    const c = { ...f6, acMods: [{ id: 'm', name: 'Ring', val: 1 }] }, pick = { row: rowOf(f6, 'class/fighter') };
+    const ac = (x: Character) => x.grants.filter((g) => g.kind === 'ac').map((g) => [g.name, g.counted]);
+    expect(ac(go(c, pick, fixed({ flows: { 'grow:feature/fighter/combat-superiority/man@7': flow({ man: [M('shell'), M('lunge')] }) } }), k))).toEqual([['Shell', undefined]]);
+    expect(ac(go(c, pick, fixed({ swaps: { [csKey]: { out: M('ambush'), in: M('shell') } } }), k))).toEqual([['Shell', undefined]]);
+    const has = addFromCatalog(c, k, shell, { picks: {}, counted: {}, links: {}, from: 'feature:' + cs(f6).id });
+    const gone = go(has, pick, fixed({ swaps: { [csKey]: { out: M('shell'), in: M('feint') } } }), k);
+    expect(ac(gone)).toEqual([]);
+    expect(ac(undoLevel(gone, k))).toEqual([['Shell', undefined]]);
+  });
+});
+
+describe('acBonusLine', () => {
+  const g = (id: string, p: object = {}) => ({ id, kind: 'ac', name: 'Shell', acMode: 'bonus', val: '1', from: 'feature:f', ...p }) as Character['grants'][number];
+  const c = (grants: Character['grants'], ...mods: [string, number][]): Character => ({ ...blankCharacter(), grants, acMods: mods.map(([name, val], i) => ({ id: 'm' + i, name, val })) });
+  const line = (mods: [string, number][], was: Character['grants'], now: Character['grants']) => acBonusLine(c(was, ...mods), c(now, ...mods));
+  it('names the added bonus and the custom ones, also for one that is switched on later', () => {
+    const text = 'AC bonus added: Shell. Your custom AC bonuses: Ring, Cloak. If one of them is the same bonus, remove it from the sheet, or it counts twice.';
+    expect(line([['Ring', 1], ['Cloak', 1]], [], [g('a')])).toBe(text);
+    expect(line([['Ring', 1], ['Cloak', 1]], [], [g('a', { when: 'active' })])).toBe(text);
+  });
+  it('names the feature that gives the bonus, once, not the grant', () => {
+    const now = { ...c([g('a', { name: '+2 AC' }), g('b', { name: '+1 AC' })], ['Ring', 1]), feats: [{ id: 'f', g: 'class' as const, name: 'Stone Skin', desc: '' }] };
+    expect(acBonusLine(c([], ['Ring', 1]), now)).toContain('AC bonus added: Stone Skin. ');
+  });
+  it('no line without a custom bonus, with only a penalty, without a new AC bonus, or for another kind of AC grant', () => {
+    expect(line([], [], [g('a')])).toBeUndefined();
+    expect(line([['Curse', -2]], [], [g('a')])).toBeUndefined();
+    expect(line([['Ring', 1]], [g('a')], [g('a')])).toBeUndefined();
+    expect(line([['Ring', 1]], [], [g('a', { acMode: 'unarmored', ab: 'con' })])).toBeUndefined();
   });
 });
 
@@ -1435,6 +1481,17 @@ describe('a pick asked right after the hex', () => {
     expect(undoNeedsCatalog(go(at(2, 'plain'), ans(3, ['ward'], { hexPicks: { [WARD]: 'spell/rampart' } })))).toBe(false);
     const up = go(at(2, 'ward'), ans(3, ['plain']));
     expect(undoNeedsCatalog(applyRepick(up, k, repicksOf(up)[0], 'spell/buckler'))).toBe(false);
+  });
+  it('swapOn level: a replacement on every level after the first hexes, with or without a new one', () => {
+    const hexes = feat('warlock', 'hexes', 2, { grants: [{ kind: 'choice', id: 'hex', name: 'Hexes', pick: 2, pickAt: '2:2,5:3', pool: 'feature:of=hex', swapOn: 'level' }] });
+    const kl = mergeCatalog([...entries.filter((e) => e.id !== W('eldritch-invocations')), hexes, ...['hx-a', 'hx-b', 'hx-c', 'hx-d'].map((m) => feat('warlock', m, 1, { of: 'hex' }))], null);
+    const w = (lvl: number, c: Character = blankCharacter()) => withClass(c, { name: 'Warlock', clsId: 'class/warlock', lvl, castAb: 'cha' });
+    const known = addFromCatalog(w(2), kl, hexes, { picks: { hex: [W('hx-a'), W('hx-b')] }, counted: {}, links: {} });
+    const kinds = (c: Character) => levelPlan(c, { row: 'c1' }, kl, A())!.steps.filter((s) => s.choice?.id === 'hex').map((s) => s.kind);
+    expect(kinds(w(1))).toEqual([]);
+    expect(kinds(known)).toEqual(['swap']);
+    expect(kinds(w(3, known))).toEqual(['swap']);
+    expect(kinds(w(4, known))).toEqual(['grow', 'swap']);
   });
 });
 

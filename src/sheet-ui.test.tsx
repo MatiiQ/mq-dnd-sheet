@@ -591,7 +591,8 @@ describe('level-up and undo from the menu', () => {
     expect(document.body.textContent).toContain('Last full backup: 12 Dec 2026. Characters live only on this device.');
     localStorage.removeItem('dnd-backup');
   });
-  it('level-up then undo', async () => {
+  // Ranger 1 → 2 through the wizard.
+  const levelTwo = async () => {
     renderSheet(withClass({ ...blankCharacter(), maxHp: 10, hp: 10 }, { name: 'Ranger', clsId: 'class/ranger', hd: 10, lvl: 1 }));
     const before = saved().levels.length;
     await menu();
@@ -602,6 +603,10 @@ describe('level-up and undo from the menu', () => {
     for (let i = 0; i < 5 && !button('Finish'); i++) tap(button('Next'));
     later();
     tap(button('Finish'));
+    return before;
+  };
+  it('level-up then undo', async () => {
+    const before = await levelTwo();
     expect(saved().classes[0].lvl).toBe(2);
     expect(saved().levels).toHaveLength(before + 1);
     await menu();
@@ -609,6 +614,34 @@ describe('level-up and undo from the menu', () => {
     tap(button('Undo the level'));
     expect(saved().classes[0].lvl).toBe(1);
     expect(saved().levels).toHaveLength(before);
+  });
+  it('Undo level opens a pop-up over the sheet; Cancel and a tap outside change nothing', async () => {
+    await levelTwo();
+    for (const close of [() => tap(button('Cancel')), () => tap(label('Undo level'))]) {
+      await menu();
+      tap(button('Undo level 2'));
+      const layer = label('Undo level')!;
+      expect([layer.getAttribute('role'), document.activeElement === layer, document.body.style.position]).toEqual(['dialog', true, 'fixed']);
+      tap(layer.querySelector('strong'));
+      expect(label('Undo level')).toBeTruthy();
+      close();
+      expect([label('Undo level'), document.body.style.position, saved().classes[0].lvl]).toEqual([null, '', 2]);
+    }
+  });
+  it('undoing the level gives the scroll position back', async () => {
+    await levelTwo();
+    const to = vi.spyOn(window, 'scrollTo');
+    await menu();
+    Object.defineProperty(window, 'scrollY', { value: 300, configurable: true });
+    try {
+      tap(button('Undo level 2'));
+      tap(button('Undo the level'));
+      expect(saved().classes[0].lvl).toBe(1);
+      expect(to).toHaveBeenLastCalledWith({ top: 300, behavior: 'instant' });
+    } finally {
+      Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
+      to.mockRestore();
+    }
   });
   it('undo is greyed on a base-only character, and level-up at level 20', async () => {
     renderSheet(withClass(blankCharacter(), { lvl: 20 }));

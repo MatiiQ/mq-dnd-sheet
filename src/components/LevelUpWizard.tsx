@@ -2,24 +2,25 @@
 // summary that is a dry run of applyLevel (pure), and Finish. Full screen. The steps read the sheet with the class level
 // already raised (withLevel), so ChoiceFlow and the lists ask the counts of the new level; answers never touch the sheet
 // until Finish.
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { visibleCatalog } from '../catalog/books';
 import { blocksPick, choicesOf, poolOptions, type PoolOption } from '../catalog/copy';
 import { togglePick, type FlowAnswers } from '../catalog/flow';
 import { entriesOf, type Catalog } from '../catalog/merge';
 import type { ChoiceSpec, ClassEntry } from '../catalog/schema';
 import { useCatalog } from '../catalog/useCatalog';
-import { applyLevel, asks, finishBlock, fixedHp, hasAnswers, hexOptions, hexTaken, keepHexPicks, levelPlan, levelScreens, levelSpellOptions, masteryOptions, prereqCheck, stepCharacter, swapOptions, takenSpells, undoLevel, undoNeedsCatalog, undoPreview, withLevel, type ClassPick, type LevelAnswers, type LevelScreenSpec, type Plan, type Step } from '../levelup';
+import { acBonusLine, applyLevel, asks, finishBlock, fixedHp, hasAnswers, hexOptions, hexTaken, keepHexPicks, levelPlan, levelScreens, levelSpellOptions, masteryOptions, prereqCheck, stepCharacter, swapOptions, takenSpells, undoLevel, undoNeedsCatalog, undoPreview, withLevel, type ClassPick, type LevelAnswers, type LevelScreenSpec, type Plan, type Step } from '../levelup';
 import { abilityMod, maxHpOf, maxHpRaw, totalLevel } from '../logic';
+import { featMatches, withPicked } from '../originSearch';
 import { respellNotes } from '../respell';
 import { Sheet, useSheet } from '../sheet';
-import type { Character, Die, LevelKey } from '../types';
+import type { Ability, Character, Die, LevelKey } from '../types';
 import { HexScreen } from './HexScreen';
 import { Overlay } from './Overlay';
 import { ChoiceFlow } from './pickers/ChoiceFlow';
 import { RespellScreen } from './RespellScreen';
 import { SpellTabs, takenItem } from './SpellTabs';
-import { ChoiceTile, descTile, firstSentence, type StepperStage } from './ui';
+import { ChoiceTile, descTile, firstSentence, ListFilter, type StepperStage } from './ui';
 import { WizardBar } from './WizardBar';
 
 const EMPTY: LevelAnswers = { flows: {}, spells: {} };
@@ -116,7 +117,7 @@ export function LevelSteps({ c, cat: full, title, onClose, onFinish }: { c: Char
 }
 
 // One screen of a level (levelScreens), shared by the level-up wizard and the creator. c: the raised character, which
-// the screens read through the Sheet context. review: false when the screens were listed without the review questions
+// the screens read through the Sheet context. review: false when the screens were listed without the link questions
 // (the creator). header: shown above the features screen.
 export function LevelScreen({ cat, c, plan, screen, answers, set, header, review = true }: {
   cat: Catalog | null; c: Character; plan: Plan; screen: LevelScreenSpec; answers: LevelAnswers;
@@ -149,7 +150,7 @@ export function LevelScreen({ cat, c, plan, screen, answers, set, header, review
       <>
         {s.warn && <div role="status" className="notice notice-blue">{s.warn}</div>}
         <ChoiceFlow key={screen.key} entry={screen.entry} cat={cat} at={screen.at} answers={flow} onAnswers={onAnswers} onDone={() => {}} onCancel={() => {}}
-          noCounts={!review} noLinks={!review} {...(screen.held ? { held: screen.held } : {})} {...(own && s.choice && s.owed !== undefined ? { pick: { [s.choice.id]: s.owed } } : {})}
+          noCounts noLinks={!review} {...(screen.held ? { held: screen.held } : {})} {...(own && s.choice && s.owed !== undefined ? { pick: { [s.choice.id]: s.owed } } : {})}
           {...(plan.cls ? { ctx: { castAb: plan.cls.castAb, className: plan.cls.name } } : {})} />
       </>
     );
@@ -270,13 +271,18 @@ function SubclassScreen({ cat, raised, step, value, onChange }: { cat: Catalog |
 // already on the sheet (not repeatable) can be tapped out, never in.
 function AsiScreen({ cat, raised, step, value, onChange }: { cat: Catalog; raised: Character; step: Step; value: LevelAnswers['asi']; onChange: (v: LevelAnswers['asi']) => void }) {
   const ch = step.entry ? choicesOf(step.entry)[0] as ChoiceSpec | undefined : undefined;
-  const opts = ch?.pool ? poolOptions(cat, raised, ch.pool, {}) : [];
+  const [query, setQuery] = useState('');
+  const [abs, setAbs] = useState<Ability[]>([]);
+  const opts = (ch?.pool ? poolOptions(cat, raised, ch.pool, {}) : []).map((o) => ({ ...o, id: o.value }));
+  const fits = (o: PoolOption) => o.entry?.kind === 'feat' && featMatches(o.entry, query, abs);
   const cur = value ? [value.feat] : [];
   // Three groups, names sorted: held first decides (held and unmet goes last), then unmet.
   const sorted = [...opts].sort((x, y) => x.label.localeCompare(y.label));
   const isHeld = (o: PoolOption) => blocksPick(o.value, { option: o });
-  const groups: [string, PoolOption[]][] = [['Available', sorted.filter((o) => !isHeld(o) && !o.unmet)], ['Needs a prerequisite', sorted.filter((o) => !isHeld(o) && o.unmet)],
+  const all: [string, typeof opts][] = [['Available', sorted.filter((o) => !isHeld(o) && !o.unmet)], ['Needs a prerequisite', sorted.filter((o) => !isHeld(o) && o.unmet)],
     ['Already on your sheet', sorted.filter(isHeld)]];
+  // Filtered per group, so a picked feat that doesn't match stays in its own.
+  const groups = all.map(([name, list]) => [name, withPicked(list, fits, value?.feat)] as const);
   const tap = (o: PoolOption) => {
     if (!ch) return;
     const next = togglePick(ch, cur, o.value, { blocked: blocksPick(o.value, { option: o }) });
@@ -286,6 +292,7 @@ function AsiScreen({ cat, raised, step, value, onChange }: { cat: Catalog; raise
     <div className="col gap-8">
       <h3 className="block-title">{step.title}</h3>
       {step.warn && <div role="status" className="notice notice-blue">{step.warn}</div>}
+      <ListFilter label="Search the feats" query={query} setQuery={setQuery} abs={abs} setAbs={setAbs} none={opts.some(fits) ? undefined : 'No feat matches.'} />
       {groups.map(([name, list]) => list.length > 0 && (
         <div key={name} className="col gap-6">
           <h4 className="block-title">{name}</h4>
@@ -378,6 +385,7 @@ function Summary({ c, dry, plan, cat, useTable, setUseTable }: {
     const list = ({ feature: x.feats, spell: x.spells, item: x.inv, sense: x.senses, defense: x.defenses, res: x.res, attack: x.attacks } as Record<string, { id: string; name: string }[]>)[kind];
     return list?.find((e) => e.id === id)?.name;
   }).filter((s): s is string => !!s);
+  const acLine = acBonusLine(c, x);
   const slots = JSON.stringify(c.slotMax) !== JSON.stringify(x.slotMax);
   return (
     <div className="col gap-8">
@@ -386,6 +394,7 @@ function Summary({ c, dry, plan, cat, useTable, setUseTable }: {
       {x.classes.map((r) => <span key={r.id} className="small">{(r.name || 'Level') + ' ' + r.lvl}{r.sub ? ' (' + r.sub + ')' : ''}</span>)}
       {respellNotes(c, x).map((n) => <span key={n}>{n}</span>)}
       {names.length > 0 && <span>Added: {[...new Set(names)].join(', ')}</span>}
+      {acLine && <span role="status" className="notice notice-blue">{acLine}</span>}
       {slots && <span>Spell slots: {x.slotMax.slice(1).map((n, i) => (n ? `${n}×${i + 1}` : '')).filter(Boolean).join(', ')}</span>}
       {(x.pactMax !== c.pactMax || x.pactLvl !== c.pactLvl) && <span>Pact slots: {x.pactMax} at level {x.pactLvl}</span>}
       {dry.kept.map((k) => (
@@ -402,6 +411,7 @@ function Summary({ c, dry, plan, cat, useTable, setUseTable }: {
 // Undoing the last level: what goes, what stays, and fields edited since that stay as they are; then confirm. A level
 // that needs the catalog to be undone (undoNeedsCatalog): only then the prompt loads it, and Undo waits for it (an
 // early tap would lose what the catalog restores); a failed load lists what can't come back and still undoes.
+// A pop-up over the sheet. The Overlay is inside the check that the level can still be undone, because it locks the page.
 export function UndoLevelPrompt({ c, onConfirm, onCancel }: { c: Character; onConfirm: (cat: Catalog | null) => void; onCancel: () => void }) {
   const rec = c.levels.at(-1);
   const needCat = undoNeedsCatalog(c);
@@ -409,22 +419,29 @@ export function UndoLevelPrompt({ c, onConfirm, onCancel }: { c: Character; onCo
   const waiting = needCat && (state.status === 'idle' || state.status === 'loading');
   const cat = needCat && state.status === 'ready' ? state.cat : null;
   const p = undoPreview(c, cat);
-  if (!p || !rec) return null;
+  // Another window can undo this level or add one while the question is open. Then it closes: it never asks about another
+  // level, where a tap would undo a second one. onCancel tells the owner, or the question would come back at the next level.
+  const [opened] = useState(c.levels.length);
+  const gone = !p || !rec || c.levels.length !== opened;
+  useEffect(() => { if (gone) onCancel(); }, [gone]);
+  if (gone) return null;
   const row = c.classes.find((r) => r.id === rec.cls);
   return (
-    <section aria-label="Undo level" className="block notice notice-blue col gap-8">
-      <strong>Undo level {rec.n}{row ? ' (' + (row.name || 'Level') + ' ' + row.lvl + ')' : ''}?</strong>
-      {/* The real drop: the level's stored gain plus its CON part (conHpPart), not rec.hp.gain alone; unfloored, as maxHpOf's floor at 1 would hide it. */}
-      <span>HP maximum −{maxHpRaw(c) - maxHpRaw(undoLevel(c, cat))}.</span>
-      {p.summary.goes.length > 0 && <span>Removes: {p.summary.goes.join(', ')}.</span>}
-      {p.summary.keep.map((k) => <span key={k} className="small">{k}</span>)}
-      {p.unrestored.length > 0 && <span className="small">Edited since, left as they are: {p.unrestored.map((k) => (k === 'slotMax' ? 'spell slots' : k)).join(', ')}.</span>}
-      {waiting ? <span role="status" className="small">Loading the rules…</span>
-        : [...p.lost, ...p.notes].map((l) => <span key={l} className="small picker-warn">{l}</span>)}
-      <div className="row wrap gap-8">
-        <button type="button" className="btn btn-danger" aria-disabled={waiting || undefined} onClick={() => { if (!waiting) onConfirm(cat); }}>Undo the level</button>
-        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+    <Overlay className="popup" label="Undo level" onOutside={onCancel}>
+      <div className="popup-body compact">
+        <strong>Undo level {rec.n}{row ? ' (' + (row.name || 'Level') + ' ' + row.lvl + ')' : ''}?</strong>
+        {/* The real drop: the level's stored gain plus its CON part (conHpPart), not rec.hp.gain alone; unfloored, as maxHpOf's floor at 1 would hide it. */}
+        <span>HP maximum −{maxHpRaw(c) - maxHpRaw(undoLevel(c, cat))}.</span>
+        {p.summary.goes.length > 0 && <span>Removes: {p.summary.goes.join(', ')}.</span>}
+        {p.summary.keep.map((k) => <span key={k} className="small">{k}</span>)}
+        {p.unrestored.length > 0 && <span className="small">Edited since, left as they are: {p.unrestored.map((k) => (k === 'slotMax' ? 'spell slots' : k)).join(', ')}.</span>}
+        {waiting ? <span role="status" className="small">Loading the rules…</span>
+          : [...p.lost, ...p.notes].map((l) => <span key={l} className="small picker-warn">{l}</span>)}
+        <div className="row wrap gap-8">
+          <button type="button" className="btn btn-danger" aria-disabled={waiting || undefined} onClick={() => { if (!waiting) onConfirm(cat); }}>Undo the level</button>
+          <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+        </div>
       </div>
-    </section>
+    </Overlay>
   );
 }
