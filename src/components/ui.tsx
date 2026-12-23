@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type ReactNode } from 'react';
 import { DAMAGE_TYPES, SOURCES, type Src } from '../catalog/schema';
 import { effectCanTargetOther, inactiveReason } from '../links';
 import { acCanTargetOther, castAtWill, castFree, castFromItem, castFromScroll, refundFree, castLevelOf, clamp, fmt, freeCastsOf, itemOfSpell, ORDINAL, scrollOf, toggleAcTarget, toggleEffect, type AcPart } from '../logic';
@@ -361,15 +361,24 @@ export function SrcTag({ src }: { src?: string }) {
   return tag ? <span className="src-tag">{tag}</span> : null;
 }
 
-// One option as a tile: a select button (aria-pressed) and, beside it, a More button that opens the long text. No
+// A part of a tile's long text: a bold heading, paragraphs, a trait's options and a closing line.
+export interface MoreSection { title?: string; text?: string; bullets?: string[]; note?: string }
+// One option as a tile: a select button (aria-pressed) and, beside it, a More button that opens the long text over the
+// full width of the grid; a string is one section. No
 // onSelect: a plain tile (the features screen). held: already on the sheet, struck through; a tap still reaches
 // onSelect, whose togglePick only lets it come out. warn: an unmet prerequisite, still selectable. src: the catalog entry's source (SrcTag).
 // heldBy: what holds it, when that isn't the sheet.
 export function ChoiceTile({ title, meta, body, more, count, selected, held, heldBy, warn, picked, onSelect, src }: {
-  src?: string; title: string; meta?: ReactNode; body?: ReactNode; more?: ReactNode; count?: number; selected: boolean;
+  src?: string; title: string; meta?: ReactNode; body?: ReactNode; more?: string | MoreSection[]; count?: number; selected: boolean;
   held?: boolean; heldBy?: string; warn?: boolean; picked?: boolean; onSelect?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // Less can leave the tile above the screen: bring it back.
+  const box = useRef<HTMLDivElement>(null), wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (wasOpen.current && !open) box.current?.scrollIntoView?.({ block: 'nearest' });
+    wasOpen.current = open;
+  }, [open]);
   const inner = (
     <>
       <span className="tile-title">{title}{count && count > 1 ? ' ×' + count : ''}<SrcTag src={src} /></span>
@@ -378,33 +387,53 @@ export function ChoiceTile({ title, meta, body, more, count, selected, held, hel
     </>
   );
   return (
-    <div className={'tile' + (selected ? ' active' : '') + (held ? ' held' : '')}>
+    <div ref={box} className={'tile' + (selected ? ' active' : '') + (held ? ' held' : '') + (more && open ? ' open' : '')}>
       {onSelect ? (
         <button type="button" className="tile-pick" aria-pressed={selected} aria-disabled={held || undefined} onClick={onSelect}
           aria-label={held ? title + ', ' + (heldBy ?? (picked ? 'on your sheet' : 'already on your sheet')) + (picked ? ', tap to remove' : '') : undefined}>{inner}</button>
       ) : <div className="tile-static">{inner}</div>}
       {more && <button type="button" className="tile-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Less' : 'More'}</button>}
-      {more && open && <div className="small tile-long">{more}</div>}
+      {more && open && (
+        <div className="tile-long">
+          {(typeof more === 'string' ? [{ text: more } as MoreSection] : more).map((s, i) => (
+            <div key={i}>
+              {s.title && <h4>{s.title}</h4>}
+              {(s.text ?? '').split(/\n+/).filter((p) => p.trim()).map((p, k) => <p key={k}>{p}</p>)}
+              {s.bullets && s.bullets.length > 0 && <ul>{s.bullets.map((b, k) => <li key={k}>{b}</li>)}</ul>}
+              {s.note && <p>{s.note}</p>}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
 export interface StepperStage { id: string; label: string; state: 'done' | 'current' | 'ahead'; enabled: boolean }
-// The creator's stages as a wrapping row of numbered buttons, and the line naming where you are.
-export function Stepper({ stages, line, onJump }: { stages: StepperStage[]; line: string; onJump: (id: string) => void }) {
+// The stages of a wizard as one row of numbered buttons, which scrolls sideways when they don't fit.
+export function Stepper({ stages, onJump }: { stages: StepperStage[]; onJump: (id: string) => void }) {
+  const row = useRef<HTMLElement>(null);
+  const current = stages.findIndex((s) => s.state === 'current');
+  // The current circle to the middle of the row. Not scrollIntoView, which would also scroll the wizard.
+  useLayoutEffect(() => {
+    const centre = () => {
+      const nav = row.current, b = nav?.children[current] as HTMLElement | undefined;
+      if (nav && b) nav.scrollLeft = b.offsetLeft - nav.offsetLeft - (nav.clientWidth - b.offsetWidth) / 2;
+    };
+    centre();
+    window.addEventListener('resize', centre);
+    return () => window.removeEventListener('resize', centre);
+  }, [current, stages.length]);
   return (
-    <nav className="col gap-6" aria-label="Steps">
-      <div className="stepper">
-        {stages.map((s, i) => (
-          <button key={s.id} type="button" className={'stepper-btn ' + s.state} aria-disabled={!s.enabled || undefined}
-            aria-current={s.state === 'current' ? 'step' : undefined}
-            aria-label={s.label + (s.state === 'done' ? ', done' : s.state === 'current' ? ', current' : !s.enabled ? ', not available yet' : '')}
-            onClick={() => { if (s.enabled) onJump(s.id); }}>
-            {s.state === 'done' ? <CheckIcon /> : i + 1}
-          </button>
-        ))}
-      </div>
-      <span className="small">{line}</span>
+    <nav ref={row} className="stepper" aria-label="Steps">
+      {stages.map((s, i) => (
+        <button key={s.id} type="button" className={'stepper-btn ' + s.state} aria-disabled={!s.enabled || undefined}
+          aria-current={s.state === 'current' ? 'step' : undefined}
+          aria-label={s.label + (s.state === 'done' ? ', done' : s.state === 'current' ? ', current' : !s.enabled ? ', not available yet' : '')}
+          onClick={() => { if (s.enabled) onJump(s.id); }}>
+          {s.state === 'done' ? <CheckIcon /> : i + 1}
+        </button>
+      ))}
     </nav>
   );
 }

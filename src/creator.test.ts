@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mergeCatalog } from './catalog/merge';
 import srdEntries from './data/srd/index';
 import { ABILITY_KEYS, type ChoiceSpec, type ClassEntry, type Entry, type FeatureEntry, type GrantSpec } from './catalog/schema';
-import { creatorCatalog, creatorScreens, dropLevelTicks, firstOpen, nextOpen, replayOrigin, replaySteps, setBooks, stepperModel, type Screen } from './creator';
+import { creatorCatalog, createBlock, creatorScreens, dropLevelTicks, firstOpen, nextOpen, replayOrigin, replaySteps, setBooks, stepperModel, type Screen } from './creator';
 import { applyRolled, arrayFill, assignScore, bonusMode, chooseClass, classArray, classTileText, clearDraft, DRAFT_KEY, dropLowest, ensureLevel, isAnswers, languageOptions, OLD_STEP_KEYS, parseTotals, pointsSpent, readDraft, replay, setBonusMode, setBonusPick, setFirst, setLevelAns, setLevelPick, setMethod, setStart, stageName, STANDARD_ARRAY, staleStep, toAnswerPick, toggleBonusThree, writeDraft, type CreatorAnswers } from './creator';
 import { isActive } from './links';
 import { effScore, maxHpOf, skillLevel } from './logic';
@@ -141,9 +141,8 @@ describe('the draft', () => {
 
 describe('class tiles', () => {
   const WIZ_ARRAY = { str: 8, dex: 12, con: 13, int: 15, wis: 14, cha: 10 };
-  it('classTileText: likes and complexity when both are set, else the blurb', () => {
-    expect(classTileText({ ...ranger, likes: 'Battle', complexity: 'Low', blurb: 'x' }).body).toBe('Likes Battle · Low complexity');
-    expect(classTileText({ ...ranger, likes: 'Battle', blurb: 'x' }).body).toBe('x');
+  it('classTileText: the blurb, also when the pack gives likes and complexity', () => {
+    expect(classTileText({ ...ranger, likes: 'Battle', complexity: 'Low', blurb: 'x' }).body).toBe('x');
     expect(classTileText(ranger).body).toBe('');
   });
   it('classTileText meta: die, primary abilities, saves', () => {
@@ -568,10 +567,22 @@ describe('navigation', () => {
     const r5 = creatorScreens(cat, full({ start: 5, levels: [lvl(2)] }), { fill: true });
     const m = stepperModel(r5, 'level/2/hp', 5);
     expect(m.stages.map((s) => s.label)).toContain('Levels 1–5');
-    expect(m.line).toMatch(/^Level 2 · .+ \(\d of \d\)$/);
+    expect(m.line).toMatch(/^Level 2: .+ · \d of \d$/);
     const m3 = stepperModel(creatorScreens(cat, full(), { fill: true }), 'origin/languages', 1);
-    expect(m3.line).toBe('Origin · Languages (3 of 4)');
+    expect(m3.line).toBe('Origin: Languages · 3 of 4');
     expect(m3.stages.find((s) => s.id === 'origin')!.state).toBe('current');
+  });
+  it('the line names a stage once when its screen has the same title', () => {
+    const r = creatorScreens(cat, full(), { fill: true });
+    expect([stepperModel(r, 'class', 1).line, stepperModel(r, 'summary', 1).line]).toEqual(['Class · 1 of 2', 'Summary · 1 of 1']);
+  });
+  it('createBlock: an unready screen and its reason, then what no longer fits, else nothing', () => {
+    const of = (a: CreatorAnswers) => createBlock(creatorScreens(cat, a, { fill: true }), a);
+    expect(of(full())).toBeUndefined();
+    expect(of(full({ languages: [] }))).toBe('Languages: Choose 2 more languages');
+    expect(of(full({ start: 2 }))).toBe('Level 2 · Features: Open this level to choose its class');
+    const r = creatorScreens(cat, full(), { fill: true });
+    expect(createBlock({ ...r, replay: { ...r.replay, dropped: ['Level 3: gone', 'Class skill x: note'] } }, full())).toBe('No longer fits: Level 3: gone');
   });
   it('jump goes to the first not-ready screen of a stage, or its first when all are ready', () => {
     const m = stepperModel(creatorScreens(cat, full({ languages: [] }), { fill: true }), 'class', 1);

@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { act, useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mergeCatalog } from '../catalog/merge';
 import srdEntries from '../data/srd/index';
 import type { ClassEntry, Entry, FeatureEntry } from '../catalog/schema';
 import { blankCharacter } from '../defaults';
-import { btn as button, label, mount, tap, type, unmount } from '../test-dom';
+import { btn as button, label, later, mount, tap, type, unmount } from '../test-dom';
 import { withClass, withClasses } from '../test-fixtures';
 import type { Character } from '../types';
 import { applyLevel, emptyCharacter, levelPlan, levelScreens, withLevel, type LevelAnswers, type LevelScreenSpec, type Step } from '../levelup';
@@ -15,6 +15,12 @@ import type { CatalogState } from '../catalog/useCatalog';
 // The undo prompt loads the catalog itself, only after a swap level: `active` is recorded, the state is the test's.
 const loadState = vi.hoisted(() => ({ current: { status: 'idle' } as unknown, asked: [] as boolean[] }));
 vi.mock('../catalog/useCatalog', () => ({ useCatalog: (active: boolean) => { loadState.asked.push(active); return active ? loadState.current : { status: 'idle' }; } }));
+// applyLevel fails while `on`: a level that can't be applied.
+const boom = vi.hoisted(() => ({ on: false }));
+vi.mock('../levelup', async (real) => {
+  const m = await real<typeof import('../levelup')>();
+  return { ...m, applyLevel: (...a: Parameters<typeof m.applyLevel>) => { if (boom.on) throw new Error('Boom'); return m.applyLevel(...a); } };
+});
 import { ClassScreen, LevelScreen, LevelUpWizard, UndoLevelPrompt } from './LevelUpWizard';
 
 const cls = (name: string, hd: 6 | 8 | 10 | 12): ClassEntry => ({ id: 'class/' + name.toLowerCase(), kind: 'class', name, src: 'srd', desc: '', hd, saves: 'str,dex',
@@ -51,6 +57,7 @@ describe('LevelUpWizard', () => {
     expect(button('Next')?.getAttribute('aria-disabled')).toBe('false');
     for (let i = 0; i < 5 && !button('Finish'); i++) next();
     expect(document.body.textContent).toContain('HP 12 → 20');
+    later();
     tap(button('Finish'));
     expect(onApply).toHaveBeenCalledOnce();
     expect(onApply.mock.calls[0][0].classes[0].lvl).toBe(2);
@@ -78,6 +85,7 @@ describe('LevelUpWizard', () => {
     tap(button('Fixed (6)'));
     for (let i = 0; i < 5 && !button('Finish'); i++) next();
     expect(document.body.textContent).toContain('Features are added by hand');
+    later();
     tap(button('Finish'));
     expect(onApply.mock.calls[0][0].classes[0].lvl).toBe(2);
   });
@@ -190,6 +198,95 @@ describe('LevelUpWizard', () => {
   });
 });
 
+describe('the level-up bar', () => {
+  afterEach(() => { boom.on = false; });
+  const missing = () => document.querySelector('.wizard-missing')?.textContent;
+  const line = () => document.querySelector('.wizard-line')?.textContent;
+  const ranger = (p: Partial<Character> = {}, lvl = 1) => withClass({ ...blankCharacter(), maxHp: 10, hp: 10, ...p }, { name: 'Ranger', clsId: 'class/ranger', hd: 10, lvl });
+  const toSummary = () => {
+    next(); next();
+    tap(button('Fixed (6)'));
+    for (let i = 0; i < 8 && !button('Finish'); i++) next();
+  };
+  it('several classes, none picked: one circle, Back and Next disabled, "Choose a class"', () => {
+    render(withClasses(blankCharacter(), [{ name: 'Ranger', clsId: 'class/ranger' }, { name: 'Warlock', clsId: 'class/warlock' }]), () => {});
+    expect(document.querySelectorAll('.stepper-btn')).toHaveLength(1);
+    expect([button('Back'), button('Next')].map((b) => b!.getAttribute('aria-disabled'))).toEqual(['true', 'true']);
+    expect(missing()).toBe('Choose a class');
+  });
+  it('an unmet multiclass prerequisite is the reason, and "Do it anyway" stays in the content', () => {
+    const c = ranger({ abil: { ...blankCharacter().abil, cha: 8, dex: 16, wis: 16 } });
+    const strict = mergeCatalog([...entries.filter((e) => e.id !== 'class/warlock'), { ...cls('Warlock', 8), primary: 'cha' } as Entry], null);
+    render(c, () => {}, strict);
+    tap(button('+ Add a class'));
+    tap([...document.querySelectorAll('button.pick-opt')].find((b) => b.textContent?.startsWith('Warlock')));
+    expect(missing()).toContain('Needs ');
+    expect(button('Next')!.getAttribute('aria-disabled')).toBe('true');
+    tap(document.querySelector('.check input'));
+    expect(missing()).toBe('');
+    expect(button('Next')!.getAttribute('aria-disabled')).toBe('false');
+  });
+  it('a screen that isn’t ready gives its reason, once', () => {
+    render(ranger(), () => {});
+    next(); next();
+    expect(missing()).toBeTruthy();
+    expect(document.body.textContent!.split(missing()!)).toHaveLength(2);
+  });
+  it('the last screen has Finish in the place of Next', () => {
+    render(ranger(), () => {});
+    toSummary();
+    expect(button('Next')).toBeUndefined();
+    for (const t of ['Finish', 'Back', 'Close']) expect([...document.querySelectorAll('button')].filter((b) => b.textContent === t)).toHaveLength(1);
+  });
+  it('a level that can’t be applied: Finish is disabled and the error is the reason', () => {
+    const onApply = vi.fn();
+    render(ranger(), onApply);
+    next(); next();
+    tap(button('Fixed (6)'));
+    boom.on = true;
+    for (let i = 0; i < 8 && !button('Finish'); i++) next();
+    expect(missing()).toBe('Boom');
+    expect(document.body.textContent).toContain('This level can’t be applied.');
+    later(); tap(button('Finish'));
+    expect(onApply).not.toHaveBeenCalled();
+  });
+  it('the line holds the character’s name, the screen and the count', () => {
+    render(ranger({ ch: { ...blankCharacter().ch, name: 'Ann' } }), () => {});
+    expect(line()).toBe('Level up · Ann · Class');
+    next();
+    expect(line()).toMatch(/^Level up · Ann · .+ · 1 of \d$/);
+    unmount();
+    render(ranger({ ch: { ...blankCharacter().ch, name: '' } }), () => {});
+    expect(line()).toBe('Level up · Class');
+  });
+  it('Close asks only once a question is answered', () => {
+    const onClose = vi.fn();
+    mount(<LevelUpWizard c={ranger()} cat={cat} onApply={() => {}} onClose={onClose} />);
+    tap(button('Close'));
+    expect(onClose).toHaveBeenCalledOnce();
+    next(); next();
+    tap(button('Fixed (6)'));
+    tap(button('Close'));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(document.body.textContent).toContain('Discard this level-up?');
+    tap(button('Discard'));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+  it('loading, a failed load and level 20 show only the title and Close; "Level up without it" shows the steps', () => {
+    const only = () => { expect(document.querySelector('.stepper')).toBeNull(); expect(button('Next')).toBeUndefined(); expect(button('Close')).toBeTruthy(); expect(document.querySelector('.wizard-bar')!.textContent).toContain('Level up'); };
+    loadState.current = { status: 'loading' } satisfies CatalogState;
+    mount(<LevelUpWizard c={ranger()} onApply={() => {}} onClose={() => {}} />);
+    only(); unmount();
+    render(ranger({}, 20), () => {});
+    only(); unmount();
+    render(ranger(), () => {}, null);
+    only();
+    tap(button('Level up without it'));
+    expect(document.querySelector('.stepper')).toBeTruthy();
+    expect(button('Next')).toBeTruthy();
+  });
+});
+
 describe('SpellScreen', () => {
   const spell = (n: string, lvl: number, classes = 'cleric'): Entry => ({ id: 'spell/' + n, kind: 'spell', name: n, src: 'srd', desc: '', lvl, school: 'Evocation', time: 'Action', range: 'Self', classes } as Entry);
   const scat = mergeCatalog([...entries, spell('light', 0), spell('bless', 1), spell('cure', 1), spell('verse', 1, 'bard')], null);
@@ -290,6 +387,7 @@ describe('a Bard 9 → 10 picks a Cleric spell (SRD 5.2.1 Magical Secrets)', () 
       }
       next();
     }
+    later();
     tap(button('Finish'));
     const out: Character = onApply.mock.calls[0][0], sw = out.spells.find((s) => s.cid === 'spell/spiritual-weapon');
     expect(sw?.cls).toBe(out.classes[0].id);

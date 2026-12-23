@@ -1,7 +1,7 @@
 // Shared by the happy-dom component tests: mounts one React tree per test (unmounted after it) and taps and types like a player.
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach } from 'vitest';
+import { afterEach, vi } from 'vitest';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -13,6 +13,10 @@ export const unmount = () => {
   document.body.innerHTML = '';
 };
 afterEach(unmount);
+
+// Moves the clock on, so a test can tap the last screen's button right after Next (WizardBar ignores a double tap).
+export const later = () => { vi.setSystemTime(Date.now() + 500); };
+afterEach(() => { vi.useRealTimers(); });
 
 export const mount = (el: ReactElement) => {
   root = createRoot(document.body.appendChild(document.createElement('div')));

@@ -50,10 +50,11 @@ on a narrow one everything scrolls in one column. Menu › Layout forces 1 or 2 
   time, with "Back to" the open sheet; the menu has no new-character button. Delete and duplicate stay in the menu.
 
 ### Creating a character
-- **Menu › Characters › + New character › Step by step** opens the guided creator: one question per screen, with a
-  stage stepper on top (Class, Origin, Abilities, Equipment, Details, one stage per level, Summary; above starting level 3
-  the levels share one stage). Class tiles show the hit die, primary abilities, saves and, with the PHB data imported,
-  what the class likes and how complex it is; a starting level from 1 to 20. Origin: background, its choices, species,
+- **Menu › Characters › + New character › Step by step** opens the guided creator: one question per screen. The
+  bar on top always stays on screen: a circle per stage (Class, Origin, Abilities, Equipment, Details, one stage per
+  level, Summary; above starting level 3 the levels share one stage), **Back**, **Next**, **Close**, where you are, and
+  why a button is disabled. Class tiles show the hit die, primary abilities, saves and a short description; a starting
+  level from 1 to 20. Origin: background (with a search and an ability filter), its choices, species (with a search),
   two languages besides Common, the class skills. Abilities: Standard Array (filled with your class's suggestion), Point
   Buy (27 points) or rolled totals, then the background bonus (+2 and +1, or +1 to all three). Equipment: your class's
   and your background's packages. Then details, each level from 1 to the starting level (what it gives, its choices,
@@ -64,7 +65,8 @@ on a narrow one everything scrolls in one column. Menu › Layout forces 1 or 2 
 - **Menu › Level up** (or tap the class line in the header) opens a full-screen wizard: pick which class gets the level
   (or add a class: the multiclass prerequisite is checked, with "Do it anyway"), then HP (the fixed value or your roll),
   the new features and their choices, a subclass, an Ability Score Improvement or feat, new cantrips and spells to
-  prepare, and Weapon Mastery picks. A summary shows every change before Finish. Spell slots, the Pact Magic pool and
+  prepare, and Weapon Mastery picks. A summary shows every change before **Finish**. The same
+  bar stays on top as in the creator, and **Close** asks before it discards a level-up with answers. Spell slots, the Pact Magic pool and
   your prepared count follow the class tables, unless you edited them by hand (the summary offers the table).
 - **Undo level** takes the last level back, listing what goes first. Levels set by hand (before the first level-up) are
   the baseline and can't be undone.

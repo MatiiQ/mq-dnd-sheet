@@ -37,6 +37,10 @@ export interface LevelAnswers {
   swaps?: Record<string, { out: string; in: string }>;   // swap step key → catalog ids; absent = skipped
 }
 
+// Whether a question of the level is answered. The class pick, "Do it anyway" and useTable are no answers.
+export const hasAnswers = (a: LevelAnswers): boolean => !!a.hp || !!a.sub || !!a.asi || !!a.mastery?.length || Object.values(a.spells).some((x) => x.length > 0)
+  || Object.values(a.flows).some((f) => Object.values(f).some((n) => Object.values(n.picks).some((x) => x.length > 0))) || Object.keys(a.swaps ?? {}).length > 0;
+
 // The creator's character before its first level: no class, no HP (the blank's 8 would add to level 1).
 export const emptyCharacter = (): Character => ({ ...blankCharacter(), classes: [], levels: [], maxHp: 0, origHp: 0, hp: 0 });
 

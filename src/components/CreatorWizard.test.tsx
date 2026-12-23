@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mergeCatalog } from '../catalog/merge';
 import type { ClassEntry, Entry, GrantSpec } from '../catalog/schema';
 import { DRAFT_KEY, type CreatorAnswers, type Draft } from '../creator';
-import { btn, label, mount, tap, type, unmount } from '../test-dom';
+import { btn, label, later, mount, tap, type, unmount } from '../test-dom';
 import type { Character } from '../types';
 import { CreatorWizard, NEW_ANSWERS } from './CreatorWizard';
 
@@ -75,6 +75,7 @@ describe('CreatorWizard', () => {
     tap(tile('Greataxe')); tap(tile('Handaxe')); next();
     expect(document.querySelectorAll('.stepper')).toHaveLength(1);
     expect(document.body.textContent).not.toMatch(/This level|Already counted/);
+    later();
     tap(btn('Create character'));
     expect(made).toHaveBeenCalledTimes(1);
     expect(made.mock.calls[0][0].classes.map((r: { name: string; lvl: number }) => r.name + ' ' + r.lvl)).toEqual(['Barbarian 1']);
@@ -86,6 +87,51 @@ describe('CreatorWizard', () => {
     expect(b.getAttribute('aria-disabled')).toBe('false');
     tap(b); tap(b);
     expect(made).toHaveBeenCalledTimes(1);
+  });
+  it('the bar: Back disabled on the first screen, Create character on the last, one bar only', () => {
+    render(() => {});
+    expect(btn('Back')!.getAttribute('aria-disabled')).toBe('true');
+    expect(document.querySelectorAll('.wizard-bar')).toHaveLength(1);
+    expect(document.querySelector('.wizard-line')!.textContent).toBe('New character · Class · 1 of 2');
+    unmount();
+    render(() => {}, at('summary', ready()));
+    expect(btn('Next')).toBeUndefined();
+    for (const t of ['Create character', 'Back', 'Close']) expect([...document.querySelectorAll('button')].filter((b) => b.textContent === t)).toHaveLength(1);
+  });
+  it('Create character says which screen is missing what', () => {
+    render(() => {}, at('summary', ready({ languages: [] })));
+    expect(document.querySelector('.wizard-missing')!.textContent).toBe('Languages: Choose 2 more languages');
+    expect(btn('Create character')!.getAttribute('aria-disabled')).toBe('true');
+  });
+  it('Close closes at once while the draft is saved', () => {
+    const onClose = vi.fn();
+    mount(<CreatorWizard cat={cat} onCreate={() => {}} onClose={onClose} />);
+    tap(tile('Barbarian'));
+    tap(btn('Close'));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(btn('Discard')).toBeUndefined();
+  });
+  it('Close asks after a failed save, and no longer once a save works', () => {
+    const onClose = vi.fn();
+    mount(<CreatorWizard cat={cat} onCreate={() => {}} onClose={onClose} />);
+    const set = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    tap(tile('Barbarian'));
+    expect(document.body.textContent).toContain('closing the app loses this character');
+    tap(btn('Close'));
+    expect(document.body.textContent).toContain('The draft couldn’t be saved. Discard this character?');
+    tap(btn('Keep going')); set.mockRestore();
+    tap(tile('Wizard'));
+    expect(document.body.textContent).not.toContain('closing the app loses this character');
+    tap(btn('Close'));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+  it('leaving the screen clears the search', () => {
+    render(() => {}, at('origin/background', ready()));
+    const field = () => label('Search the backgrounds') as HTMLInputElement;
+    type(field(), 'sold');
+    expect(field().value).toBe('sold');
+    next(); tap(btn('Back'));
+    expect(field().value).toBe('');
   });
   it('Create is refused while a.levels.length < start − 1', () => {
     const made = vi.fn();
