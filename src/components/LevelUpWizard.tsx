@@ -4,18 +4,22 @@
 // until Finish.
 import { useState, type ReactNode } from 'react';
 import { visibleCatalog } from '../catalog/books';
-import { blocksPick, choicesOf, poolOptions, titled, type PoolOption } from '../catalog/copy';
+import { blocksPick, choicesOf, poolOptions, type PoolOption } from '../catalog/copy';
 import { togglePick, type FlowAnswers } from '../catalog/flow';
 import { entriesOf, type Catalog } from '../catalog/merge';
 import type { ChoiceSpec, ClassEntry } from '../catalog/schema';
 import { useCatalog } from '../catalog/useCatalog';
-import { applyLevel, asks, fixedHp, hasAnswers, levelPlan, levelScreens, levelSpellOptions, masteryOptions, prereqCheck, stepCharacter, swapOptions, takenSpells, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers, type LevelScreenSpec, type Plan, type Step } from '../levelup';
-import { abilityMod, maxHpOf, maxHpRaw, normName, totalLevel } from '../logic';
+import { applyLevel, asks, finishBlock, fixedHp, hasAnswers, hexOptions, hexTaken, keepHexPicks, levelPlan, levelScreens, levelSpellOptions, masteryOptions, prereqCheck, stepCharacter, swapOptions, takenSpells, undoLevel, undoNeedsCatalog, undoPreview, withLevel, type ClassPick, type LevelAnswers, type LevelScreenSpec, type Plan, type Step } from '../levelup';
+import { abilityMod, maxHpOf, maxHpRaw, totalLevel } from '../logic';
+import { respellNotes } from '../respell';
 import { Sheet, useSheet } from '../sheet';
 import type { Character, Die, LevelKey } from '../types';
+import { HexScreen } from './HexScreen';
 import { Overlay } from './Overlay';
 import { ChoiceFlow } from './pickers/ChoiceFlow';
-import { ChoiceTile, firstSentence, type StepperStage } from './ui';
+import { RespellScreen } from './RespellScreen';
+import { SpellTabs, takenItem } from './SpellTabs';
+import { ChoiceTile, descTile, firstSentence, type StepperStage } from './ui';
 import { WizardBar } from './WizardBar';
 
 const EMPTY: LevelAnswers = { flows: {}, spells: {} };
@@ -54,14 +58,19 @@ export function LevelUpWizard({ c, onApply, onClose, cat: given }: {
 export function LevelSteps({ c, cat: full, title, onClose, onFinish }: { c: Character; cat: Catalog | null; title: string; onClose: () => void; onFinish: (next: Character, pick: ClassPick, answers: LevelAnswers) => void }) {
   const only = c.classes.length === 1 ? c.classes[0] : undefined;
   const [pick, setPick] = useState<ClassPick | null>(only ? { row: only.id } : null);
-  const [answers, setAnswers] = useState<LevelAnswers>(EMPTY);
+  const [answers, setAll] = useState<LevelAnswers>(EMPTY);
   const [at, setAt] = useState(-1);   // -1: the class screen
   if (totalLevel(c) >= 20) return <><WizardBar title={title} onClose={onClose} /><div role="status">Level 20: nothing more to gain.</div></>;
   const raised = pick ? withLevel(c, pick, full).c : c;
   const cat = full && visibleCatalog(full, raised);
   const plan = pick ? levelPlan(c, pick, cat, answers) : null;
-  const screens = plan ? levelScreens(raised, plan, cat, answers, { summary: true, review: true }) : [];
-  const choose = (p: ClassPick) => { setPick(p); setAnswers(EMPTY); };
+  const screens = plan ? levelScreens(raised, plan, cat, answers, { summary: true, review: true, hexes: true }) : [];
+  // After every change the pick of a hex the answers no longer bring goes, so it never comes back with the hex.
+  const setAnswers = (f: (a: LevelAnswers) => LevelAnswers) => setAll((a) => {
+    const next = f(a), now = cat && pick && next.hexPicks ? levelPlan(c, pick, cat, next) : null;
+    return now ? keepHexPicks(cat!, raised, now, next) : next;
+  });
+  const choose = (p: ClassPick) => { setPick(p); setAll(EMPTY); };
   const prereq = plan?.steps.find((s) => s.kind === 'prereq');
   const classOk = !!plan && (!prereq?.warn || !!answers.anyway);
   const idx = at < 0 || !plan ? -1 : Math.min(at, screens.length - 1);
@@ -77,10 +86,11 @@ export function LevelSteps({ c, cat: full, title, onClose, onFinish }: { c: Char
   const summary = screen?.kind === 'summary';
   let dry: ReturnType<typeof applyLevel> | null = null, error = '';
   if (summary) { try { dry = applyLevel(c, plan!, answers, cat); } catch (e) { error = e instanceof Error ? e.message : String(e); } }
+  const block = summary ? finishBlock(screens) : undefined;
   const next = !screen ? (classOk ? () => setAt(0) : undefined)
-    : summary ? (dry ? () => onFinish(dry.c, pick!, answers) : undefined)
+    : summary ? (dry && !block ? () => onFinish(dry.c, pick!, answers) : undefined)
     : screen.ready ? () => go(idx + 1) : undefined;
-  const missing = !pick ? 'Choose a class' : !screen ? (classOk ? undefined : prereq?.warn) : summary ? error || undefined : screen.ready ? undefined : screen.missing;
+  const missing = !pick ? 'Choose a class' : !screen ? (classOk ? undefined : prereq?.warn) : summary ? block ?? (error || undefined) : screen.ready ? undefined : screen.missing;
   const bar = <WizardBar title={title} onClose={onClose} ask={hasAnswers(answers) ? 'Discard this level-up?' : undefined} steps={{
     stages, onJump: (id) => (id === 'class' ? setAt(-1) : go(screens.findIndex((x) => x.key === id))),
     at: screen?.key ?? 'class', line: screen ? `${screen.title} · ${idx + 1} of ${screens.length}` : 'Class',
@@ -127,6 +137,7 @@ export function LevelScreen({ cat, c, plan, screen, answers, set, header, review
     else if (s.kind === 'cantrips' || s.kind === 'prepare') body = <SpellScreen cat={cat} step={s} taken={cat ? takenSpells(cat, c, plan, answers, s.key) : new Map()} value={answers.spells[s.key] ?? []} onChange={(ids) => set((a) => ({ ...a, spells: { ...a.spells, [s.key]: ids } }))} />;
     else if (s.kind === 'mastery') body = <MasteryScreen cat={cat} step={s} value={answers.mastery ?? []} onChange={(m) => set((a) => ({ ...a, mastery: m }))} />;
     else if (s.kind === 'swap' && cat) body = <SwapScreen cat={cat} raised={c} step={s} answers={answers} set={set} />;
+    else if (s.kind === 'respell' && cat) body = <RespellScreen cat={cat} raised={c} plan={plan} step={s} answers={answers} set={set} />;
   } else if (screen.kind === 'flow' && cat) {
     const s = screen.step, key = s.key;
     const flow = screen.store === 'asi' ? answers.asi?.flow ?? {} : answers.flows[key] ?? {};
@@ -137,11 +148,16 @@ export function LevelScreen({ cat, c, plan, screen, answers, set, header, review
     body = (
       <>
         {s.warn && <div role="status" className="notice notice-blue">{s.warn}</div>}
-        <ChoiceFlow entry={screen.entry} cat={cat} at={screen.at} answers={flow} onAnswers={onAnswers} onDone={() => {}} onCancel={() => {}}
+        <ChoiceFlow key={screen.key} entry={screen.entry} cat={cat} at={screen.at} answers={flow} onAnswers={onAnswers} onDone={() => {}} onCancel={() => {}}
           noCounts={!review} noLinks={!review} {...(screen.held ? { held: screen.held } : {})} {...(own && s.choice && s.owed !== undefined ? { pick: { [s.choice.id]: s.owed } } : {})}
           {...(plan.cls ? { ctx: { castAb: plan.cls.castAb, className: plan.cls.name } } : {})} />
       </>
     );
+  }
+  else if (screen.kind === 'hex' && cat) {
+    const { hex } = screen;
+    body = <HexScreen key={screen.key} cat={cat} title={screen.title} desc={hex.entry.desc} options={hexOptions(cat, c, plan, answers, hex)} taken={hexTaken(cat, c, plan, answers, hex.key)} value={answers.hexPicks?.[hex.key]}
+      onChange={(v) => set((a) => { const { [hex.key]: _old, ...rest } = a.hexPicks ?? {}; return { ...a, hexPicks: v ? { ...rest, [hex.key]: v } : rest }; })} />;
   }
   return <Sheet.Provider value={ctx}><div className="col gap-8">{body}</div></Sheet.Provider>;
 }
@@ -250,13 +266,6 @@ function SubclassScreen({ cat, raised, step, value, onChange }: { cat: Catalog |
   );
 }
 
-// A tile's body and More from a description: the first sentence, and the whole text when there is more.
-const descTile = (desc?: string, extra?: string) => {
-  const d = desc ?? '';
-  const more = [d, extra].filter(Boolean).join('\n\n');
-  return { ...(d ? { body: firstSentence(d) } : {}), ...(more && more.trim() !== firstSentence(d) ? { more } : {}) };
-};
-
 // Ability Score Improvement or a feat (Epic Boon at 19): pick the feat; its choices follow as their own screens. A feat
 // already on the sheet (not repeatable) can be tapped out, never in.
 function AsiScreen({ cat, raised, step, value, onChange }: { cat: Catalog; raised: Character; step: Step; value: LevelAnswers['asi']; onChange: (v: LevelAnswers['asi']) => void }) {
@@ -293,55 +302,21 @@ function AsiScreen({ cat, raised, step, value, onChange }: { cat: Catalog; raise
   );
 }
 
-// New cantrips or spells to prepare: the class's list, and the lists a feature adds (one shown at a time), up to the
-// highest level it prepares on its own (PHB p.45), grouped by level, with a search above 12. taken: the spells another
-// step of the level gives (its title), which can be tapped out, never in.
+// New cantrips or spells to prepare: the class's list, and the lists a feature adds, up to the highest level it prepares
+// on its own (PHB p.45). taken: the spells another step of the level gives (its title), which can be tapped out, never in.
 function SpellScreen({ cat, step, taken, value, onChange }: { cat: Catalog | null; step: Step; taken: Map<string, string>; value: string[]; onChange: (ids: string[]) => void }) {
   const { c } = useSheet();
-  const [query, setQuery] = useState('');
-  const lists = step.lists ?? [step.list ?? ''];
-  // The state carries over to the next spell step, so a list that step doesn't offer falls back to its own.
-  const [pickedList, setList] = useState(lists[0]);
-  const list = lists.includes(pickedList) ? pickedList : lists[0];
   const spells = levelSpellOptions(cat, c, step);
   // Only picks the step still offers count and hold a slot (a subclass answer that changed drops its list).
   const offered = new Set(spells.map((e) => e.id)), chosen = value.filter((id) => offered.has(id));
-  const onList = lists.length > 1 ? spells.filter((e) => e.classes.split(',').includes(list)) : spells;
-  const q = normName(query);
-  const shown = q ? onList.filter((e) => normName(e.name).includes(q)) : onList;
   const toggle = (id: string) => onChange(chosen.includes(id) ? chosen.filter((x) => x !== id) : !taken.has(id) && chosen.length < (step.owed ?? 0) ? [...chosen, id] : chosen);
-  const levels = [...new Set(shown.map((e) => e.lvl))].sort((x, y) => x - y);
   return (
     <div className="col gap-8">
       <h3 className="block-title">{step.title}</h3>
       {step.source && <span className="small">{step.source}</span>}
       {step.warn && <span className="small">{step.warn}</span>}
       <span className="muted">{chosen.length} of {step.owed} chosen. You can also add spells later in the Spells tab.</span>
-      {lists.length > 1 && (
-        <label className="field">Spell list
-          <select className="input" aria-label="Spell list" value={list} onChange={(e) => setList(e.target.value)}>
-            {lists.map((k) => <option key={k} value={k}>{cat?.byId.get('class/' + k)?.name ?? titled(k)}</option>)}
-          </select>
-        </label>
-      )}
-      {spells.length > 12 && <input type="search" className="input" aria-label="Search the spells" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />}
-      {levels.map((l) => {
-        // Counted over every offered spell of the level (all lists), never the filtered ones: a search must not hide the count.
-        const k = spells.filter((e) => e.lvl === l && chosen.includes(e.id)).length;
-        return (
-        <div key={l} className="col gap-6">
-          <h4 className="block-title">{l === 0 ? 'Cantrips' : `Level ${l} spells`}{k ? ` · ${k} chosen` : ''}</h4>
-          <div className="tile-grid">
-            {shown.filter((e) => e.lvl === l).map((e) => (
-              <ChoiceTile key={e.id} title={e.name} src={e.src} selected={chosen.includes(e.id)} onSelect={() => toggle(e.id)}
-                held={taken.has(e.id)} heldBy={taken.has(e.id) ? 'From ' + taken.get(e.id) : undefined} picked={chosen.includes(e.id)}
-                meta={taken.has(e.id) ? 'From ' + taken.get(e.id) : [e.lvl === 0 ? 'Cantrip' : 'Level ' + e.lvl, e.school, e.time, e.range, e.conc && 'Concentration', e.ritual && 'Ritual'].filter(Boolean).join(' · ')}
-                {...descTile(e.desc, e.higher)} />
-            ))}
-          </div>
-        </div>
-        );
-      })}
+      <SpellTabs key={step.key} cat={cat} items={spells.map((entry) => takenItem(entry, taken))} chosen={chosen} onToggle={toggle} lists={step.lists} />
     </div>
   );
 }
@@ -409,6 +384,7 @@ function Summary({ c, dry, plan, cat, useTable, setUseTable }: {
       <h3 className="block-title">Summary</h3>
       <span>HP {maxHpOf(c)} → {maxHpOf(x)}</span>
       {x.classes.map((r) => <span key={r.id} className="small">{(r.name || 'Level') + ' ' + r.lvl}{r.sub ? ' (' + r.sub + ')' : ''}</span>)}
+      {respellNotes(c, x).map((n) => <span key={n}>{n}</span>)}
       {names.length > 0 && <span>Added: {[...new Set(names)].join(', ')}</span>}
       {slots && <span>Spell slots: {x.slotMax.slice(1).map((n, i) => (n ? `${n}×${i + 1}` : '')).filter(Boolean).join(', ')}</span>}
       {(x.pactMax !== c.pactMax || x.pactLvl !== c.pactLvl) && <span>Pact slots: {x.pactMax} at level {x.pactLvl}</span>}
@@ -424,11 +400,11 @@ function Summary({ c, dry, plan, cat, useTable, setUseTable }: {
 }
 
 // Undoing the last level: what goes, what stays, and fields edited since that stay as they are; then confirm. A level
-// that replaced an option needs the catalog to restore it: only then the prompt loads it, and Undo waits for it (an
-// early tap would lose an option the catalog restores); a failed load lists what can't come back and still undoes.
+// that needs the catalog to be undone (undoNeedsCatalog): only then the prompt loads it, and Undo waits for it (an
+// early tap would lose what the catalog restores); a failed load lists what can't come back and still undoes.
 export function UndoLevelPrompt({ c, onConfirm, onCancel }: { c: Character; onConfirm: (cat: Catalog | null) => void; onCancel: () => void }) {
   const rec = c.levels.at(-1);
-  const needCat = !!rec && !rec.base && Object.keys(rec.picks).some((k) => k.startsWith('swap:'));
+  const needCat = undoNeedsCatalog(c);
   const state = useCatalog(needCat);
   const waiting = needCat && (state.status === 'idle' || state.status === 'loading');
   const cat = needCat && state.status === 'ready' ? state.cat : null;
@@ -443,8 +419,8 @@ export function UndoLevelPrompt({ c, onConfirm, onCancel }: { c: Character; onCo
       {p.summary.goes.length > 0 && <span>Removes: {p.summary.goes.join(', ')}.</span>}
       {p.summary.keep.map((k) => <span key={k} className="small">{k}</span>)}
       {p.unrestored.length > 0 && <span className="small">Edited since, left as they are: {p.unrestored.map((k) => (k === 'slotMax' ? 'spell slots' : k)).join(', ')}.</span>}
-      {waiting ? <span role="status" className="small">Loading the catalog to restore the replaced option…</span>
-        : p.lost.map((l) => <span key={l} className="small picker-warn">{l}</span>)}
+      {waiting ? <span role="status" className="small">Loading the rules…</span>
+        : [...p.lost, ...p.notes].map((l) => <span key={l} className="small picker-warn">{l}</span>)}
       <div className="row wrap gap-8">
         <button type="button" className="btn btn-danger" aria-disabled={waiting || undefined} onClick={() => { if (!waiting) onConfirm(cat); }}>Undo the level</button>
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>

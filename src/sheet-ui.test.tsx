@@ -10,7 +10,8 @@ import srdEntries from './data/srd/index';
 import { addFromCatalog } from './catalog/copy';
 import { GRANT_FIELDS } from './components/GrantEditor';
 import { firstMasteryFeature } from './components/tabs/FeaturesTab';
-import { btnStarting, label, later, mount, tap, type, unmount } from './test-dom';
+import css from './styles.css?raw';
+import { btn, btnStarting, label, later, mount, tap, type, unmount } from './test-dom';
 import { haAura, holyAvenger, paladin, withClass, withClasses } from './test-fixtures';
 import type { Character, Feature, Item } from './types';
 
@@ -753,5 +754,134 @@ describe('at-will spells and attunement slots', () => {
     const slot = label('Attunement slot 4') as unknown as HTMLSelectElement;
     act(() => { slot.value = 'd'; slot.dispatchEvent(new Event('change', { bubbles: true })); });
     expect(saved().attuneIds).toEqual(['a', 'b', 'c', 'd']);
+  });
+});
+
+describe('a spell cast only with its feature’s uses', () => {
+  const show = (count: number) => renderSheet({ ...withClass({ ...blankCharacter(), hp: 20, maxHp: 20 }, { clsId: 'class/warlock', lvl: 5, castAb: 'cha' }), usePrep: true, slotMax: [0, 2, 2, 0, 0, 0, 0, 0, 0, 0], pactMax: 2, pactLvl: 2,
+    feats: [{ id: 'f', g: 'class', name: 'Charm of Masks', desc: '', cid: 'feature/warlock/charm' }, { id: 'so', g: 'class', name: 'Soul', desc: '', cid: 'feature/warlock/soul' }],
+    grants: [{ id: 'g', kind: 'soulCast', name: 'Soul', val: '5', from: 'feature:so' }],
+    spells: [{ id: 'm', name: 'Mask', lvl: 1, time: 'Action', range: 'Self', always: true, ritual: true, noSlot: true, from: 'feature:f' }],
+    res: [{ id: 'r', name: 'Charm of Masks', count, max: 3, recharge: 'long', casts: 'm', from: 'feature:f' }] });
+  const row = () => [...document.querySelectorAll('.entry')].find((e) => e.textContent!.startsWith('Mask') || e.textContent!.startsWith('PMask'))!;
+  const buttons = () => [...row().querySelectorAll('button.btn')].map((b) => b.textContent).filter((t) => !['Open in Spells'].includes(t!));
+  it('has only its free button, on both tabs', () => {
+    show(2);
+    tab('Spells');
+    expect(buttons()).toEqual(['Free · 2 left']);
+    tab('Actions');
+    expect(row().closest('section')!.querySelector('h3')!.textContent).toBe('Other');
+    expect(buttons()).toEqual(['Free · 2']);
+    tap([...document.querySelectorAll('.filter-btn')].find((b) => b.textContent === 'Bonus'));
+    expect(row()).toBeUndefined();
+  });
+  it('at 0 uses it reads Free used, and no line speaks of slots', () => {
+    show(0);
+    tab('Spells');
+    expect(buttons()).toEqual(['Free used']);
+    expect(document.body.textContent).not.toContain('No slots of this level or higher');
+  });
+});
+
+describe('the cast message', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  const said = () => document.querySelector('.cast-message')!.textContent;
+  const S = (id: string, name: string, p: object = {}) => ({ id, name, lvl: 1, time: 'Action', range: 'Self', prep: true, ...p });
+  const show = (spells: object[], p: Partial<Character> = {}) => renderSheet({ ...withClass({ ...blankCharacter(), hp: 20, maxHp: 20 }, { clsId: 'class/warlock', lvl: 5, castAb: 'cha' }), tab: 'spells', usePrep: true,
+    slotMax: [0, 4, 2, 0, 0, 0, 0, 0, 0, 0], spells: spells as Character['spells'], ...p });
+  const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+  const free = (count: number) => ({ res: [{ id: 'r', name: 'Gift', count, max: 3, recharge: 'long' as const, casts: 'a' }] });
+  it('is a status that is there from the start, empty', () => {
+    show([]);
+    expect([document.querySelector('.cast-message')!.getAttribute('role'), said()]).toEqual(['status', '']);
+  });
+  it('names a slot, a higher slot and a Ritual', () => {
+    show([S('a', 'Detect Magic', { ritual: true })]);
+    tap(btn('Cast 1st'));
+    expect(said()).toBe('Detect Magic cast · level 1 slot · 3 of 4 left');
+    tap(btnStarting('Up'));
+    tap(btn('2nd (2)'));
+    expect(said()).toBe('Detect Magic cast · level 2 slot · 1 of 2 left');
+    tap(btn('Ritual'));
+    expect(said()).toBe('Detect Magic cast as a Ritual · no slot used');
+  });
+  it('names a pact slot', () => {
+    show([S('a', 'Hex')], { slotMax: Array(10).fill(0), pactMax: 2, pactLvl: 1 });
+    tap(btn('1st (pact)'));
+    expect(said()).toBe('Hex cast · pact slot · 1 of 2 left');
+  });
+  it('names a free cast and a use given back', () => {
+    show([S('a', 'Shield')], free(1));
+    tap(btn('Free · 1 left'));
+    expect(said()).toBe('Shield cast · 0 uses left');
+    tap(btn('Free used'));
+    expect(said()).toBe('Shield: 1 use given back');
+  });
+  it('names a cast at will', () => {
+    show([S('a', 'Mage Armor', { always: true, atWill: true })]);
+    tap(btn('At will'));
+    expect(said()).toBe('Mage Armor cast at will · no slot used');
+  });
+  it('names an item’s charges, an item without them, and a scroll', () => {
+    show([S('a', 'Fireball', { from: 'item:w', chg: 1, always: true }), S('b', 'Disguise Self', { from: 'item:h', always: true }), S('d', 'Shield', { from: 'item:s', always: true })], { inv: [
+      { id: 'w', name: 'Wand', qty: 1, eq: true, count: 4, max: 7 }, { id: 'h', name: 'Hat of Disguise', qty: 1, eq: true }, { id: 's', name: 'Spell Scroll', qty: 1, eq: false, cid: 'item/spell-scroll' }] });
+    tap(document.querySelector('[aria-label^="Cast Fireball with 1 charge"]'));
+    expect(said()).toBe('Fireball cast · 3 charges left');
+    tap(document.querySelector('[aria-label="Cast Disguise Self from Hat of Disguise"]'));
+    expect(said()).toBe('Disguise Self cast from Hat of Disguise');
+    tap(btn('Read scroll'));
+    expect(said()).toBe('Shield cast from a scroll');
+  });
+  it('names a soul cast', () => {
+    show([S('a', 'Shield')], { feats: [{ id: 'so', g: 'class', name: 'Soul', desc: '', cid: 'feature/warlock/soul' }], grants: [{ id: 'g', kind: 'soulCast', name: 'Soul', val: '5', from: 'feature:so' }] });
+    tap(btnStarting('Soul cast'));
+    tap(label('Soul cast Shield at level 1'));
+    type(document.querySelector('[aria-label^="HP cost you rolled"]'), '3');
+    tap([...document.querySelectorAll('[aria-label="Soul cast levels for Shield"] button')].at(-1));
+    expect(said()).toBe('Shield soul cast · 3 HP');
+  });
+  it('the Actions tab says it too', () => {
+    show([S('a', 'Burning Hands', { save: 'dex', dmg: '3d6' })], { ...free(3), tab: 'actions' });
+    tap(btn('Cast 1st'));
+    expect(said()).toBe('Burning Hands cast · level 1 slot · 3 of 4 left');
+    tap(btn('Free · 3'));
+    expect(said()).toBe('Burning Hands cast · 2 uses left');
+  });
+  it('goes after 4 seconds; a new cast replaces it and restarts the time', () => {
+    show([S('a', 'Shield')]);
+    tap(btn('Cast 1st'));
+    wait(3000);
+    tap(btn('Cast 1st'));
+    wait(3000);
+    expect(said()).toBe('Shield cast · level 1 slot · 2 of 4 left');
+    wait(1100);
+    expect(said()).toBe('');
+  });
+  it('two quick taps are two casts, and the message counts both', () => {
+    show([S('a', 'Shield')]);
+    const b = btn('Cast 1st');
+    tap(b); tap(b);
+    expect(saved().slotUsed[1]).toBe(2);
+    expect(said()).toBe('Shield cast · level 1 slot · 2 of 4 left');
+  });
+  it('a refused cast says nothing, and nothing is saved', () => {
+    show([S('a', 'Shield')], { slotMax: [0, 1, 1, 0, 0, 0, 0, 0, 0, 0], slotUsed: [0, 0, 1, 0, 0, 0, 0, 0, 0, 0] });
+    tap(btnStarting('Up'));
+    tap(btn('2nd (0)'));
+    expect(said()).toBe('');
+    tap(btn('Cast 1st'));
+    expect(JSON.stringify(saved())).not.toContain('slot ·');
+  });
+  it('is gone after switching character', () => {
+    show([S('a', 'Shield')]);
+    tap(btn('Cast 1st'));
+    expect(said()).not.toBe('');
+    tap(label('Menu: rests and characters'));
+    tap(btn('Duplicate this character'));   // opens the copy
+    expect(said()).toBe('');
+  });
+  it('never takes a tap, and stays clear of the safe area', () => {
+    expect(css).toMatch(/\.cast-message \{[^}]*pointer-events:\s*none/);
+    expect(css).toMatch(/\.cast-message \{[^}]*safe-area-inset-bottom/);
   });
 });

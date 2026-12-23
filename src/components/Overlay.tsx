@@ -14,8 +14,8 @@ function lockPage(): () => void {
 }
 
 // A full-screen layer. While it is open, the page below is inert and can't scroll; closing it gives back the scroll
-// position and the focus. A portal, because iPad Safari can keep sending a touch to a scrolling ancestor.
-export function Overlay({ label, className, children }: { label: string; className: string; children: ReactNode }) {
+// position and the focus. onOutside: a tap on the layer itself, not on its content (a pop-up's dimmed edge). A portal, because iPad Safari can keep sending a touch to a scrolling ancestor.
+export function Overlay({ label, className, onOutside, children }: { label: string; className: string; onOutside?: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const layer = ref.current!, opener = document.activeElement;
@@ -29,5 +29,6 @@ export function Overlay({ label, className, children }: { label: string; classNa
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };
   }, []);
-  return createPortal(<div ref={ref} role="dialog" aria-modal="true" aria-label={label} className={className} tabIndex={-1}>{children}</div>, document.body);
+  return createPortal(<div ref={ref} role="dialog" aria-modal="true" aria-label={label} className={className} tabIndex={-1}
+    onClick={onOutside && ((e) => { if (e.target === e.currentTarget) onOutside(); })}>{children}</div>, document.body);
 }

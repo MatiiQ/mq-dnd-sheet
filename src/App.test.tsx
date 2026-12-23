@@ -80,6 +80,11 @@ describe('Welcome', () => {
     localStorage.setItem('dnd-draft', JSON.stringify({ v: 1, step: 3, answers }));
     mount(<App />);
     expect(document.body.textContent).toContain('Continue creating Thorin (Details)?');
+    unmount();
+    // Such a draft reopens where work is left, which this line can't tell without the rules.
+    localStorage.setItem('dnd-draft', JSON.stringify({ v: 1, step: 'summary', answers: { ...answers, details: { ...answers.details, name: '' } } }));
+    mount(<App />);
+    expect(document.body.textContent).toContain('Continue creating a character?');
   });
   it('shows the draft bar with a draft', () => {
     writeDraft({ v: 1, step: 'abilities/scores', answers: { ...NEW_ANSWERS(), cls: 'class/ranger', details: { name: 'Thorin', align: '', appearance: '', notes: '' } } });

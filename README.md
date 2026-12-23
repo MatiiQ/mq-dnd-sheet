@@ -58,8 +58,10 @@ on a narrow one everything scrolls in one column. Menu › Layout forces 1 or 2 
   two languages besides Common, the class skills. Abilities: Standard Array (filled with your class's suggestion), Point
   Buy (27 points) or rolled totals, then the background bonus (+2 and +1, or +1 to all three). Equipment: your class's
   and your background's packages. Then details, each level from 1 to the starting level (what it gives, its choices,
-  multiclassing through "Change class"), and one summary with **Create character**.
-- Your answers are saved as a draft after every change: reopening the app offers to continue or discard it.
+  multiclassing through "Change class"), the spell or skill of each hex that asks for one, and one summary with
+  **Create character**.
+- Your answers are saved as a draft after every change: reopening the app offers to continue or discard it. A draft left
+  on the summary opens at the first question that still needs an answer.
 
 ### Levels and classes
 - **Menu › Level up** (or tap the class line in the header) opens a full-screen wizard: pick which class gets the level
@@ -68,7 +70,16 @@ on a narrow one everything scrolls in one column. Menu › Layout forces 1 or 2 
   prepare, and Weapon Mastery picks. A summary shows every change before **Finish**. The same
   bar stays on top as in the creator, and **Close** asks before it discards a level-up with answers. Spell slots, the Pact Magic pool and
   your prepared count follow the class tables, unless you edited them by hand (the summary offers the table).
-- **Undo level** takes the last level back, listing what goes first. Levels set by hand (before the first level-up) are
+- **Replace spells** (optional) comes after the new cantrips and spells, when your class or a feature lets you swap one on a
+  level: a row for the class's spell, one for its cantrip, and one per feature that gave you spells (Magic Initiate, Mystic
+  Arcanum…). Open a row, choose what to **Replace**, then **With** what; **Keep all** clears it. A free cast that a feature
+  gave moves to the new spell; one you added by hand goes with the old spell. The summary names every replacement.
+- Spell lists have a tab per spell level and a search over all of them.
+- A hex that holds a spell or a skill of its own (the Witch's Adept and Master hexes, Charm of the Ability) asks for it
+  right after you pick the hex; **Choose later** leaves it open on the sheet.
+- **Undo level** takes the last level back, listing what goes first. Replaced spells come
+  back. A replaced hex comes back without its pick, and a hex's spell that is too high for your slots goes; the prompt
+  says so. Levels set by hand (before the first level-up) are
   the baseline and can't be undone.
 - Without the rules data (offline before it ever loaded), level-up still adds the HP and the class level; features are
   then added by hand.
@@ -129,6 +140,9 @@ on a narrow one everything scrolls in one column. Menu › Layout forces 1 or 2 
 - **At will** casts a spell that a feature lets you cast without a slot (a Warlock's Armor of Shadows). A character
   who got the feature in a version before 1.1.0 doesn't have this button, nor the Thief's fourth attunement slot from
   Use Magic Device: remove the feature and add it again.
+- After every cast a short message says what it used and what is left.
+- A spell that a feature lets you cast only with the feature's own uses (Charm of Camouflage's Disguise Self) has its own
+  row with only the **Free** button. It doesn't count as known, so you can still learn the same spell.
 - **+ Add spell** searches the catalog by list and level or by name; **Custom spell** is the hand form.
 - **Prepared spells:** turn on *Track prepared spells*, tap **P** to prepare. Always-prepared spells don't
   count towards the limit. Show all or prepared only, and sort the list.
@@ -151,6 +165,10 @@ on a narrow one everything scrolls in one column. Menu › Layout forces 1 or 2 
 - Each entry can *give* things (the grant kinds cover senses, resources, defenses, spells, AC, speed, ability
   scores, proficiencies, bonuses, extra damage, actions and more).
 - Proficiencies (armor, weapons, tools, languages and so on) are listed and added here.
+- A hex's own spell or skill is on its row: **Choose** or **Change** opens a pop-up, a tap selects and **Confirm** applies.
+  An Adept or Master spell then stays until your next Long Rest.
+- Charm of Camouflage gives Disguise Self since version 1.3.0. On a character who already has the charm, import the new book
+  data first, then remove the charm and add it again. A hex you add by hand fills a free pick of Charms and Curses.
 
 ### Notes
 Appearance, Personality, Backstory and Session notes.

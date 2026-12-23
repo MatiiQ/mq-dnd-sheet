@@ -39,6 +39,13 @@ describe('validateEntry', () => {
     expect(validateEntry({ ...wizardFixture, spellList: 'spell/bane,spell/hex' })).toEqual([]);
     for (const spellList of ['', 'bane', 'spell/bane, spell/hex']) expect(validateEntry({ ...wizardFixture, spellList })).toHaveLength(1);
   });
+  it('replaces, replaceOn, classCantrip and listOf are checked', () => {
+    expect(validateEntry({ ...wizardFixture, replaces: 'cantrip,spell' })).toEqual([]);
+    expect(validateEntry({ ...wizardFixture, replaces: 'ritual' }).join()).toContain('bad replaces');
+    const f = (ch: object) => validateEntry({ id: 'feat/x', kind: 'feat', name: 'X', src: 'srd', desc: '', cat: 'general', grants: [{ kind: 'choice', id: 'c', name: 'C', pick: 1, ...ch }] }).join();
+    expect(f({ pool: 'spell:lvl=0', replaceOn: 'level', classCantrip: true, listOf: 'feat/magic-initiate' })).toBe('');
+    for (const bad of [{ replaceOn: 'level' }, { classCantrip: true }, { listOf: 'feat/magic-initiate' }]) expect(f({ pool: 'skill:any', ...bad })).toContain('only for spell: pools');
+  });
   it('a class accepts blurb, likes, complexity and a Standard Array permutation, and refuses a bad array', () => {
     const ok = { ...wizardFixture, blurb: 'x', likes: 'y', complexity: 'Low', stdArray: { str: 8, dex: 12, con: 13, int: 15, wis: 14, cha: 10 } };
     expect(validateEntry(ok)).toEqual([]);

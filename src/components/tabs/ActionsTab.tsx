@@ -13,7 +13,7 @@ import { advWord, castSpell, COMBAT_ACTIONS, ECON_LABEL, itemOfSpell, pactLeft, 
 import { patchEntry, removeEntry, saveEntry, useEntryForm, useSheet } from '../../sheet';
 import type { Attack, Character, Die, Econ, Item, Rider, Spell } from '../../types';
 import { afterSummonCast } from '../Companions';
-import { AcTargetSwitch, AddButton, applyCast, AtWillButton, Caret, DieBadge, EffectSwitch, EntryForm, EntryRow, FreeCastButton, ItemCastButtons, Step, TextField } from '../ui';
+import { AcTargetSwitch, AddButton, AtWillButton, Caret, DieBadge, EffectSwitch, EntryForm, EntryRow, FreeCastButton, ItemCastButtons, Step, TextField, useCast } from '../ui';
 
 type Filter = 'all' | 'action' | 'bonus' | 'reaction';
 const FILTERS: [Filter, string][] = [['all', 'All'], ['action', 'Action'], ['bonus', 'Bonus'], ['reaction', 'Reaction']];
@@ -366,7 +366,7 @@ export function ActionsTab() {
       <Section title="Spells · damage">{spells.filter((x) => x.group === 'damage').map(spellRow)}</Section>
       <Section title="Spells · save">{spells.filter((x) => x.group === 'save').map(spellRow)}</Section>
       <Section title="Spells · healing">{spells.filter((x) => x.group === 'healing').map(spellRow)}</Section>
-      <Section title="Other">{[...features, ...c.attacks.filter((a) => a.group !== 'weapon').map(manualRow)]}</Section>
+      <Section title="Other">{[...spells.filter((x) => x.group === 'other').map(spellRow), ...features, ...c.attacks.filter((a) => a.group !== 'weapon').map(manualRow)]}</Section>
       {!fa.isOpen && <AddButton onClick={fa.openAdd}>+ Add attack</AddButton>}
       {fa.isOpen && !fa.editingId && attackForm}
 
@@ -417,6 +417,7 @@ function riderForm(fr: ReturnType<typeof useEntryForm<typeof RIDER_BLANK>>, onSa
 // Spells tab.
 function CastButtons({ sp, effect }: { sp: Spell; effect: boolean }) {
   const { c, update, reveal, setForm } = useSheet();
+  const cast = useCast();
   const link = linkOf('spell', sp.id);
   // A spell that makes a creature or a form: after a cast that happened, the same step as on the Spells tab (R23):
   // its summon step opens under the spell row there, the Companions editor opens in place for a spent scroll (R21),
@@ -430,20 +431,21 @@ function CastButtons({ sp, effect }: { sp: Spell; effect: boolean }) {
   if (effect && !sp.c) return <EffectSwitch link={link} name={sp.name} />;
   if (itemOfSpell(c, sp)) return <><AcTargetSwitch sp={sp} /><ItemCastButtons sp={sp} short onCast={onCast} /></>;
   const lvl = sp.lvl || 0;
-  const first = lvl > 0 && spellUsable(c, sp) ? [lvl, 2, 3, 4, 5, 6, 7, 8, 9].filter((l) => l >= lvl).find((l) => c.slotMax[l] && slotsLeft(c, l) > 0) : undefined;
-  const pact = lvl > 0 && spellUsable(c, sp) && c.pactLvl >= lvl && pactLeft(c) > 0;
+  const slots = lvl > 0 && !sp.noSlot && spellUsable(c, sp);
+  const first = slots ? [lvl, 2, 3, 4, 5, 6, 7, 8, 9].filter((l) => l >= lvl).find((l) => c.slotMax[l] && slotsLeft(c, l) > 0) : undefined;
+  const pact = slots && c.pactLvl >= lvl && pactLeft(c) > 0;
   return <>
     <AcTargetSwitch sp={sp} />
     {freeCastsOf(c, sp.id).map((r) => <FreeCastButton key={r.id} sp={sp} r={r} short onCast={onCast} />)}
     <AtWillButton sp={sp} onCast={onCast} />
     {first !== undefined && (
       <button type="button" className="btn btn-sm toggle-btn" aria-label={'Cast ' + sp.name + ' with a level ' + first + ' slot, ' + slotsLeft(c, first) + ' left'}
-        onClick={() => applyCast(update, castSpell(c, sp, first), first, onCast)}>Cast {ORDINAL[first]}</button>
+        onClick={() => cast(sp, { by: 'slot', lvl: first }, castSpell(c, sp, first), first, onCast)}>Cast {ORDINAL[first]}</button>
     )}
     {/* With no regular slot left, a pact slot (PHB p.45). */}
     {first === undefined && pact && (
       <button type="button" className="btn btn-sm toggle-btn" aria-label={'Cast ' + sp.name + ' with a level ' + c.pactLvl + ' pact slot, ' + pactLeft(c) + ' left'}
-        onClick={() => applyCast(update, castSpell(c, sp, c.pactLvl, 'pact'), c.pactLvl, onCast)}>Cast {ORDINAL[c.pactLvl]} (pact)</button>
+        onClick={() => cast(sp, { by: 'pact' }, castSpell(c, sp, c.pactLvl, 'pact'), c.pactLvl, onCast)}>Cast {ORDINAL[c.pactLvl]} (pact)</button>
     )}
   </>;
 }

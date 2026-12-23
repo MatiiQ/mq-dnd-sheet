@@ -7,7 +7,7 @@ import { withClass } from '../test-fixtures';
 import type { Character } from '../types';
 import { addFromCatalog } from './copy';
 import { mergeCatalog } from './merge';
-import { applyRepick, repickOptions, repicksOf, type Repick } from './repick';
+import { applyRepick, clearHighPicks, highPicks, pickReads, repickOptions, repicksOf, type Repick } from './repick';
 import type { Entry, GrantSpec } from './schema';
 
 const repick = (p: Partial<GrantSpec>): GrantSpec => ({ id: 'g1', kind: 'repick', name: 'Ward', ...p } as GrantSpec);
@@ -103,5 +103,24 @@ describe('a pick changed on the sheet', () => {
       expect(x.castFx).toBeUndefined();
       expect(x.spells.some((s) => s.id === id)).toBe(false);
     }
+  });
+});
+
+describe('a pick above the class’s slots', () => {
+  const lvl = (c: Character, n: number): Character => ({ ...c, classes: c.classes.map((r) => ({ ...r, lvl: n })) });
+  const high = pick(add('ward'), 'spell/arcane-lock');
+  it('pickReads names the class whose slots the pool reads', () => {
+    expect([pickReads(one(high)), pickReads(one(add('boon')))]).toEqual(['wizard', undefined]);
+  });
+  it('highPicks: level 2 or higher, of that class', () => {
+    expect(highPicks(high, 'wizard').map((r) => r.name)).toEqual(['Arcane Lock']);
+    expect([highPicks(high, 'cleric'), highPicks(pick(add('ward'), 'spell/shield'), 'wizard'), highPicks(pick(add('boon'), 'spell/aid'), 'wizard')]).toEqual([[], [], []]);
+  });
+  it('clearHighPicks takes away only a pick above the slots, and opens it', () => {
+    expect(clearHighPicks(high, cat, 'wizard')).toEqual({ c: high, cleared: [] });
+    const { c, cleared } = clearHighPicks(lvl(high, 2), cat, 'wizard');
+    expect(cleared).toEqual([{ spell: 'Arcane Lock', hex: 'ward' }]);
+    expect(c.spells).toEqual([]);
+    expect([one(c).open, 'locked' in c.feats[0], 'pickId' in c.feats[0]]).toEqual([true, false, false]);
   });
 });

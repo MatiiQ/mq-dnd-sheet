@@ -491,7 +491,7 @@ export const pactLeft = (c: Character) => Math.max(0, c.pactMax - c.pactUsed);
 // caller can tell a refused cast from one with no lasting effect (a Ritual of Find Familiar).
 export function castSpell(c: Character, sp: Spell, level: number, pool: 'slot' | 'pact' = 'slot'): Partial<Character> | null {
   // An item's spell never spends a slot or the pact pool: it is cast from the item (castFromItem).
-  if (itemOfSpell(c, sp)) return null;
+  if (sp.noSlot || itemOfSpell(c, sp)) return null;
   if (pool === 'pact') return level === c.pactLvl && level >= (sp.lvl || 0) && pactLeft(c) > 0 ? withHpRise(c, { pactUsed: c.pactUsed + 1, ...castEffects(c, sp, level) }) : null;
   if (!slotsLeft(c, level)) return null;
   return withHpRise(c, { ...setSlotUsed(c, level, c.slotUsed[level] + 1), ...castEffects(c, sp, level) });
@@ -501,7 +501,7 @@ export function castSpell(c: Character, sp: Spell, level: number, pool: 'slot' |
 export const SOUL_DICE: readonly string[] = ['', '1d4', '2d4', '3d6', '4d6', '5d8', '6d8', '7d10', '8d10', '9d12'];
 // The levels a spell can be soul cast at: its own up to the feature's. None at 0 HP, where there is nothing to pay with.
 export function soulLevels(c: Character, sp: Spell): number[] {
-  if (!sp.lvl || itemOfSpell(c, sp) || !spellUsable(c, sp) || c.hp <= 0 || isDead(c)) return [];
+  if (!sp.lvl || sp.noSlot || itemOfSpell(c, sp) || !spellUsable(c, sp) || c.hp <= 0 || isDead(c)) return [];
   const top = Math.min(9, Math.max(0, ...activeGrants(c, 'soulCast').map((g) => num(c, g.val, g))));
   return Array.from({ length: Math.max(0, top - sp.lvl + 1) }, (_, i) => sp.lvl + i);
 }
@@ -520,7 +520,7 @@ export function soulCast(c: Character, sp: Spell, level: number, cost: number): 
 // the sheet doesn't check that the spell is prepared (a Wizard's Ritual Adept needs it only in the spellbook, PHB
 // p.166); the player knows which they may cast. Never an item's spell, which is cast from the item.
 export function castRitual(c: Character, sp: Spell): Partial<Character> | null {
-  if (!sp.ritual || itemOfSpell(c, sp)) return null;
+  if (!sp.ritual || sp.noSlot || itemOfSpell(c, sp)) return null;
   return withHpRise(c, castEffects(c, sp, sp.lvl));
 }
 
@@ -1289,7 +1289,7 @@ const refLink = (r: Ref) => (SOURCE_OF_REF[r.kind] ? linkOf(SOURCE_OF_REF[r.kind
 
 // An entry with no source and this name (trimmed, any case, ’ = '), which a grant can link instead of adding a second.
 export function findUnlinked(c: Character, kind: 'resource' | 'spell' | 'action', name: string): string | null {
-  const list: Entry[] = kind === 'resource' ? c.res : kind === 'spell' ? c.spells : c.attacks;
+  const list: Entry[] = kind === 'resource' ? c.res : kind === 'spell' ? c.spells.filter((x) => !x.noSlot) : c.attacks;
   return list.find((x) => !x.from && normName(x.name) === normName(name))?.id ?? null;
 }
 
@@ -1306,12 +1306,12 @@ export function addGrants(c: Character, from: string, inputs: GrantInput[]): Cha
   const ids = new Map<GrantInput, string>(inputs.map((x) => [x, x.link ?? newId()]));
   const spellInputs = inputs.filter((x) => x.spec.kind === 'spell');
   // casts: a spell spec of the batch by its spec id, then by its catalog spell id, then a spell the character has, by id
-  // or by catalog id.
+  // or by catalog id; never one cast only with its own feature's uses.
   const castsOf = (v: string | undefined): [string | undefined, GrantInput | undefined] => {
     if (!v) return [undefined, undefined];
     const hit = spellInputs.find((x) => x.spec.id === v) ?? spellInputs.find((x) => x.spec.spell === v);
     if (hit) return [ids.get(hit), hit];
-    return [c.spells.find((sp) => sp.id === v || sp.cid === v)?.id, undefined];
+    return [c.spells.find((sp) => !sp.noSlot && (sp.id === v || sp.cid === v))?.id, undefined];
   };
   let out: Character = { ...c };
   const linkTo = <K extends 'res' | 'spells' | 'attacks'>(k: K, id: string) =>
@@ -1357,7 +1357,7 @@ export function addGrants(c: Character, from: string, inputs: GrantInput[]): Cha
       // A leveled spell a class feature gives without preparing it is that class's own, so preparing it counts for the
       // class (PHB p.45).
       const owner = !s.always && sp.lvl > 0 ? featureRow(c, from) : undefined;
-      out.spells = [...out.spells, { ...sp, id, ...(owner ? { cls: owner.id } : {}), ...(s.always ? { always: true } : { prep: false }), ...(s.atWill ? { atWill: true } : {}), ...(castAb ? { castAb } : {}), ...own, ...base, ...common(s) }];
+      out.spells = [...out.spells, { ...sp, id, ...(owner ? { cls: owner.id } : {}), ...(s.always ? { always: true } : { prep: false }), ...(s.atWill ? { atWill: true } : {}), ...(s.noSlot ? { noSlot: true as const } : {}), ...(castAb ? { castAb } : {}), ...own, ...base, ...common(s) }];
     } else if (s.kind === 'action' && input.link) {
       out = linkTo('attacks', id);
     } else {

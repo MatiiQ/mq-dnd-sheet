@@ -5,6 +5,7 @@ import classes from '../data/srd/classes.json';
 import items from '../data/srd/items.json';
 import origins from '../data/srd/origins.json';
 import spells from '../data/srd/spells.json';
+import { choicesOf } from './copy';
 import { validateEntry, type Entry, type BackgroundEntry, type ChoiceSpec, type ClassEntry, type FeatEntry, type FeatureEntry, type GrantSpec, type ItemEntry, type Spec, type SpellEntry } from './schema';
 
 // Every committed SRD data file, read through Vite so no Node types are needed under src/.
@@ -31,6 +32,20 @@ describe('committed SRD data', () => {
     expect(all.filter((e) => e.kind === 'background' && ('abils' in e || 'skills' in e || 'tool' in e)).map((e) => e.id)).toEqual([]);
     expect(all.filter((e) => 'short' in e).map((e) => e.id)).toEqual([]);
   });
+});
+
+it('which SRD classes and features replace a spell on a level', () => {
+  const by = (id: string) => all.find((e) => e.id === id) as ClassEntry;
+  expect(['bard', 'sorcerer', 'warlock'].map((c) => by('class/' + c).replaces)).toEqual(Array(3).fill('cantrip,spell'));
+  expect(['cleric', 'druid'].map((c) => by('class/' + c).replaces)).toEqual(['cantrip', 'cantrip']);
+  expect(['wizard', 'paladin', 'ranger'].map((c) => by('class/' + c).replaces)).toEqual([undefined, undefined, undefined]);
+  const marked = all.flatMap((e) => choicesOf(e).filter((ch) => ch.replaceOn || ch.classCantrip).map((ch) => `${e.id}/${ch.id} ${ch.replaceOn ?? '-'} ${ch.classCantrip ? 'cantrip' : '-'}`)).sort();
+  expect(marked).toEqual([
+    'feat/magic-initiate/cantrips level -', 'feat/magic-initiate/spell1 level -',
+    'feature/bard/college-of-lore/magical-discoveries/md class cantrip',
+    'feature/cleric/divine-order/cantrip - cantrip', 'feature/druid/primal-order/cantrip - cantrip',
+    'feature/paladin/fighting-style/cantrips class -', 'feature/ranger/fighting-style/cantrips class -',
+    'feature/warlock/mystic-arcanum/arc class -']);
 });
 
 describe('SRD spells', () => {

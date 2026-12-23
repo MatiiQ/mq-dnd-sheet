@@ -176,6 +176,29 @@ describe('ChoiceFlow controlled', () => {
   });
 });
 
+describe('ChoiceFlow controlled, a spell pool', () => {
+  const entry = { id: 'feat/two-levels', kind: 'feat', name: 'Two levels', src: 'srd', desc: '', cat: 'general', grants: [
+    { kind: 'choice', id: 's', name: 'Spells', pick: 2, pool: 'spell:list=bard;lvl<=1' }, { id: 'g1', kind: 'spell', name: 'Spells', spell: '$s' }] } as Entry;
+  const tile = (t: string) => [...document.querySelectorAll('.tile-pick')].find((b) => b.querySelector('.tile-title')?.textContent === t)!;
+  it('shows a tab per level; a spell on the sheet can be picked, a held one can’t', () => {
+    const c = { ...blankCharacter(), spells: [{ id: 's1', name: 'Bane', cid: 'spell/bane', lvl: 1, time: '', range: '' }] };
+    function H() {
+      const [a, setA] = useState<FlowAnswers>({});
+      return (
+        <Sheet.Provider value={{ c, update: () => {}, edit: false, form: null, setForm: () => {}, focus: null, reveal: () => {}, markFocusUsed: () => {} }}>
+          <ChoiceFlow entry={entry} cat={cat} at="_/s" held={['spell/sleep']} answers={a} onAnswers={setA} onDone={() => {}} onCancel={() => {}} />
+        </Sheet.Provider>);
+    }
+    mount(<H />);
+    expect([...document.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(['Cantrips', 'Level 1']);
+    expect(tile('Bane').textContent).toContain('On the sheet');
+    tap(tile('Bane'));
+    tap(tile('Sleep'));
+    expect([tile('Bane').getAttribute('aria-pressed'), tile('Sleep').getAttribute('aria-pressed')]).toEqual(['true', 'false']);
+    expect(tile('Sleep').getAttribute('aria-disabled')).toBe('true');
+  });
+});
+
 describe('spellAbilityDefault', () => {
   it('class castAb, else INT, else the first option', () => {
     expect(spellAbilityDefault(['int', 'wis', 'cha'], 'wis')).toBe('wis');

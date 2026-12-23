@@ -7,22 +7,25 @@ import { masterySlots } from './actions';
 import { activeGrants } from './links';
 import { buildChoices, choiceKey, choiceStepReady, choiceSteps, flowNodes, flowReview, type ChoiceOpts, type ChoiceStep, type FlowAnswers } from './catalog/flow';
 import { entriesOf, type Catalog } from './catalog/merge';
+import { applyRepick, clearHighPicks, highPicks, LATER, repicksOf } from './catalog/repick';
 import type { ChoiceSpec, ClassEntry, Entry, FeatureEntry, GrantSpec, SpellEntry } from './catalog/schema';
-import { atLevel } from './catalog/copy';
+import { atLevel, hasFeature, ofProficient } from './catalog/copy';
 import { blankCharacter } from './defaults';
 import { ABILITIES, abilityMod, addGrants, effScore, followMax, isPreparedFor, num, pactFor, SKILLS, slotsFor, spellForRow, valueCtx, LEVEL_KEYS, LIST_KIND, maxHpOf, maxHpRaw, newId, normalize, permanentScore, removalSummary, removeRef, ROW_FIELDS, skillLevel, totalLevel, withoutKeys, type Ref, type RefKind } from './logic';
+import { applyRespells, respellOptions, respellRows, undoRespells, type LevelGives, type RespellAnswers, type RespellRow } from './respell';
 import type { Ability, Character, ClassRow, Die, LevelKey, LevelRecord, LevelSet } from './types';
 
 // { row }: that row (the level-up wizard). { cls }: the row whose clsId is cls, or a new row of that catalog class (the
 // creator names classes this way, never by row id). { name, hd }: the row of that name without clsId, or a new row
 // without catalog data.
 export type ClassPick = { row: string } | { cls: string } | { name: string; hd: Die };
-export type StepKind = 'prereq' | 'hp' | 'profs' | 'feature' | 'subclass' | 'choice' | 'grow' | 'mastery' | 'asi' | 'cantrips' | 'prepare' | 'nocat' | 'swap';
+export type StepKind = 'prereq' | 'hp' | 'profs' | 'feature' | 'subclass' | 'choice' | 'grow' | 'mastery' | 'asi' | 'cantrips' | 'prepare' | 'nocat' | 'swap' | 'respell';
 // key: stable across replays, built only from catalog ids and the class level, never from a generated id:
 // '<kind>:<entry catalog id>@<class level>' ('feature:feature/ranger/deft-explorer@1'), plus '/<choice id>' for a choice
 // step, and fixed names for hp, prereq, profs ('profs/<choice id>'), subclass, asi, cantrips, prepare, mastery.
 // A swap step: 'swap:<entry catalog id>/<choice id>@<class level>'; held: the options known before this level.
 export interface Step { key: string; kind: StepKind; title: string; entry?: Entry; choice?: ChoiceSpec; owed?: number; held?: string[]; onSheet?: string; warn?: string; list?: string; maxLvl?: number; source?: string; from?: string;
+  rows?: RespellRow[];                                                             // rows: a respell step's ('respell@<class level>')
   lists?: string[] }                                                               // lists: the class lists a cantrips or prepare step offers, its own first
 export interface Plan { pick: ClassPick; cls?: ClassEntry; n: number; clsLvl: number; steps: Step[] }
 export interface LevelAnswers {
@@ -35,11 +38,13 @@ export interface LevelAnswers {
   mastery?: string[];
   useTable?: LevelKey[];
   swaps?: Record<string, { out: string; in: string }>;   // swap step key → catalog ids; absent = skipped
+  hexPicks?: Record<string, string>;              // a gained hex's pick: HexPick.key → a spell id, a skill key, or LATER
+  respells?: RespellAnswers;                      // Replace spells: row key → catalog ids; absent = Keep all
 }
 
 // Whether a question of the level is answered. The class pick, "Do it anyway" and useTable are no answers.
 export const hasAnswers = (a: LevelAnswers): boolean => !!a.hp || !!a.sub || !!a.asi || !!a.mastery?.length || Object.values(a.spells).some((x) => x.length > 0)
-  || Object.values(a.flows).some((f) => Object.values(f).some((n) => Object.values(n.picks).some((x) => x.length > 0))) || Object.keys(a.swaps ?? {}).length > 0;
+  || Object.values(a.flows).some((f) => Object.values(f).some((n) => Object.values(n.picks).some((x) => x.length > 0))) || Object.keys(a.swaps ?? {}).length > 0 || Object.keys(a.respells ?? {}).length > 0 || Object.keys(a.hexPicks ?? {}).length > 0;
 
 // The creator's character before its first level: no class, no HP (the blank's 8 would add to level 1).
 export const emptyCharacter = (): Character => ({ ...blankCharacter(), classes: [], levels: [], maxHp: 0, origHp: 0, hp: 0 });
@@ -97,6 +102,16 @@ export function owedPicks(c: Character, cat: Catalog, featureId: string, e: Entr
   const at = e.kind === 'feature' ? { cid: 'feature/' + e.cls + '/' } : { from: 'feature:' + featureId };
   return Math.max(0, num(c, choice.pickAt, at) - heldPicks(c, cat, featureId, choice).length);
 }
+// The feature on the sheet that still owes a hex, as a link, for a hex added by hand: tied to it, the hex counts among its
+// picks and a later level can replace it. For hexes only, because Charms and Curses counts them; undefined with no free pick.
+export function freeHexPick(c: Character, cat: Catalog, e: Entry): string | undefined {
+  if (e.kind !== 'feature' || e.of !== 'hex') return undefined;
+  const f = c.feats.find((x) => {
+    const own = x.cid ? cat.byId.get(x.cid) : undefined;
+    return !!own && choicesOf(own).some((ch) => ch.pickAt && ch.pool?.startsWith('feature:of=hex') && owedPicks(c, cat, x.id, own, ch) > 0);
+  });
+  return f && 'feature:' + f.id;
+}
 // A choice whose pool lists one level per occurrence of the feature (Mystic Arcanum: lvl=6|7|8|9 at 11/13/15/17) is
 // narrowed to this occurrence's level (Mystic Arcanum, PHB p.155).
 function narrowed(e: FeatureEntry, clsLvl: number): FeatureEntry {
@@ -119,14 +134,17 @@ function narrowed(e: FeatureEntry, clsLvl: number): FeatureEntry {
 // subclass (Eldritch Knight), else the grant's name.
 // gained: the features this level adds, which aren't on x yet: the casting grant can be one of theirs (level 3).
 // known: cantrips of the table that the gained feature gives by name (Arcane Trickster's Mage Hand), so not picked.
-interface CastTables { ab?: Ability; cantrips?: string; prepared?: string; maxLvl: number; who: string; list?: string; known?: number }
+// replaces: the kinds of spell a level replaces, read from the catalog and not from the stored grant, which may be old.
+// None from a feature gained on this level: nothing was known from it before.
+interface CastTables { replaces?: string; ab?: Ability; cantrips?: string; prepared?: string; maxLvl: number; who: string; list?: string; known?: number }
 function castTables(x: Character, cls: ClassEntry, r: ClassRow, cat: Catalog, gained: Entry[] = []): CastTables | null {
   const top = (row: number[] | undefined) => (row ? row.reduce((m, n, i) => (n > 0 ? i + 1 : m), 0) : 0);
-  if (cls.castAb && (cls.slots?.length || cls.cantrips || cls.prepared)) return { ab: cls.castAb, cantrips: cls.cantrips, prepared: cls.prepared, maxLvl: top(cls.slots?.[r.lvl - 1]), who: r.name };
+  if (cls.castAb && (cls.slots?.length || cls.cantrips || cls.prepared)) return { ab: cls.castAb, cantrips: cls.cantrips, prepared: cls.prepared, maxLvl: top(cls.slots?.[r.lvl - 1]), who: r.name, replaces: cls.replaces };
   const short = cls.id.split('/')[1];
   const g = activeGrants(x, 'casting').find((y) => x.feats.find((f) => 'feature:' + f.id === y.from)?.cid?.startsWith('feature/' + short + '/'));
   const slotLvl = (y: GrantSpec, at: { from?: string; cid?: string }) => top([y.s1, y.s2, y.s3, y.s4, y.s5].map((v) => (v ? num(x, v, at) : 0)));
-  if (g) return { ab: g.ab as Ability, cantrips: g.cantrips, prepared: g.prepared, maxLvl: slotLvl(g as GrantSpec, g), who: r.sub.trim() || g.name, list: g.list };
+  if (g) return { ab: g.ab as Ability, cantrips: g.cantrips, prepared: g.prepared, maxLvl: slotLvl(g as GrantSpec, g), who: r.sub.trim() || g.name, list: g.list,
+    replaces: (cat.byId.get(x.feats.find((f) => 'feature:' + f.id === g.from)?.cid ?? '') as FeatureEntry | undefined)?.replaces };
   for (const e of gained) {
     const own = ('grants' in e ? e.grants ?? [] : []).filter((y): y is GrantSpec => y.kind !== 'choice'), n = own.find((y) => y.kind === 'casting');
     if (!n) continue;
@@ -134,6 +152,15 @@ function castTables(x: Character, cls: ClassEntry, r: ClassRow, cat: Catalog, ga
     return { ab: n.ab as Ability, cantrips: n.cantrips, prepared: n.prepared, maxLvl: slotLvl(n, { cid: e.id }), who: r.sub.trim() || n.name, list: n.list, known };
   }
   return null;
+}
+// The class lists a row's cantrips or leveled spells come from: its table's own, and those a feature adds for the class; a
+// feature gained at this level counts ("including this level", Magical Secrets, SRD 5.2.1). None for a row that doesn't cast.
+function listsFor(x: Character, cat: Catalog, r: ClassRow, cantrip: boolean, gained: Entry[] = []): string[] {
+  const cls = classEntry(cat, r.clsId), ct = cls && castTables(x, cls, r, cat, gained);
+  if (!ct) return [];
+  const short = cls.id.split('/')[1];
+  const added = [...activeGrants(x, 'lists'), ...gained.flatMap((e) => ('grants' in e ? e.grants ?? [] : [])).filter((g): g is GrantSpec => g.kind === 'lists')].filter((g) => g.target === short);
+  return [...new Set([ct.list ?? short, ...added.filter((g) => !(cantrip && g.lvlOnly)).flatMap((g) => (g.list ?? '').split(','))])];
 }
 // A level table's value at a class level (the table belongs to the class, so its level is the class level).
 const tableAt = (x: Character, t: string | undefined, lvl: number) => { if (!t || lvl < 1) return 0; const v = valueAt(t, { ...valueCtx(x), level: lvl }); return typeof v === 'number' ? v : 0; };
@@ -189,8 +216,9 @@ export function prereqCheck(c: Character, cls: ClassEntry | undefined, cat: Cata
 }
 
 // The steps of the next level of one class. Null at total level 20. With no catalog, or a class missing from
-// it, the plan is the HP and the class level only.
-export function levelPlan(c: Character, pick: ClassPick, cat: Catalog | null, ans?: LevelAnswers): Plan | null {
+// it, the plan is the HP and the class level only. respell: false leaves out the Replace spells step (the creator, which
+// builds from nothing).
+export function levelPlan(c: Character, pick: ClassPick, cat: Catalog | null, ans?: LevelAnswers, opts: { respell?: false } = {}): Plan | null {
   if (totalLevel(c) >= 20) return null;
   const { c: x0, row } = withLevel(c, pick, cat);
   const r0 = x0.classes.find((y) => y.id === row)!;
@@ -270,20 +298,16 @@ export function levelPlan(c: Character, pick: ClassPick, cat: Catalog | null, an
     }
   }
   // Casting: new cantrips and the rise in prepared spells, from the class's tables at its new level.
-  const ct = castTables(x, cls, r, cat, steps.flatMap((s) => (s.kind === 'feature' && !s.onSheet && s.entry ? [s.entry] : [])));
+  const adds = steps.flatMap((s) => (s.kind === 'feature' && !s.onSheet && s.entry ? [s.entry] : []));
+  const ct = castTables(x, cls, r, cat, adds);
+  const maxLvl = cls.pact ? pactFor(x, cat).lvl : ct?.maxLvl ?? 0;
   if (ct) {
     const cantrips = tableAt(x, ct.cantrips, r.lvl) - tableAt(x, ct.cantrips, r.lvl - 1) - (ct.known ?? 0);
     const prepared = tableAt(x, ct.prepared, r.lvl) - tableAt(x, ct.prepared, r.lvl - 1) + (ct.prepared ? freedSpells(x, cat, cls, row, [...steps, ...growing], ans) : 0);
     const list = ct.list ?? short;
-    const maxLvl = cls.pact ? pactFor(x, cat).lvl : ct.maxLvl;
     const source = `From the ${ct.who} table at ${r.name} level ${r.lvl}.`;
-    // Lists another feature adds for this class; a feature gained at this level counts ("including this level",
-    // Magical Secrets, SRD 5.2.1), so the features this level adds are read too.
-    const added = [...activeGrants(x, 'lists'), ...steps.flatMap((s) => (s.kind === 'feature' && !s.onSheet && s.entry && 'grants' in s.entry ? (s.entry.grants ?? []) : []))
-      .filter((g): g is GrantSpec => g.kind === 'lists')].filter((g) => g.target === short);
-    const listsFor = (cantrip: boolean) => [...new Set([list, ...added.filter((g) => !(cantrip && g.lvlOnly)).flatMap((g) => (g.list ?? '').split(','))])];
-    if (cantrips > 0) steps.push({ key: 'cantrips:' + cls.id + '@' + r.lvl, kind: 'cantrips', title: `${ct.who} cantrips: pick ${cantrips}`, owed: cantrips, list, lists: listsFor(true), maxLvl: 0, source });
-    if (prepared > 0) steps.push({ key: 'prepare:' + cls.id + '@' + r.lvl, kind: 'prepare', title: `${ct.who} spells: prepare ${prepared} more`, owed: prepared, list, lists: listsFor(false), maxLvl, source,
+    if (cantrips > 0) steps.push({ key: 'cantrips:' + cls.id + '@' + r.lvl, kind: 'cantrips', title: `${ct.who} cantrips: pick ${cantrips}`, owed: cantrips, list, lists: listsFor(x, cat, r, true, adds), maxLvl: 0, source });
+    if (prepared > 0) steps.push({ key: 'prepare:' + cls.id + '@' + r.lvl, kind: 'prepare', title: `${ct.who} spells: prepare ${prepared} more`, owed: prepared, list, lists: listsFor(x, cat, r, false, adds), maxLvl, source,
       ...(short === 'wizard' ? { warn: 'The whole Wizard list is offered: check your spellbook.' } : {}) });
   }
   steps.push(...growing);
@@ -309,6 +333,13 @@ export function levelPlan(c: Character, pick: ClassPick, cat: Catalog | null, an
     .reduce((t, { g, cid }) => t + num(x, (g as GrantSpec).val, { cid }), 0);
   const slots = masterySlots(x) + gained;
   if (slots > c.mastery.length) steps.push({ key: 'mastery@' + n, kind: 'mastery', title: 'Weapon Mastery', owed: slots - c.mastery.length, held: [...c.mastery] });
+  // Replacing known spells comes last, when every other step is known: after the last step for new cantrips and spells.
+  if (opts.respell !== false) {
+    const ctx = ct?.replaces && r.lvl > 1 ? { row: r, replaces: ct.replaces, who: ct.who, maxLvl, listsOf: (id: string, cantrip: boolean) => { const y = x.classes.find((z) => z.id === id); return y ? listsFor(x, cat, y, cantrip, y === r ? adds : []) : []; } } : null;
+    const rows = respellRows(cat, x, short, levelGives(cat, x, { pick, cls, n, clsLvl: r.lvl, steps }, ans), ctx);
+    const at = steps.reduce((m, s, i) => (s.kind === 'cantrips' || s.kind === 'prepare' ? i + 1 : m), 0) || steps.length;
+    if (rows.length) steps.splice(at, 0, { key: 'respell@' + r.lvl, kind: 'respell', title: 'Replace spells', rows });
+  }
   return { pick, cls, n, clsLvl: r.lvl, steps };
 }
 
@@ -324,7 +355,7 @@ export function stepCharacter(c: Character, plan: Plan, step: Step, answers: Lev
 }
 
 // Whether a step asks the player something (a screen of its own).
-export const asks = (s: Step) => s.kind === 'hp' || s.kind === 'subclass' || s.kind === 'asi' || s.kind === 'cantrips' || s.kind === 'prepare' || s.kind === 'mastery' || s.kind === 'swap'
+export const asks = (s: Step) => s.kind === 'hp' || s.kind === 'subclass' || s.kind === 'asi' || s.kind === 'cantrips' || s.kind === 'prepare' || s.kind === 'mastery' || s.kind === 'swap' || s.kind === 'respell'
   || ((s.kind === 'profs' || s.kind === 'choice' || s.kind === 'grow') && !!s.choice)
   || (s.kind === 'feature' && !s.onSheet && !!s.entry && choicesOf(s.entry).length > 0);
 
@@ -354,43 +385,143 @@ const spellPicker = (s: Step, f: { node: { key: string; entry: Entry }; choice: 
 // Whether two features can offer the same options (invocations, maneuvers): one is known once, whichever feature gave it.
 const optionPicker = (ch: ChoiceSpec) => !!ch.pool?.startsWith('feature:of=');
 
-// The spells and options each step gives under the current answers: granted by what it adds, or picked. A feature already
-// on the sheet adds nothing; a granted spell counts even when it waits for a later level, a repeatable option never does.
-function stepSpells(cat: Catalog, c: Character, plan: Plan, answers: LevelAnswers): { step: Step; id: string; granted: boolean }[] {
-  const out: { step: Step; id: string; granted: boolean }[] = [];
+// The entry a step adds and the answers of its flow: a feature, a choice's or a grown count's wrapper, the feat, or the
+// option a swap brings in, which asks nothing.
+function addedBy(cat: Catalog, plan: Pick<Plan, 'cls'>, s: Step, answers: LevelAnswers): { entry: Entry; flow: FlowAnswers } | undefined {
+  const of = (entry: Entry | undefined, flow: FlowAnswers) => entry && { entry, flow };
+  if (s.kind === 'feature' ? !s.onSheet && s.entry : (s.kind === 'choice' || s.kind === 'grow') && s.choice) return of(stepEntry(plan, s), answers.flows[s.key] ?? {});
+  if (s.kind === 'asi' && answers.asi) return of(cat.byId.get(answers.asi.feat), answers.asi.flow);
+  return s.kind === 'swap' ? of(cat.byId.get(answers.swaps?.[s.key]?.in ?? ''), {}) : undefined;
+}
+// What the level's steps give, for the Replace spells rows. A spell the player adds as a second one ("new") leaves the
+// known one replaceable, unless it is always prepared.
+function levelGives(cat: Catalog, x: Character, plan: Plan, answers: LevelAnswers = { flows: {}, spells: {} }): LevelGives {
+  const given = new Set<string>(), named = new Set<string>();
+  for (const s of plan.steps) {
+    const add = addedBy(cat, plan, s, answers);
+    for (const node of add ? flowNodes(cat, x, add.entry, add.flow) : [])
+      for (const g of resolveChoices(cat, node.entry, node.picks, x).specs) {
+        if (g.kind === 'spell' && g.spell && !g.noSlot && (g.always || add!.flow[node.key]?.links[g.id] !== 'new')) given.add(g.spell);
+        if (g.kind === 'dmgBonus' && g.spell) named.add(g.spell);
+      }
+  }
+  return { given, named };
+}
+
+// A pick of a feature gained on this level (a `repick` grant, the Witch's Adept and Master hexes), asked right after it.
+// key: '<hex catalog id>#<copy>', the copy counted from 1 over the copies on the sheet before the level, then those it adds.
+export interface HexPick { key: string; entry: FeatureEntry; grant: GrantSpec; step: Step }
+// The order applyLevel adds features in, which numbers the copies of one hex.
+const ADD_ORDER: Partial<Record<StepKind, number>> = { feature: 0, choice: 1, grow: 1, swap: 2, asi: 3 };
+// The hexes with a pick that the level's answers bring, in the plan's order. c: the raised character. A repeatable hex
+// counts per copy; one already on the sheet that isn't repeatable is not gained again.
+export function gainedHexes(cat: Catalog, c: Character, plan: Plan, answers: LevelAnswers): HexPick[] {
+  const found = plan.steps.flatMap((step) => {
+    const add = addedBy(cat, plan, step, answers);
+    return (add ? flowNodes(cat, c, add.entry, add.flow) : []).flatMap(({ entry }) => {
+      const grant = 'grants' in entry ? entry.grants?.find((g): g is GrantSpec => g.kind === 'repick') : undefined;
+      return grant && (repeats(entry) || !hasFeature(c, entry)) ? [{ entry: entry as FeatureEntry, grant, step }] : [];
+    });
+  });
+  const seen = new Map<string, number>(), keys = new Map<(typeof found)[number], string>();
+  for (const h of [...found].sort((a, b) => ADD_ORDER[a.step.kind]! - ADD_ORDER[b.step.kind]!)) {
+    const n = (seen.get(h.entry.id) ?? c.feats.filter((f) => f.cid === h.entry.id).length) + 1;
+    seen.set(h.entry.id, n);
+    keys.set(h, `${h.entry.id}#${n}`);
+  }
+  return found.map((h) => ({ key: keys.get(h)!, ...h }));
+}
+// What a gained hex offers: its pool for the raised character, without what the character has from elsewhere. An option
+// this level's swaps take away no longer holds its own pick.
+export function hexOptions(cat: Catalog, c: Character, plan: Plan, answers: LevelAnswers, hex: HexPick): PoolOption[] {
+  let x = c;
+  for (const s of plan.steps) {
+    const a = s.kind === 'swap' ? answers.swaps?.[s.key] : undefined;
+    const gone = a?.out && a.in ? x.feats.find((f) => f.from === 'feature:' + s.onSheet && f.cid === a.out) : undefined;
+    if (gone) x = removeRef(x, { kind: 'feature', id: gone.id });
+  }
+  return poolOptions(cat, x, hex.grant.pool ?? '', {}).filter((o) => !o.taken);
+}
+// Drops the picks of hexes the answers no longer bring.
+export function keepHexPicks(cat: Catalog, c: Character, plan: Plan, answers: LevelAnswers): LevelAnswers {
+  if (!answers.hexPicks) return answers;
+  const keys = new Set(gainedHexes(cat, c, plan, answers).map((h) => h.key)), kept = Object.entries(answers.hexPicks).filter(([k]) => keys.has(k));
+  return kept.length === Object.keys(answers.hexPicks).length ? answers : { ...answers, hexPicks: Object.fromEntries(kept) };
+}
+
+// A skill's id among what the steps give, so it never meets a catalog id; a pool and a flow's held list use the bare key.
+const SKILL = 'skill:';
+const bare = (id: string) => (id.startsWith(SKILL) ? id.slice(SKILL.length) : id);
+interface StepGain { step: Step; id: string; granted: boolean; hex?: HexPick }
+// The spells, options and skills each step gives under the current answers: granted by what it adds, or picked. A feature
+// already on the sheet adds nothing, and neither does a spell cast only with its feature's uses, which is no known spell; a
+// granted spell counts even when it waits for a later level, a repeatable option
+// never does. hex: the pick of a hex the step brings, not of the step itself.
+function stepSpells(cat: Catalog, c: Character, plan: Plan, answers: LevelAnswers): StepGain[] {
+  const out: StepGain[] = [];
   const walk = (step: Step, entry: Entry, flow: FlowAnswers) => {
     for (const node of flowNodes(cat, c, entry, flow)) {
       const picked = choicesOf(node.entry).filter((ch) => choiceActive(node.entry, ch, node.picks) && (spellPicker(step, { node, choice: ch }) || optionPicker(ch))).flatMap((ch) => validPicks(ch, node.picks[ch.id] ?? [])).filter((id) => !repeats(cat.byId.get(id)));
       for (const id of picked) out.push({ step, id, granted: false });
       for (const g of resolveChoices(cat, node.entry, node.picks, c).specs)
-        if (g.kind === 'spell' && g.spell && cat.byId.has(g.spell) && !picked.includes(g.spell)) out.push({ step, id: g.spell, granted: true });
+        if (g.kind === 'spell' && g.spell && !g.noSlot && cat.byId.has(g.spell) && !picked.includes(g.spell)) out.push({ step, id: g.spell, granted: true });
+        else if (g.kind === 'prof' && g.cat === 'skill' && g.target) out.push({ step, id: SKILL + g.target, granted: false });
     }
   };
   for (const s of plan.steps) {
-    if (s.kind === 'feature' ? !s.onSheet && s.entry : (s.kind === 'choice' || s.kind === 'grow') && s.choice) walk(s, stepEntry(plan, s), answers.flows[s.key] ?? {});
-    else if (s.kind === 'asi') { const e = answers.asi && cat.byId.get(answers.asi.feat); if (e) walk(s, e, answers.asi!.flow); }
-    else if (s.kind === 'swap') { const e = cat.byId.get(answers.swaps?.[s.key]?.in ?? ''); if (e) { if (!repeats(e)) out.push({ step: s, id: e.id, granted: false }); walk(s, e, {}); } }
+    const add = addedBy(cat, plan, s, answers);
+    if (add && s.kind === 'swap' && !repeats(add.entry)) out.push({ step: s, id: add.entry.id, granted: false });
+    if (add) walk(s, add.entry, add.flow);
+    else if (s.kind === 'profs' && s.choice?.pool?.startsWith(SKILL)) for (const v of validPicks(s.choice, answers.flows[s.key]?.['']?.picks[s.choice.id] ?? [])) out.push({ step: s, id: SKILL + v, granted: false });
+    else if (s.kind === 'respell') { for (const r of s.rows ?? []) { const a = answers.respells?.[r.key]; if (a?.out && a.in) out.push({ step: s, id: a.in, granted: false }); } }
     else if (s.kind === 'cantrips' || s.kind === 'prepare') {
       const offered = new Set(levelSpellOptions(cat, c, s).map((e) => e.id));
       for (const id of answers.spells[s.key] ?? []) if (offered.has(id)) out.push({ step: s, id, granted: false });
     }
   }
+  for (const hex of answers.hexPicks ? gainedHexes(cat, c, plan, answers) : []) {
+    const v = answers.hexPicks![hex.key];
+    if (v && v !== LATER) out.push({ step: hex.step, id: (hex.grant.pool?.startsWith(SKILL) ? SKILL : '') + v, granted: false, hex });
+  }
   return out;
 }
 // The spells and options the level's other steps give (catalog id → that step's title), so that none is picked twice. above: only
 // those that rank before the picks of the step `key`: every granted spell, then the picks of the steps before it, the
-// cantrips and prepare steps last. Of two steps with the same pick, so, only the lower one asks for another.
+// cantrips and prepare steps after them, the Replace spells step last; a hex's pick never does. Of two steps with the same pick, so, only the lower one asks for another.
 // all: the level's stepSpells, when the caller has them.
 export function takenSpells(cat: Catalog, c: Character, plan: Plan, answers: LevelAnswers, key: string, above = false, all = stepSpells(cat, c, plan, answers)): Map<string, string> {
-  const rank = (s: Step) => plan.steps.indexOf(s) + (s.kind === 'cantrips' || s.kind === 'prepare' ? plan.steps.length : 0);
+  const rank = (s: Step) => plan.steps.indexOf(s) + plan.steps.length * (s.kind === 'respell' ? 2 : s.kind === 'cantrips' || s.kind === 'prepare' ? 1 : 0);
   const own = plan.steps.find((s) => s.key === key), out = new Map<string, string>();
   for (const t of all)
-    if (t.step.key !== key && (!above || t.granted || !own || rank(t.step) < rank(own)) && !out.has(t.id)) out.set(t.id, t.step.title);
+    if (!t.id.startsWith(SKILL) && (t.hex ? !above : t.step.key !== key && (!above || t.granted || !own || rank(t.step) < rank(own))) && !out.has(t.id)) out.set(t.id, t.hex?.entry.name ?? t.step.title);
+  return out;
+}
+// What the level gives apart from one hex's pick (a spell id or a skill key → what gives it). above: only what that hex
+// yields to: every step, and the hexes before it.
+export function hexTaken(cat: Catalog, c: Character, plan: Plan, answers: LevelAnswers, key: string, above = false, all = stepSpells(cat, c, plan, answers)): Map<string, string> {
+  const keys = gainedHexes(cat, c, plan, answers).map((h) => h.key), out = new Map<string, string>();
+  for (const t of all) if ((!t.hex || (t.hex.key !== key && (!above || keys.indexOf(t.hex.key) < keys.indexOf(key)))) && !out.has(bare(t.id))) out.set(bare(t.id), t.hex?.entry.name ?? t.step.title);
+  return out;
+}
+// Whether a gained hex's pick is answered: a pick that fits, Choose later, or nothing on offer.
+function hexReady(cat: Catalog, c: Character, plan: Plan, answers: LevelAnswers, hex: HexPick, all: StepGain[]): { ready: boolean; missing?: string } {
+  const v = answers.hexPicks?.[hex.key], options = hexOptions(cat, c, plan, answers, hex);
+  if (v === LATER || !options.length) return { ready: true };
+  if (!v) return { ready: false, missing: 'Choose one, or Choose later' };
+  return gainedTwice(cat, [v], hexTaken(cat, c, plan, answers, hex.key, true, all)) ?? (options.some((o) => o.value === v) ? { ready: true } : { ready: false, missing: gainName(cat, v) + ' can’t be picked' });
+}
+const gainName = (cat: Catalog, id: string) => cat.byId.get(id)?.name ?? SKILLS.find(([k]) => k === id)?.[1] ?? id;
+// The spells the level gives apart from one Replace spells row: the other steps' and the other rows' (catalog id → the
+// step's or row's title). above: only what that row yields to, so of two rows the lower one asks for another spell.
+export function respellTaken(cat: Catalog, c: Character, plan: Plan, answers: LevelAnswers, rowKey: string, above = false, all?: ReturnType<typeof stepSpells>): Map<string, string> {
+  const step = plan.steps.find((s) => s.kind === 'respell'), rows = step?.rows ?? [];
+  const out = new Map(step ? takenSpells(cat, c, plan, answers, step.key, above, all) : []), at = rows.findIndex((r) => r.key === rowKey);
+  rows.forEach((r, i) => { const a = answers.respells?.[r.key]; if (i !== at && (!above || i < at) && a?.out && a.in && !out.has(a.in)) out.set(a.in, r.title); });
   return out;
 }
 const gainedTwice = (cat: Catalog, ids: string[], above: Map<string, string>) => {
   const id = ids.find((x) => above.has(x));
-  return id === undefined ? undefined : { ready: false, missing: 'Already gained on this level: ' + (cat.byId.get(id)?.name ?? id) };
+  return id === undefined ? undefined : { ready: false, missing: 'Already gained on this level: ' + gainName(cat, id) };
 };
 
 // The weapon kinds a Weapon Mastery step offers (the Weapon Mastery rules, PHB p.91).
@@ -480,6 +611,20 @@ export function levelStepReady(cat: Catalog | null, c: Character, step: Step, an
       if (!o.in.some((x) => x.value === a.in)) return { ready: false, missing: name(a.in) + ' can’t be picked' };
       return { ready: true };
     }
+    case 'respell': {
+      const ans = answers.respells ?? {}, name = (v: string) => cat?.byId.get(v)?.name ?? v;
+      for (const r of step.rows ?? []) {
+        const a = ans[r.key];
+        if (!a?.out || !cat || !plan) continue;
+        const no = (why: string) => ({ ready: false, missing: r.title + ': ' + why });
+        if (!a.in) return no('choose the new spell');
+        const o = respellOptions(cat, c, step.rows!, r, ans);
+        if (!o.out.some((sp) => sp.cid === a.out)) return no(name(a.out) + ' can’t be replaced');
+        if (respellTaken(cat, c, plan, answers, r.key, true, all).has(a.in)) return no('already gained on this level: ' + name(a.in));
+        if (!o.in.some((e) => e.id === a.in)) return no(name(a.in) + ' can’t be picked');
+      }
+      return { ready: true };
+    }
     default: return { ready: true };
   }
 }
@@ -487,15 +632,16 @@ export function levelStepReady(cat: Catalog | null, c: Character, step: Step, an
 // A screen of a level: what the level brings (features), a step of the plan, one step of a ChoiceFlow (the step's own
 // choices in answers.flows[step.key], or the ASI feat's in answers.asi.flow), or the summary. held: the options a flow
 // screen strikes through: those known before the level, and the spells its other steps give.
-export type LevelScreenSpec = ({ kind: 'features' } | { kind: 'step'; step: Step } | { kind: 'flow'; step: Step; entry: Entry; flow: ChoiceStep; at: string; store: 'flows' | 'asi'; held?: string[] } | { kind: 'summary' })
+export type LevelScreenSpec = ({ kind: 'features' } | { kind: 'step'; step: Step } | { kind: 'flow'; step: Step; entry: Entry; flow: ChoiceStep; at: string; store: 'flows' | 'asi'; held?: string[] } | { kind: 'hex'; hex: HexPick } | { kind: 'summary' })
   & { key: string; title: string; ready: boolean; missing?: string };
 
 const flowTitle = (f: ChoiceStep) => (f.kind === 'choice' ? f.choice.name : f.kind === 'equip' ? 'Starting equipment' : 'Already counted');
 
 // The level's screens, in order: features, each asking step (a ChoiceFlow step is one screen per flow step), then the
 // summary when asked. c: the character with the level already raised (withLevel). skip: steps answered elsewhere;
-// review: false leaves out the "Already counted" and link questions (links are linked, the creator).
-export function levelScreens(c: Character, plan: Plan, cat: Catalog | null, answers: LevelAnswers, opts: { skip?: (s: Step) => boolean; summary?: boolean; review?: boolean } = {}): LevelScreenSpec[] {
+// review: false leaves out the "Already counted" and link questions (links are linked, the creator). hexes: a screen for the
+// pick of each gained hex, after the screens of the step that brings it (the creator asks them after its last level).
+export function levelScreens(c: Character, plan: Plan, cat: Catalog | null, answers: LevelAnswers, opts: { skip?: (s: Step) => boolean; summary?: boolean; review?: boolean; hexes?: true } = {}): LevelScreenSpec[] {
   const review = opts.review ?? true;
   const prereq = plan.steps.find((s) => s.kind === 'prereq');
   const gate = prereq?.warn && !answers.anyway ? prereq.warn : undefined;
@@ -514,25 +660,42 @@ export function levelScreens(c: Character, plan: Plan, cat: Catalog | null, answ
         own = { ...o, held: [...(o.held ?? []), ...taken.filter((id) => above.has(id) || !mine.includes(id))] };
         twice = gainedTwice(cat!, mine, above);
       }
+      // A skill a hex picked is struck through too, but stays countable here: the hex yields. Skills that two other steps
+      // give are not compared.
+      if (f.kind === 'choice' && /^(skill|prof):/.test(f.choice.pool ?? '') && !ofProficient(f.choice.pool)) {
+        const hexSkills = all.flatMap((t) => (t.hex && t.id.startsWith(SKILL) ? [bare(t.id)] : [])), mine = f.node.picks[f.choice.id] ?? [];
+        if (hexSkills.length) { held = [...(o.held ?? []), ...hexSkills]; own = { ...o, held: [...(o.held ?? []), ...hexSkills.filter((x) => !mine.includes(x))] }; }
+      }
       out.push({ kind: 'flow', step, entry, flow: f, at, store, key: step.key + '/' + at, title: flowTitle(f), ...(held ? { held } : {}), ...(twice ?? choiceStepReady(cat!, sc, f, fa, own)) });
     }
   };
-  for (let s of plan.steps.filter((x) => asks(x) && !opts.skip?.(x))) {
-    if (s.kind === 'hp' || s.kind === 'subclass' || s.kind === 'asi' || s.kind === 'cantrips' || s.kind === 'prepare' || s.kind === 'mastery' || s.kind === 'swap') {
+  const hexes = cat && opts.hexes ? gainedHexes(cat, c, plan, answers) : [];
+  const stepScreens = (s: Step) => {
+    if (s.kind === 'hp' || s.kind === 'subclass' || s.kind === 'asi' || s.kind === 'cantrips' || s.kind === 'prepare' || s.kind === 'mastery' || s.kind === 'swap' || s.kind === 'respell') {
       out.push({ kind: 'step', step: s, key: s.key, title: s.title, ...levelStepReady(cat, c, s, answers, plan, all) });
       const feat = s.kind === 'asi' && cat && answers.asi ? cat.byId.get(answers.asi.feat) : undefined;
       if (feat) flows(s, feat, answers.asi!.flow, { noCounts: !review, noLinks: !review }, 'asi');
-      continue;
+      return;
     }
-    if (!cat) continue;
+    if (!cat) return;
     // The swap's new option is struck through in the new-pick list of the same feature and choice.
     const sw = swapIn(s, answers);
     if (sw && s.held && !s.held.includes(sw)) s = { ...s, held: [...s.held, sw] };
     const o: ChoiceOpts = { noCounts: !review, noLinks: !review, ...(s.held ? { held: s.held } : {}), ...(s.choice && s.owed !== undefined ? { pick: { [s.choice.id]: s.owed } } : {}) };
     flows(s, stepEntry(plan, s), answers.flows[s.key] ?? {}, o, 'flows');
+  };
+  for (const s of plan.steps) {
+    if (asks(s) && !opts.skip?.(s)) stepScreens(s);
+    for (const hex of hexes) if (hex.step === s) out.push({ kind: 'hex', hex, key: `repick:${hex.key}@${plan.clsLvl}`, title: hex.entry.name, ...hexReady(cat!, c, plan, answers, hex, all) });
   }
   if (opts.summary) out.push({ kind: 'summary', key: 'summary', title: 'Summary', ready: true });
   return out;
+}
+
+// Why Finish is refused: the first screen before the Summary that isn't ready, by its title.
+export function finishBlock(screens: LevelScreenSpec[]): string | undefined {
+  const s = screens.find((x) => !x.ready);
+  return s && s.title + ': ' + (s.missing ?? 'not answered');
 }
 
 // Equal as stored: an absent optional value is written '' (levelSet), so undefined and '' match.
@@ -564,7 +727,7 @@ export function applyLevel(c: Character, plan: Plan, ans: LevelAnswers, cat: Cat
   const bo = opts.noLinks ? { noLinks: true } : {};
   if (plan.steps.some((s) => s.kind === 'prereq' && s.warn) && !ans.anyway) throw new Error('Multiclass prerequisite not met');
   const { c: raised, row } = withLevel(c, plan.pick, cat);
-  let x = raised;
+  let x = raised, respells: LevelRecord['respells'];
   const picks: Record<string, string[]> = {};
   const cls = plan.cls;
   const first = c.classes.length === 0;
@@ -686,6 +849,14 @@ export function applyLevel(c: Character, plan: Plan, ans: LevelAnswers, cat: Cat
       }
       if (done.length) picks[s.key] = done;
     }
+    const rows = plan.steps.find((s) => s.kind === 'respell')?.rows;
+    if (rows && ans.respells) { const r = applyRespells(x, cat, rows, ans.respells); x = r.c; if (r.done.length) respells = r.done; }
+    // The picks of the gained hexes, last: the features of one catalog id that the level added, in sheet order, are its copies.
+    for (const hex of ans.hexPicks ? gainedHexes(cat, raised, plan, ans) : []) {
+      const v = ans.hexPicks![hex.key], f = x.feats.filter((y) => y.cid === hex.entry.id && !c.feats.some((z) => z.id === y.id))[Number(hex.key.split('#')[1]) - 1 - c.feats.filter((y) => y.cid === hex.entry.id).length];
+      const r = v && v !== LATER && f ? repicksOf(x).find((y) => y.featureId === f.id) : undefined;
+      if (r) x = applyRepick(x, cat, r, v);
+    }
   }
   // HP last, with the final CON (PHB p.42). Level 1 of the first class is the die's maximum; a new character starts at
   // full HP. Otherwise current HP rises by the change in the unfloored maximum, and only when above 0: a level never
@@ -699,7 +870,7 @@ export function applyLevel(c: Character, plan: Plan, ans: LevelAnswers, cat: Cat
   x = { ...x, res: followMax(c, x) };
   const before = refsOf(c);
   const added = [...refsOf(x)].filter((ref) => !before.has(ref));
-  const rec: LevelRecord = { n: totalLevel(x), cls: row, hp, added, picks, set: levelSet(c, x) };
+  const rec: LevelRecord = { n: totalLevel(x), cls: row, hp, added, picks, set: levelSet(c, x), ...(respells ? { respells } : {}) };
   return { c: normalize({ ...x, levels: [...x.levels, rec] }), kept };
 }
 
@@ -730,6 +901,14 @@ function swapsOf(rec: LevelRecord) {
   return Object.entries(rec.picks).filter(([k, v]) => k.startsWith('swap:') && v.length === 3)
     .map(([k, [old, , oldId]]) => ({ owner: k.slice(5, k.lastIndexOf('/')), old, oldId }));
 }
+// Whether undoing the last level reads the catalog: to restore an option or a spell it replaced. A spell that had only
+// lost its link is linked again without it. Also to check a hex's pick against the slots the class has after the undo.
+export function undoNeedsCatalog(c: Character): boolean {
+  const rec = undoable(c);
+  if (!rec) return false;
+  const cls = c.classes.find((r) => r.id === rec.cls)?.clsId.split('/')[1] ?? '';
+  return swapsOf(rec).length > 0 || !!rec.respells?.some((r) => !r.linked) || highPicks(c, cls).some((r) => !rec.added.includes('feature:' + r.featureId));
+}
 function canRestore(c: Character, cat: Catalog | null, sw: { owner: string; old: string }): { entry: Entry } | { lost: string } {
   const e = cat?.byId.get(sw.old);
   const name = e?.name ?? titled(sw.old.split('/').at(-1) ?? sw.old);
@@ -741,9 +920,9 @@ function canRestore(c: Character, cat: Catalog | null, sw: { owner: string; old:
 }
 
 // What undoing the last level removes (the entries it added that are still there, and what goes with them) and the
-// fields it changed that were edited since (left as they are). lost: options a swap replaced that can't come back.
-// Null when nothing can be undone.
-export function undoPreview(c: Character, cat: Catalog | null = null): { summary: { goes: string[]; keep: string[] }; unrestored: LevelKey[]; lost: string[] } | null {
+// fields it changed that were edited since (left as they are). lost: options a swap replaced, and spells, that can't come back. notes: a hex
+// that comes back without its pick, and picks the class's slots no longer reach. Null when nothing can be undone.
+export function undoPreview(c: Character, cat: Catalog | null = null): { summary: { goes: string[]; keep: string[] }; unrestored: LevelKey[]; lost: string[]; notes: string[] } | null {
   const rec = undoable(c);
   if (!rec) return null;
   const goes: string[] = [], keep: string[] = [];
@@ -756,17 +935,21 @@ export function undoPreview(c: Character, cat: Catalog | null = null): { summary
     keep.push(...sum.keep);
     x = removeRef(x, r);
   }
-  const lost = swapsOf(rec).map((sw) => canRestore(x, cat, sw)).flatMap((r) => ('lost' in r ? [r.lost] : []));
-  return { summary: { goes: [...new Set(goes)], keep: [...new Set(keep)] }, unrestored: rec.set.filter((e) => !same(fieldOf(c, e.key), e.now)).map((e) => e.key), lost };
+  const { lost, notes } = undone(c, rec, cat);
+  return { summary: { goes: [...new Set(goes)], keep: [...new Set(keep)] }, unrestored: rec.set.filter((e) => !same(fieldOf(c, e.key), e.now)).map((e) => e.key), lost, notes };
 }
 
 // Takes the last level back: removes what it added (an entry already gone is skipped), restores each field
 // still holding the level's value, takes off its HP, lowers the class level (a row at 0 goes, and spells tied to it
 // lose the tie), clamps each Hit Dice pool (so the level's die comes back unspent when gained again), drops its
-// Weapon Mastery picks, restores the options its swaps replaced (canRestore; with no catalog none), and pops the record.
+// Weapon Mastery picks, restores the options its swaps replaced (canRestore; with no catalog none) and the spells it replaced, clears hex picks the
+// class's slots no longer reach, and pops the record.
 export function undoLevel(c: Character, cat: Catalog | null = null): Character {
   const rec = undoable(c);
-  if (!rec) return c;
+  return rec ? undone(c, rec, cat).c : c;
+}
+function undone(c: Character, rec: LevelRecord, cat: Catalog | null): { c: Character; lost: string[]; notes: string[] } {
+  const lost: string[] = [], notes: string[] = [];
   let x = c;
   for (const r of rec.added.map(toRef)) if (entryOf(x, r)) x = removeRef(x, r);
   for (const e of rec.set) if (same(fieldOf(x, e.key), e.now)) x = writeField(x, e.key, e.was);
@@ -781,13 +964,26 @@ export function undoLevel(c: Character, cat: Catalog | null = null): Character {
   // The replaced options come back with their old entry id and source, so the level that first added one still removes it.
   for (const sw of swapsOf(rec)) {
     const r = canRestore(x, cat, sw);
-    if ('entry' in r) try { x = addFromCatalog(x, cat!, r.entry, { ...buildChoices(cat!, x, r.entry, {}, {}, { noLinks: true }), from: 'feature:' + sw.owner }, sw.oldId); } catch { /* lost, as the preview says */ }
+    if ('lost' in r) { lost.push(r.lost); continue; }
+    try { x = addFromCatalog(x, cat!, r.entry, { ...buildChoices(cat!, x, r.entry, {}, {}, { noLinks: true }), from: 'feature:' + sw.owner }, sw.oldId); } catch { continue; }
+    // The history holds no hex pick, so whether it had one isn't known.
+    if ('grants' in r.entry && r.entry.grants?.some((g) => g.kind === 'repick')) notes.push(r.entry.name + ' comes back without its pick: choose it again');
   }
+  const spells = undoRespells(x, cat, rec.respells ?? []);
+  x = spells.c;
+  lost.push(...spells.lost);
+  // The class has fewer slots now: a hex's pick above them goes, whether made on the sheet, in the level-up or the creator.
+  const cls = row?.clsId.split('/')[1] ?? '';
+  if (cat) {
+    const high = clearHighPicks(x, cat, cls);
+    x = high.c;
+    notes.push(...high.cleared.map((h) => `${h.spell} goes: too high for ${h.hex} now. Choose another`));
+  } else notes.push(...highPicks(x, cls).map((r) => `${x.feats.find((f) => f.id === r.featureId)!.name}’s pick wasn’t checked: the rules couldn’t be loaded`));
   // Current HP falls by the drop in the unfloored maximum, taken now; it stays above 0 when it was (normalize clamps).
   const drop = maxHpRaw(c) - maxHpRaw(x);
   const hp = c.hp > 0 ? Math.max(1, c.hp - drop) : c.hp;
   const pool = (d: Die) => x.classes.filter((r) => r.hd === d).reduce((t, r) => t + r.lvl, 0);
   const hdUsed = Object.fromEntries(Object.entries(x.hdUsed).map(([d, n]) => [d, Math.min(n ?? 0, pool(Number(d) as Die))]).filter(([d, n]) => n || pool(Number(d) as Die)));
   const gone = rec.picks['mastery'] ?? [];
-  return normalize({ ...x, res: followMax(c, x), hp, hdUsed, mastery: x.mastery.filter((k) => !gone.includes(k)), levels: x.levels.slice(0, -1) });
+  return { c: normalize({ ...x, res: followMax(c, x), hp, hdUsed, mastery: x.mastery.filter((k) => !gone.includes(k)), levels: x.levels.slice(0, -1) }), lost, notes };
 }

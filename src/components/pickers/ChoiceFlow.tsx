@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { blocksPick, canDouble, choicesOf, equipText, freeText, livePicks, optDesc, optionGroups, poolOptions, validPicks, type AddChoices, type PoolOption } from '../../catalog/copy';
 import { buildChoices, choiceKey, choiceNeed, choiceStepReady, choiceSteps, EMPTY, flowNodes, flowReview, spellAbilityDefault, togglePick, type ChoiceOpts, type CountItem, type FlowAnswers, type FlowNode, type LinkItem, type NodeAnswers } from '../../catalog/flow';
 import type { Catalog } from '../../catalog/merge';
-import type { ChoiceSpec, Entry } from '../../catalog/schema';
+import type { ChoiceSpec, Entry, SpellEntry } from '../../catalog/schema';
 import { abilityName, normName } from '../../logic';
 import type { Ability, Character } from '../../types';
 import { useSheet } from '../../sheet';
 import { LinkOrAdd } from '../GrantEditor';
+import { SpellTabs } from '../SpellTabs';
 import { ChoiceTile, firstSentence, SrcTag } from '../ui';
 
 // Where the flow stood when it handed its answers on: given back as `initial`, it starts there again (Back from the item
@@ -256,6 +257,12 @@ function ControlledStep({ entry, cat, preset, held, pick, at, answers = {}, onAn
             onChange={(e) => { const next = Array.from({ length: choice.pick }, (_, j) => cur[j] ?? ''); next[i] = e.target.value; setNode(node.key, (n) => withPicks(n, node, choice, next)); }} />
         ))}
       </div>
+    );
+  } else if (choice.pool?.startsWith('spell:')) {
+    const all = poolOptions(cat, c, choice.pool, node.picks, node.adding);
+    list = all.length === 0 ? <span className="muted">No option qualifies.</span> : (
+      <SpellTabs key={at} cat={cat} chosen={cur} onToggle={(id) => toggle(id, all.find((o) => o.value === id))}
+        items={all.map((o) => { const isHeld = blocksPick(o.value, { held, option: o }); return { entry: o.entry as SpellEntry, held: isHeld, ...(o.taken && !isHeld ? { note: 'On the sheet' } : {}) }; })} />
     );
   } else if (choice.pool) {
     const all = poolOptions(cat, c, choice.pool, node.picks, node.adding);

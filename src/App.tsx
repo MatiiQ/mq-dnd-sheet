@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Abilities } from './components/Abilities';
+import { CastMessage } from './components/CastMessage';
 import { Conditions } from './components/Conditions';
 import { Defenses } from './components/Defenses';
 import { EditDetails } from './components/EditDetails';
@@ -53,7 +54,7 @@ export default function App() {
       )}
       {draftAsk.draft && (
         <div role="status" className="notice notice-blue row wrap gap-8">
-          <span className="grow">Continue creating {draftAsk.draft.answers.details?.name || 'a character'}{stageName(draftAsk.draft.step) ? ' (' + stageName(draftAsk.draft.step) + ')' : ''}?</span>
+          <span className="grow">Continue creating {draftAsk.draft.answers.details?.name || 'a character'}{draftAsk.draft.step !== 'summary' && stageName(draftAsk.draft.step) ? ' (' + stageName(draftAsk.draft.step) + ')' : ''}?</span>
           <button type="button" className="btn" onClick={() => { setCreating({ from: draftAsk.draft! }); setDraftAsk({ draft: null }); }}>Continue</button>
           <button type="button" className="btn" onClick={() => { clearDraft(); setDraftAsk({ draft: null }); }}>Discard</button>
         </div>
@@ -111,6 +112,9 @@ function SheetApp({ store, draftUi, onCharacters, initialEdit = false, onEditSho
   // The row a shortcut opens (reveal). UI state only, never saved.
   const [focus, setFocus] = useState<Focus | null>(null);
   const wide = useWide();
+  // The last cast's message. UI state only, never saved.
+  const [said, setSaid] = useState<{ text: string; n: number } | null>(null);
+  const say = (text: string) => setSaid((m) => ({ text, n: (m?.n ?? 0) + 1 }));
 
   // A summon step a reveal asked for, set once its tab change has closed the old tab's forms (R23).
   const pendingForm = useRef<FormState>(null);
@@ -144,6 +148,7 @@ function SheetApp({ store, draftUi, onCharacters, initialEdit = false, onEditSho
     setUndoAsk(false);
     setRestAsk(null);
     setFocus(null);
+    setSaid(null);
     if (!keepMenu) { setMenuOpen(false); setActiveSec('sec-hp'); }
   };
   const runRest = (event: RestEvent, rolls?: Record<string, number>) => {
@@ -181,7 +186,7 @@ function SheetApp({ store, draftUi, onCharacters, initialEdit = false, onEditSho
   const tabTitle = TABS.find(([t]) => t === c.tab)![1];
 
   return (
-    <Sheet.Provider value={{ c, update, edit, form, setForm, focus, reveal, markFocusUsed }}>
+    <Sheet.Provider value={{ c, update, edit, form, setForm, focus, reveal, markFocusUsed, say }}>
       {wizard === 'levelup' && <LevelUpWizard c={c} onApply={(next) => { update(() => next); setWizard(null); }} onClose={() => setWizard(null)} />}
       <div className={'sheet' + (wide ? ' wide' : '')}>
         <TopBar store={store} activeSec={activeSec} setActiveSec={setActiveSec} menuOpen={menuOpen} setMenuOpen={setMenuOpen}
@@ -221,6 +226,7 @@ function SheetApp({ store, draftUi, onCharacters, initialEdit = false, onEditSho
           </div>
         </div>
       </div>
+      <CastMessage msg={said} onDone={() => setSaid(null)} />
     </Sheet.Provider>
   );
 }

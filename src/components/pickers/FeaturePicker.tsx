@@ -4,6 +4,7 @@ import { classIdOf, featureCandidates, matchId, subclassIdOf, type FeatureType }
 import { entriesOf, type Catalog } from '../../catalog/merge';
 import type { Entry, FeatEntry } from '../../catalog/schema';
 import { useCatalog } from '../../catalog/useCatalog';
+import { freeHexPick } from '../../levelup';
 import { useSheet } from '../../sheet';
 import type { Character } from '../../types';
 import { ChoiceFlow } from './ChoiceFlow';
@@ -23,7 +24,9 @@ export function FeaturePicker({ onClose, onCustom }: { onClose: () => void; onCu
     <PickerFrame title="Add a feature or trait" state={state} msg={pf.msg} onClose={onClose}>
       {(full) => { const cat = visibleCatalog(full, c); return <>
         {pf.flow && <ChoiceFlow entry={pf.flow.entry} cat={cat} onCancel={pf.cancel} onDone={(ans) => {
-          const r = pf.finish(cat, ans);
+          // A hex fills a free pick of Charms and Curses, which counts them; nothing else is tied to a feature by hand.
+          const from = freeHexPick(c, cat, pf.flow!.entry);
+          const r = pf.finish(cat, from ? { ...ans, from } : ans);
           if (!r) return;
           const added = firstNew(r.before.feats, r.next.feats);
           onClose();

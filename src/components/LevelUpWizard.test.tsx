@@ -7,9 +7,10 @@ import type { ClassEntry, Entry, FeatureEntry } from '../catalog/schema';
 import { blankCharacter } from '../defaults';
 import { btn as button, label, later, mount, tap, type, unmount } from '../test-dom';
 import { withClass, withClasses } from '../test-fixtures';
-import type { Character } from '../types';
+import type { Character, Respell } from '../types';
 import { applyLevel, emptyCharacter, levelPlan, levelScreens, withLevel, type LevelAnswers, type LevelScreenSpec, type Step } from '../levelup';
 import { addFromCatalog } from '../catalog/copy';
+import { applyRepick, repicksOf } from '../catalog/repick';
 import type { CatalogState } from '../catalog/useCatalog';
 
 // The undo prompt loads the catalog itself, only after a swap level: `active` is recorded, the state is the test's.
@@ -21,6 +22,7 @@ vi.mock('../levelup', async (real) => {
   const m = await real<typeof import('../levelup')>();
   return { ...m, applyLevel: (...a: Parameters<typeof m.applyLevel>) => { if (boom.on) throw new Error('Boom'); return m.applyLevel(...a); } };
 });
+import { HexScreen } from './HexScreen';
 import { ClassScreen, LevelScreen, LevelUpWizard, UndoLevelPrompt } from './LevelUpWizard';
 
 const cls = (name: string, hd: 6 | 8 | 10 | 12): ClassEntry => ({ id: 'class/' + name.toLowerCase(), kind: 'class', name, src: 'srd', desc: '', hd, saves: 'str,dex',
@@ -289,7 +291,7 @@ describe('the level-up bar', () => {
 
 describe('SpellScreen', () => {
   const spell = (n: string, lvl: number, classes = 'cleric'): Entry => ({ id: 'spell/' + n, kind: 'spell', name: n, src: 'srd', desc: '', lvl, school: 'Evocation', time: 'Action', range: 'Self', classes } as Entry);
-  const scat = mergeCatalog([...entries, spell('light', 0), spell('bless', 1), spell('cure', 1), spell('verse', 1, 'bard')], null);
+  const scat = mergeCatalog([...entries, spell('light', 0), spell('bless', 1), spell('cure', 1), spell('verse', 1, 'bard'), spell('aid', 2)], null);
   const show = (kind: 'cantrips' | 'prepare', over: Partial<Step> = {}, spells: Record<string, string[]> = {}) => {
     const c = withClass({ ...blankCharacter(), maxHp: 10, hp: 10 }, { name: 'Ranger', clsId: 'class/ranger', hd: 10, lvl: 1 }), plan = levelPlan(c, { row: c.classes[0].id }, scat, { flows: {}, spells: {} })!;
     const step: Step = { key: kind + ':x', kind, title: 'Cleric ' + kind, owed: 2, list: 'cleric', maxLvl: kind === 'cantrips' ? 0 : 1, source: 'From the Cleric table at Cleric level 1.', ...over };
@@ -300,13 +302,17 @@ describe('SpellScreen', () => {
     }
     mount(<H />);
   };
-  const heads = () => [...document.querySelectorAll('h4.block-title')].map((h) => h.textContent);
-  it('shows the source line and level headings with the chosen count; tiles start with their level', () => {
+  const tabs = () => [...document.querySelectorAll('[role="tab"]')].map((h) => h.textContent);
+  it('shows the source line, and a tab per level with the chosen count; tiles start with their level', () => {
     show('prepare');
     expect(document.body.textContent).toContain('From the Cleric table at Cleric level 1.');
-    expect(heads()).toEqual(['Level 1 spells']);
+    expect(tabs()).toEqual([]);
+    unmount();
+    show('prepare', { maxLvl: 2 });
+    expect(tabs()).toEqual(['Level 1', 'Level 2']);
+    tap(document.querySelector('[role="tab"]'));
     tap([...document.querySelectorAll('.tile-pick')].find((b) => b.textContent?.startsWith('bless'))!);
-    expect(heads()).toEqual(['Level 1 spells · 1 chosen']);
+    expect(tabs()).toEqual(['Level 1 · 1 ✓', 'Level 2']);
     expect([...document.querySelectorAll('.tile-pick .small')][0].textContent!.startsWith('Level 1')).toBe(true);
   });
   it('a spell another step of the level gives is struck through and can’t be tapped in, only out', () => {
@@ -334,9 +340,9 @@ describe('SpellScreen', () => {
     tap(chosen());
     expect(chosen().getAttribute('aria-pressed')).toBe('false');
   });
-  it('cantrips read Cantrips and Cantrip', () => {
+  it('cantrips have no tab and read Cantrip', () => {
     show('cantrips');
-    expect(heads()).toEqual(['Cantrips']);
+    expect(tabs()).toEqual([]);
     expect([...document.querySelectorAll('.tile-pick .small')][0].textContent!.startsWith('Cantrip')).toBe(true);
   });
   const tile = (n: string) => [...document.querySelectorAll('.tile-pick')].find((b) => b.textContent?.startsWith(n));
@@ -381,6 +387,7 @@ describe('a Bard 9 → 10 picks a Cleric spell (SRD 5.2.1 Magical Secrets)', () 
       const sel = document.querySelector('[aria-label="Spell list"]') as HTMLSelectElement | null;
       if (sel) {
         act(() => { sel.value = 'cleric'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+        tap([...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent?.startsWith('Level 2')));
         tap(tiles().find((b) => b.textContent?.startsWith('Spiritual Weapon')));
       } else if (document.body.textContent?.includes(' chosen.')) {
         for (const t of tiles()) if (button('Next')?.getAttribute('aria-disabled') === 'true' && t.getAttribute('aria-pressed') !== 'true') tap(t);
@@ -459,7 +466,7 @@ describe('swap a known option (the wizard)', () => {
     const onConfirm = vi.fn();
     mount(<UndoLevelPrompt c={c} onConfirm={onConfirm} onCancel={() => {}} />);
     expect(button('Undo the level')!.getAttribute('aria-disabled')).toBe('true');
-    expect(document.body.textContent).toContain('Loading the catalog');
+    expect(document.body.textContent).toContain('Loading the rules…');
     tap(button('Undo the level'));
     expect(onConfirm).not.toHaveBeenCalled();
     unmount();
@@ -477,6 +484,22 @@ describe('swap a known option (the wizard)', () => {
     tap(button('Undo the level'));
     expect(onConfirm).toHaveBeenCalledWith(null);
   });
+  it('undo prompt: a level that replaced a spell waits for the catalog, one that only unlinked a spell doesn’t', () => {
+    const base = withClass({ ...blankCharacter(), maxHp: 10, hp: 10 }, { name: 'Ranger', clsId: 'class/ranger', hd: 10, lvl: 2 });
+    const after = (r: Partial<Respell>): Character => ({ ...base, levels: [{ base: true, n: 1, cls: 'c1', added: [], picks: {}, set: [] }, { n: 2, cls: 'c1', hp: { mode: 'fixed', val: 6, gain: 6 }, added: [], picks: {}, set: [], respells: [{ old: 'spell/sleep', new: 'spell/fear', oldId: 's1', ...r }] }] });
+    loadState.current = { status: 'loading' } satisfies CatalogState;
+    mount(<UndoLevelPrompt c={after({})} onConfirm={() => {}} onCancel={() => {}} />);
+    expect(button('Undo the level')!.getAttribute('aria-disabled')).toBe('true');
+    unmount();
+    loadState.current = { status: 'error', retry: () => {} } satisfies CatalogState;
+    mount(<UndoLevelPrompt c={after({})} onConfirm={() => {}} onCancel={() => {}} />);
+    expect(document.body.textContent).toContain('Sleep can’t be restored');
+    unmount();
+    loadState.asked = [];
+    mount(<UndoLevelPrompt c={after({ linked: true })} onConfirm={() => {}} onCancel={() => {}} />);
+    expect(loadState.asked).not.toContain(true);
+    expect(button('Undo the level')!.getAttribute('aria-disabled')).toBeNull();
+  });
   it('undo prompt without a swap never loads the catalog', () => {
     loadState.asked = [];
     const c = withClass({ ...blankCharacter(), maxHp: 10, hp: 10 }, { name: 'Ranger', clsId: 'class/ranger', hd: 10, lvl: 1 });
@@ -484,6 +507,102 @@ describe('swap a known option (the wizard)', () => {
     const onConfirm = vi.fn();
     mount(<UndoLevelPrompt c={applyLevel(c, levelPlan(c, { row: c.classes[0].id }, cat, ans)!, ans, cat).c} onConfirm={onConfirm} onCancel={() => {}} />);
     expect(loadState.asked.every((a) => !a)).toBe(true);
+    tap(button('Undo the level'));
+    expect(onConfirm).toHaveBeenCalledWith(null);
+  });
+});
+
+describe('a hex pick asked right after the hex (the wizard)', () => {
+  const spell = (n: string, lvl: number): Entry => ({ id: 'spell/' + n.toLowerCase(), kind: 'spell', name: n, src: 'srd', desc: '', lvl, school: 'Abjuration', time: 'Action', range: 'Self', classes: 'warlock' }) as Entry;
+  const hex = (s: string, name: string, pool: string): FeatureEntry => feat('warlock', s, 1, { name, desc: 'About ' + name + '.', of: 'hex', grants: [{ id: 'g1', kind: 'repick', name, pool, opens: pool.startsWith('skill') ? 'any' : 'long' }] });
+  const slots = (srdEntries.find((e) => e.id === 'class/warlock') as ClassEntry).slots;
+  const hcat = mergeCatalog([{ ...cls('Warlock', 8), slots }, spell('Buckler', 1), spell('Bulwark', 1), spell('Rampart', 2),
+    feat('warlock', 'hexes', 1, { grants: [{ kind: 'choice', id: 'hex', name: 'Hexes', pick: 1, pickAt: '1:1,2:2', pool: 'feature:of=hex' }] }),
+    hex('ward', 'Ward', 'spell:school=abjuration;lvl>=1;lvl<=slot-warlock'), hex('knack', 'Knack', 'skill:arcana|history'), hex('void', 'Void', 'spell:lvl=9'), hex('plain', 'Plain', 'skill:arcana')], null);
+  const W = (x: string) => 'feature/warlock/' + x;
+  const base = (lvl: number, first = 'plain') => withClass(addFromCatalog(withClass({ ...blankCharacter(), maxHp: 10, hp: 10 }, { name: 'Warlock', clsId: 'class/warlock', lvl: 1 }), hcat, hcat.byId.get(W('hexes'))!,
+    { picks: { hex: [W(first)] }, counted: {}, links: {} }), { lvl });
+  const tile = (n: string) => [...document.querySelectorAll('.tile-pick')].find((b) => b.querySelector('.tile-title')?.textContent === n)!;
+  const off = () => button('Next')!.getAttribute('aria-disabled') === 'true';
+  // Up to the hex step, with the hex picked and Next tapped: the hex's own screen.
+  const toHex = (name: string, onApply: (n: Character) => void = () => {}) => {
+    render(base(1), onApply, hcat);
+    next();
+    next();
+    tap(button('Fixed (5)'));
+    next();
+    tap(tile(name));
+    next();
+  };
+  it('a spell hex: a tap picks, a second one clears, Next needs an answer; Finish applies it', () => {
+    const onApply = vi.fn();
+    toHex('Ward', onApply);
+    expect(document.querySelector('h3.block-title')!.textContent).toBe('Ward');
+    expect([off(), document.querySelector('.wizard-missing')?.textContent]).toEqual([true, 'Choose one, or Choose later']);
+    expect(tile('Buckler').textContent).toContain('Level 1 · Abjuration');   // the shared spell list's line
+    tap(tile('Buckler'));
+    expect([tile('Buckler').getAttribute('aria-pressed'), off()]).toEqual(['true', false]);
+    tap(tile('Buckler'));
+    expect([tile('Buckler').getAttribute('aria-pressed'), off()]).toEqual(['false', true]);
+    tap(tile('Bulwark'));
+    next();
+    later();
+    tap(button('Finish'));
+    expect(onApply.mock.calls[0][0].spells).toMatchObject([{ name: 'Bulwark', always: true }]);
+  });
+  it('Choose later is pressed and lets Next go on', () => {
+    toHex('Ward');
+    expect(button('Choose later')!.getAttribute('aria-pressed')).toBe('false');
+    tap(button('Choose later'));
+    expect([button('Choose later')!.getAttribute('aria-pressed'), off()]).toEqual(['true', false]);
+  });
+  it('a skill hex shows plain tiles', () => {
+    toHex('Knack');
+    expect([...document.querySelectorAll('.tile-title')].map((t) => t.textContent)).toEqual(['Arcana', 'History']);
+    tap(tile('Arcana'));
+    expect(off()).toBe(false);
+  });
+  it('with no option it says so and doesn’t block', () => {
+    toHex('Void');
+    expect(document.body.textContent).toContain('No option qualifies.');
+    expect(off()).toBe(false);
+  });
+  it('an option another step gives is struck through, and can’t be tapped in', () => {
+    const seen = vi.fn();
+    mount(<HexScreen cat={hcat} title="Knack" options={[{ value: 'arcana', label: 'Arcana' }]} taken={new Map([['arcana', 'Gift']])} onChange={seen} />);
+    expect([tile('Arcana').getAttribute('aria-disabled'), tile('Arcana').textContent]).toEqual(['true', 'ArcanaFrom Gift']);
+    tap(tile('Arcana'));
+    expect(seen).not.toHaveBeenCalled();
+  });
+  it('going back and unpicking the hex drops its screen and its answer', () => {
+    toHex('Ward');
+    tap(tile('Buckler'));
+    tap(button('Back'));
+    tap(tile('Ward'));
+    tap(tile('Knack'));
+    next();
+    expect(document.querySelector('h3.block-title')!.textContent).toBe('Knack');
+    tap(button('Back'));
+    tap(tile('Knack'));
+    tap(tile('Ward'));
+    next();
+    expect(tile('Buckler').getAttribute('aria-pressed')).toBe('false');
+  });
+  it('the undo prompt waits for the catalog with a high pick, and shows what it clears; a failed load still undoes', () => {
+    const c0 = base(2, 'ward'), ans: LevelAnswers = { flows: {}, spells: {}, hp: { mode: 'fixed', val: 5 } };
+    const up = applyLevel(c0, levelPlan(c0, { row: 'c1' }, hcat, ans)!, ans, hcat).c, c = applyRepick(up, hcat, repicksOf(up)[0], 'spell/rampart');
+    const onConfirm = vi.fn(), show = () => mount(<UndoLevelPrompt c={c} onConfirm={onConfirm} onCancel={() => {}} />);
+    loadState.current = { status: 'loading' } satisfies CatalogState;
+    show();
+    expect(button('Undo the level')!.getAttribute('aria-disabled')).toBe('true');
+    unmount();
+    loadState.current = { status: 'ready', cat: hcat } satisfies CatalogState;
+    show();
+    expect(document.body.textContent).toContain('Rampart goes: too high for Ward now. Choose another');
+    unmount();
+    loadState.current = { status: 'error', retry: () => {} } satisfies CatalogState;
+    show();
+    expect(document.body.textContent).toContain('Ward’s pick wasn’t checked: the rules couldn’t be loaded');
     tap(button('Undo the level'));
     expect(onConfirm).toHaveBeenCalledWith(null);
   });

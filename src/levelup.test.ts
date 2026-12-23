@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { mergeCatalog } from './catalog/merge';
 import srdEntries from './data/srd/index';
 import type { ChoiceSpec, ClassEntry, Entry, FeatureEntry, SubclassEntry } from './catalog/schema';
-import { applyLevel, asks, hasAnswers, swapOptions, emptyCharacter, fixedHp, heldPicks, hpGain, levelPlan, levelScreens, levelSet, levelSpellOptions, levelStepReady, masteryOptions, owedPicks, prereqCheck, stepEntry, takenSpells, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers } from './levelup';
+import { applyRepick, LATER, repicksOf } from './catalog/repick';
+import { respellOptions } from './respell';
+import { applyLevel, asks, freeHexPick, gainedHexes, hasAnswers, hexOptions, hexTaken, keepHexPicks, undoNeedsCatalog, swapOptions, emptyCharacter, fixedHp, heldPicks, hpGain, levelPlan, levelScreens, levelSet, levelSpellOptions, levelStepReady, masteryOptions, owedPicks, prereqCheck, stepEntry, takenSpells, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers } from './levelup';
 import { laterLevel } from './links';
 import { abilityMod, hdSpent, longRest, maxHpOf, preparedCount, removeRef } from './logic';
 import { migrate } from './migrate';
@@ -1175,7 +1177,7 @@ describe('no option twice in one level, picked by two features', () => {
   const raised = withLevel(c, { row: c.classes[0].id }).c, X = `feature:${I('extra-option')}@7`, GROW = `grow:${OWN}/inv@7`, SWAP = `swap:${OWN}/inv@7`;
   const look = (ans: LevelAnswers) => {
     const plan = levelPlan(c, { row: c.classes[0].id }, k, ans)!, all = levelScreens(raised, plan, k, ans);
-    return (key: string) => all.find((s) => s.kind !== 'features' && s.kind !== 'summary' && s.step.key === key)!;
+    return (key: string) => all.find((s) => 'step' in s && s.step.key === key)!;
   };
   const both = (x: string[], inv: string[]) => fixed({ flows: { [X]: flow({ x }), [GROW]: flow({ inv }) } });
 
@@ -1302,5 +1304,184 @@ describe('what an option picked on a later level asks and gives', () => {
     const warn = (x: Character) => levelPlan(x, { row: x.classes[0].id }, k, fixed({ asi: { feat: ASI, flow: flow({ [id]: ['o1', 'o1'] }) } }))!.steps.find((s) => s.kind === 'asi')!.warn;
     expect(warn(c)).toBeUndefined();
     expect(warn({ ...c, abil: { ...c.abil, str: 19 } })).toContain('wasted');
+  });
+});
+
+describe('a pick asked right after the hex', () => {
+  const W = (m: string) => 'feature/warlock/' + m, HEXES = W('hexes');
+  const hex = (m: string, pool: string, p: Partial<FeatureEntry> = {}): FeatureEntry => feat('warlock', m, 1, { name: m[0].toUpperCase() + m.slice(1), of: 'hex',
+    grants: [{ id: 'g1', kind: 'repick', name: m, pool, opens: pool.startsWith('skill') ? 'any' : 'long' }], ...p });
+  const spell = (n: string, lvl: number, school = 'Abjuration'): Entry => ({ id: 'spell/' + n.toLowerCase(), kind: 'spell', name: n, src: 'srd', desc: '', lvl, school, time: 'Action', range: 'Self', classes: 'warlock' }) as Entry;
+  const GUARD = 'spell:school=abjuration;lvl>=1;lvl<=slot-warlock';
+  const k = mergeCatalog([...entries.filter((e) => e.id !== W('eldritch-invocations') && e.kind !== 'spell'),
+    spell('Buckler', 1), spell('Bulwark', 1), spell('Rampart', 2), spell('Bolt', 1, 'Evocation'), spell('Blast', 2, 'Evocation'),
+    feat('warlock', 'hexes', 1, { grants: [{ kind: 'choice', id: 'hex', name: 'Hexes', pick: 1, pickAt: '1:1,2:3,3:4,4:6', pool: 'feature:of=hex', swapOn: 'pick' }] }),
+    hex('ward', GUARD), hex('ward-master', GUARD), hex('knack', 'skill:arcana|history|stealth', { repeat: true }), hex('plain', 'spell:lvl=9'),
+    feat('warlock', 'gift', 4, { name: 'Gift', grants: [{ kind: 'choice', id: 'sk', name: 'Gift skill', pick: 1, pool: 'skill:arcana|nature' }] }),
+    feat('warlock', 'sharp', 4, { name: 'Sharp', grants: [{ kind: 'choice', id: 'ex', name: 'Expertise', pick: 1, pool: 'skill:proficient' }, { id: 'g1', kind: 'prof', name: 'Expertise', cat: 'expertise', target: '$ex' }] })
+  ], null);
+  const grow = (n: number) => `grow:${HEXES}/hex@${n}`, swapKey = (n: number) => `swap:${HEXES}/hex@${n}`, prep = (n: number) => `prepare:class/warlock@${n}`;
+  const at = (lvl: number, first: string, ...more: string[]): Character => {
+    const c = withClass({ ...blankCharacter(), usePrep: true }, { name: 'Warlock', clsId: 'class/warlock', lvl: 1, castAb: 'cha', prep: 5 }), e = k.byId.get(HEXES)!;
+    const one = addFromCatalog(c, k, e, { picks: { hex: [W(first)] }, counted: {}, links: {} }, 'hx');
+    return withClass(more.length ? addChoicePicks(one, k, 'hx', { ...e, grants: [{ ...choicesOf(e)[0], pickAt: undefined, pick: 9 }] } as Entry, 'hex', { picks: { hex: more.map(W) }, counted: {}, links: {} }) : one, { lvl });
+  };
+  const ans = (n: number, hexes: string[], p: Partial<LevelAnswers> = {}): LevelAnswers => fixed({ ...p, flows: { [grow(n)]: flow({ hex: hexes.map(W) }), ...p.flows } });
+  const raised = (c: Character) => withLevel(c, { row: 'c1' }).c;
+  const plan = (c: Character, a: LevelAnswers) => levelPlan(c, { row: 'c1' }, k, a)!;
+  const screens = (c: Character, a: LevelAnswers, opts: object = { hexes: true }) => levelScreens(raised(c), plan(c, a), k, a, opts);
+  const hexKeys = (c: Character, a: LevelAnswers) => gainedHexes(k, raised(c), plan(c, a), a).map((h) => h.key);
+  const screen = (c: Character, a: LevelAnswers, key: string) => screens(c, a).find((s) => s.key.startsWith('repick:' + key))!;
+  const offered = (c: Character, a: LevelAnswers, key: string) => hexOptions(k, raised(c), plan(c, a), a, gainedHexes(k, raised(c), plan(c, a), a).find((h) => h.key === key)!).map((o) => o.label);
+  const go = (c: Character, a: LevelAnswers) => applyLevel(c, plan(c, a), a, k).c;
+  const picks = (c: Character) => repicksOf(c).map((r) => [c.feats.find((f) => f.id === r.featureId)!.name, r.name]);
+  const WARD = W('ward') + '#1', MASTER = W('ward-master') + '#1', KNACK = W('knack');
+  const with2 = (hexPicks: Record<string, string>, hexes = ['ward', 'knack'], p: Partial<LevelAnswers> = {}) => ans(2, hexes, { hexPicks, ...p });
+
+  it('a screen follows the step that picked the hex, only when asked for', () => {
+    const c = at(1, 'plain'), a = ans(2, ['ward', 'knack']), keys = screens(c, a).map((s) => s.key), i = keys.findIndex((x) => x.startsWith(grow(2)));
+    expect(keys.slice(i, i + 3)).toEqual([grow(2) + '/_/hex', `repick:${WARD}@2`, `repick:${KNACK}#1@2`]);
+    expect(screen(c, a, WARD)).toMatchObject({ kind: 'hex', title: 'Ward' });
+    expect(screens(c, a, {}).some((s) => s.kind === 'hex')).toBe(false);
+  });
+  it('a hex a swap brings in has its screen after the swap', () => {
+    const c = at(1, 'plain'), a = ans(2, ['knack'], { swaps: { [swapKey(2)]: { out: W('plain'), in: W('ward') } } });
+    const keys = screens(c, a).map((s) => s.key);
+    expect(keys[keys.indexOf(swapKey(2)) + 1]).toBe(`repick:${WARD}@2`);
+  });
+  it('copies are numbered after those on the sheet', () => {
+    expect(hexKeys(at(1, 'plain'), ans(2, ['knack', 'knack']))).toEqual([KNACK + '#1', KNACK + '#2']);
+    expect(hexKeys(at(1, 'knack'), ans(2, ['knack', 'ward']))).toEqual([KNACK + '#2', WARD]);
+    expect(hexKeys(at(1, 'ward'), ans(2, ['ward']))).toEqual([]);
+  });
+  it('offers up to the raised class’s slots, without what the sheet has', () => {
+    expect(offered(at(1, 'plain'), ans(2, ['ward']), WARD)).toEqual(['Buckler', 'Bulwark']);
+    const c = addFromCatalog(at(2, 'plain'), k, k.byId.get('spell/buckler')!, { picks: {}, counted: {}, links: {} });
+    expect(offered(c, ans(3, ['ward']), WARD)).toEqual(['Bulwark', 'Rampart']);
+  });
+  it('the spell of a hex a swap takes away is free again', () => {
+    let c = at(1, 'ward');
+    c = applyRepick(c, k, repicksOf(c)[0], 'spell/buckler');
+    expect(offered(c, ans(2, ['ward-master']), MASTER)).toEqual(['Bulwark']);
+    expect(offered(c, ans(2, ['ward-master'], { swaps: { [swapKey(2)]: { out: W('ward'), in: W('knack') } } }), MASTER)).toEqual(['Buckler', 'Bulwark']);
+  });
+  it('is ready with a pick, Choose later, or nothing on offer', () => {
+    const c = at(1, 'knack'), of = (h: Record<string, string>) => screen(c, with2(h), WARD);
+    expect(of({})).toMatchObject({ ready: false, missing: 'Choose one, or Choose later' });
+    expect([of({ [WARD]: 'spell/buckler' }).ready, of({ [WARD]: LATER }).ready]).toEqual([true, true]);
+    expect(of({ [WARD]: 'spell/rampart' })).toMatchObject({ ready: false, missing: 'Rampart can’t be picked' });
+    expect(screen(c, ans(2, ['plain']), W('plain')).ready).toBe(true);
+  });
+  it('a spell another step takes: the hex yields, and the other step strikes it through', () => {
+    const c = at(1, 'plain'), a = with2({ [WARD]: 'spell/buckler', [MASTER]: 'spell/buckler' }, ['ward', 'ward-master'], { spells: { [prep(2)]: ['spell/buckler'] } });
+    expect(screen(c, a, WARD).missing).toBe('Already gained on this level: Buckler');
+    expect(screens(c, a).find((s) => s.key === prep(2))!.ready).toBe(true);
+    const free = { ...a, spells: {} };
+    expect([screen(c, free, WARD).ready, screen(c, free, MASTER).missing]).toEqual([true, 'Already gained on this level: Buckler']);
+    expect(takenSpells(k, raised(c), plan(c, free), free, prep(2)).get('spell/buckler')).toBe('Ward');
+    expect(hexTaken(k, raised(c), plan(c, free), free, WARD).get('spell/buckler')).toBe('Ward-master');
+  });
+  it('a skill is picked once on a level too', () => {
+    const G = 'feature:' + W('gift') + '@4', c = at(3, 'plain'), with4 = (hexPicks: Record<string, string>, hexes: string[], p: Partial<LevelAnswers> = {}) => ans(4, hexes, { hexPicks, ...p }), gift = (sk: string[]) => ({ flows: { [G]: flow({ sk }) } });
+    const two = with4({ [KNACK + '#1']: 'history', [KNACK + '#2']: 'history' }, ['knack', 'knack']);
+    expect([screen(c, two, KNACK + '#1').ready, screen(c, two, KNACK + '#2').missing]).toEqual([true, 'Already gained on this level: History']);
+    const clash = with4({ [KNACK + '#1']: 'arcana' }, ['knack'], gift(['arcana'])), flowOf = (a: LevelAnswers, key: string) => screens(c, a).find((s) => s.key.startsWith(key)) as { ready: boolean; held?: string[] };
+    expect(screen(c, clash, KNACK + '#1').missing).toBe('Already gained on this level: Arcana');
+    expect(flowOf(clash, G).ready).toBe(true);
+    const held = with4({ [KNACK + '#1']: 'arcana' }, ['knack'], gift([]));
+    expect(flowOf(held, G).held).toContain('arcana');
+    expect(flowOf(held, 'feature:' + W('sharp')).held ?? []).not.toContain('arcana');
+  });
+  it('a skill of the class’s own proficiency step counts', () => {
+    const f = withClass(blankCharacter(), { name: 'Fighter', clsId: 'class/fighter', lvl: 1, id: 'f1' }), pick = { cls: 'class/warlock' };
+    const multi = mergeCatalog([...k.list.map((e) => (e.id === 'class/warlock' ? { ...e, multi: { skills: { ...skills(1, 'skill:arcana|history'), id: 'mskills' } } } as ClassEntry : e))], null);
+    const a = fixed({ anyway: true, flows: { 'profs/mskills': flow({ mskills: ['arcana'] }), [`feature:${HEXES}@1`]: flow({ hex: [KNACK] }) }, hexPicks: { [KNACK + '#1']: 'arcana' } });
+    const s = levelScreens(withLevel(f, pick, multi).c, levelPlan(f, pick, multi, a)!, multi, a, { hexes: true }).find((x) => x.kind === 'hex')!;
+    expect(s.missing).toBe('Already gained on this level: Arcana');
+  });
+  it('applied: each copy gets its own answer, a spell is locked, a skill is not, Choose later stays open', () => {
+    const up = go(at(1, 'knack'), with2({ [WARD]: 'spell/buckler', [KNACK + '#2']: 'stealth' }));
+    expect(picks(up)).toEqual([['Knack', undefined], ['Ward', 'Buckler'], ['Knack', 'Stealth']]);
+    expect(up.feats.filter((f) => f.locked).map((f) => f.name)).toEqual(['Ward']);
+    expect(up.spells).toMatchObject([{ name: 'Buckler', always: true }]);
+    expect(picks(go(at(1, 'plain'), with2({ [WARD]: LATER })))).toEqual([['Plain', undefined], ['Ward', undefined], ['Knack', undefined]]);
+  });
+  it('keepHexPicks drops the answer of a hex no longer gained', () => {
+    const c = at(1, 'plain'), h = { [WARD]: 'spell/buckler', [KNACK + '#1']: 'stealth' }, keep = (a: LevelAnswers) => keepHexPicks(k, raised(c), plan(c, a), a);
+    expect(keep(with2(h)).hexPicks).toEqual(h);
+    expect(keep(with2(h, ['ward-master', 'knack'])).hexPicks).toEqual({ [KNACK + '#1']: 'stealth' });
+  });
+  it('undo removes the hex and its pick; a replaced hex comes back open, and the notes say so', () => {
+    const c = at(1, 'plain'), up = go(c, with2({ [WARD]: 'spell/buckler' }));
+    expect(undoLevel(up, k).spells).toEqual([]);
+    expect(undoPreview(up, k)!.notes).toEqual([]);
+    let w = at(1, 'ward');
+    w = applyRepick(w, k, repicksOf(w)[0], 'spell/buckler');
+    const swapped = go(w, ans(2, ['plain'], { swaps: { [swapKey(2)]: { out: W('ward'), in: W('knack') } } })), back = undoLevel(swapped, k);
+    expect(picks(back)).toEqual([['Ward', undefined]]);
+    expect(repicksOf(back)[0].open).toBe(true);
+    expect(undoPreview(swapped, k)!.notes).toEqual(['Ward comes back without its pick: choose it again']);
+  });
+  it('undoing a level that takes a slot level away clears a pick above it', () => {
+    const up = go(at(2, 'ward', 'ward-master'), ans(3, ['plain'])), [x, y] = repicksOf(up);
+    const c = applyRepick(applyRepick(up, k, x, 'spell/rampart'), k, y, 'spell/buckler');
+    expect(undoNeedsCatalog(c)).toBe(true);
+    expect(picks(undoLevel(c, k))).toEqual([['Ward', undefined], ['Ward-master', 'Buckler']]);
+    expect(repicksOf(undoLevel(c, k))[0].open).toBe(true);
+    expect(undoPreview(c, k)!.notes).toEqual(['Rampart goes: too high for Ward now. Choose another']);
+    expect(picks(undoLevel(c))).toEqual([['Ward', 'Rampart'], ['Ward-master', 'Buckler']]);
+    expect(undoPreview(c)!.notes).toEqual(['Ward’s pick wasn’t checked: the rules couldn’t be loaded']);
+  });
+  it('undo needs the catalog only for a high pick on a hex the level didn’t add', () => {
+    expect(undoNeedsCatalog(go(at(2, 'plain'), ans(3, ['ward'], { hexPicks: { [WARD]: 'spell/rampart' } })))).toBe(false);
+    const up = go(at(2, 'ward'), ans(3, ['plain']));
+    expect(undoNeedsCatalog(applyRepick(up, k, repicksOf(up)[0], 'spell/buckler'))).toBe(false);
+  });
+});
+
+describe('a hex whose spell is cast only with its uses', () => {
+  const W = (m: string) => 'feature/warlock/' + m, HEXES = W('hexes'), DS = 'spell/disguise-self';
+  const mask = feat('warlock', 'mask', 1, { name: 'Mask', of: 'hex', grants: [
+    { id: 'g1', kind: 'resource', name: 'Charm of Masks', max: 'pb', recharge: 'long', casts: 'g2' },
+    { id: 'g2', kind: 'spell', name: 'Disguise Self', spell: 'spell/disguise-self', always: true, castAb: 'int', noSlot: true }] });
+  const spell = (id: string, name: string) => ({ id, kind: 'spell', name, src: 'srd', desc: '', lvl: 1, school: 'Illusion', time: 'Action', range: 'Self', classes: 'warlock' }) as Entry;
+  const learn = feat('warlock', 'learn', 2, { name: 'Learn', grants: [{ kind: 'choice', id: 's', name: 'Spell', pick: 1, pool: 'spell:lvl=1' }, { id: 'g1', kind: 'spell', name: 'Learn', spell: '$s' }] });
+  const k = mergeCatalog([...entries.filter((e) => e.kind !== 'spell' && !e.id.startsWith('feature/warlock/')).map((e) => (e.id === 'class/warlock' ? { ...e, replaces: 'spell' } as ClassEntry : e)),
+    spell(DS, 'Disguise Self'), spell('spell/hex', 'Hex'), mask, learn, feat('warlock', 'plain', 1, { name: 'Plain', of: 'hex' }), feat('warlock', 'inv', 1, { name: 'Inv', of: 'invocation' }),
+    feat('warlock', 'hexes', 1, { grants: [{ kind: 'choice', id: 'hex', name: 'Hexes', pick: 1, pickAt: '1:1,2:2,3:3', pool: 'feature:of=hex' }] })], null);
+  const none = { picks: {}, counted: {}, links: {} };
+  const bare = (lvl = 1) => withClass({ ...blankCharacter(), usePrep: true }, { name: 'Warlock', clsId: 'class/warlock', lvl, castAb: 'cha', prep: 5 });
+  const at1 = () => addFromCatalog(bare(), k, k.byId.get(HEXES)!, { ...none, picks: { hex: [W('plain')] } }, 'hx');
+  const L = `feature:${W('learn')}@2`, G = `grow:${HEXES}/hex@2`, P = 'prepare:class/warlock@2';
+  const plan = (c: Character, a: LevelAnswers) => levelPlan(c, { row: 'c1' }, k, a)!;
+  it('and the same spell learned on that level give two rows, and no step strikes it through', () => {
+    const c = at1(), base = { [G]: flow({ hex: [W('mask')] }) };
+    for (const a of [fixed({ flows: { ...base, [L]: flow({ s: ['spell/hex'] }) }, spells: { [P]: [DS] } }), fixed({ flows: { ...base, [L]: flow({ s: [DS] }) } })]) {
+      const raised = withLevel(c, { row: 'c1' }).c, p = plan(c, a);
+      for (const key of [P, L]) expect([...takenSpells(k, raised, p, a, key)].filter(([id, by]) => id === DS && by.includes('Hexes'))).toEqual([]);
+      expect(levelScreens(raised, p, k, a).every((s) => !s.missing?.includes('Already gained'))).toBe(true);
+      const up = applyLevel(c, p, a, k).c.spells.filter((s) => s.cid === DS);
+      expect(up.map((s) => !!s.noSlot).sort()).toEqual([false, true]);
+    }
+  });
+  it('a Replace row offers the spell when only the flagged row is on the sheet', () => {
+    let c = addFromCatalog(bare(2), k, mask, none);
+    c = addFromCatalog(c, k, k.byId.get('spell/hex')!, none);
+    const rows = plan(c, fixed()).steps.find((s) => s.kind === 'respell')!.rows!;
+    expect(respellOptions(k, withLevel(c, { row: 'c1' }).c, rows, rows[0], {})).toMatchObject({ out: [{ name: 'Hex' }], in: [{ id: DS }] });
+  });
+  it('the flagged grant does not keep a known one from being replaced', () => {
+    const c = addFromCatalog(at1(), k, k.byId.get(DS)!, none), a = fixed({ flows: { [G]: flow({ hex: [W('mask')] }) } });
+    expect(plan(c, a).steps.find((s) => s.kind === 'respell')!.rows![0].out).toEqual([c.spells[0].id]);
+  });
+  it('freeHexPick: a hex added by hand fills the feature’s free pick', () => {
+    const c = withClass(at1(), { lvl: 2 }), from = freeHexPick(c, k, mask);
+    expect(from).toBe('feature:hx');
+    const added = addFromCatalog(c, k, mask, { ...none, from });
+    expect(added.feats.at(-1)).toMatchObject({ name: 'Mask', from: 'feature:hx' });
+    expect(freeHexPick(added, k, mask)).toBeUndefined();   // no free pick left
+    expect(levelPlan(added, { row: 'c1' }, k, A())!.steps.find((s) => s.kind === 'grow')!.owed).toBe(1);
+    expect(freeHexPick(c, k, k.byId.get(W('inv'))!)).toBeUndefined();
+    expect(freeHexPick(bare(2), k, mask)).toBeUndefined();
   });
 });

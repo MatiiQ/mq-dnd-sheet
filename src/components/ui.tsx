@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type ReactNode } from 'react';
+import { castText, type CastHow } from '../castText';
 import { DAMAGE_TYPES, SOURCES, type Src } from '../catalog/schema';
 import { effectCanTargetOther, inactiveReason } from '../links';
 import { acCanTargetOther, castAtWill, castFree, castFromItem, castFromScroll, refundFree, castLevelOf, clamp, fmt, freeCastsOf, itemOfSpell, ORDINAL, scrollOf, toggleAcTarget, toggleEffect, type AcPart } from '../logic';
@@ -198,45 +199,50 @@ export function AcTargetSwitch({ sp }: { sp: Spell }) {
 // Called after a cast that happened (never after a refused one), with the cast's slot level and the patch applied.
 export type OnCast = (lvl: number, patch: Partial<Character>) => void;
 // Applies a cast computed from the render's c (R36: never inside an update patch function, which runs lazily and
-// twice in StrictMode); a refused cast (null) does nothing.
-export function applyCast(update: (p: Partial<Character>) => void, r: Partial<Character> | null, lvl: number, onCast?: OnCast) {
-  if (r === null) return;
-  update(r);
-  onCast?.(lvl, r);
+// twice in StrictMode) and shows its message; a refused cast (null) does nothing.
+export function useCast(): (sp: Spell, how: CastHow, r: Partial<Character> | null, lvl: number, onCast?: OnCast) => void {
+  const { c, update, say } = useSheet();
+  return (sp, how, r, lvl, onCast) => {
+    if (r === null) return;
+    update(r);
+    say?.(castText({ ...c, ...r }, sp, how));
+    onCast?.(lvl, r);
+  };
 }
 
 // A resource that casts this spell. short: the narrow Actions row leaves out the word "left". off: why it can't be used
 // now (an item spell whose item is off), shown disabled. At 0 uses a tap gives one back (refundFree), no cast.
 export function FreeCastButton({ sp, r, short, off, onCast }: { sp: Spell; r: Resource; short?: boolean; off?: string | null; onCast?: OnCast }) {
-  const { c, update } = useSheet();
-  const used = r.count <= 0;
+  const { c, update, say } = useSheet();
+  const cast = useCast(), used = r.count <= 0;
+  const giveBack = () => { update((p) => refundFree(p, r.id)); say?.(castText(c, sp, { by: 'refund' })); };
   return (
     <button type="button" aria-pressed={used} className={'btn btn-sm toggle-btn' + (used ? ' used' : '')} disabled={!!off}
       aria-label={(used ? 'Free casts of ' + sp.name + ' (' + r.name + ') used up; tap to give one back' : 'Use a free cast of ' + sp.name + ' (' + r.name + '), ' + r.count + ' left') + (off ? ' (' + off + ')' : '')}
-      onClick={() => (used ? update((p) => refundFree(p, r.id)) : applyCast(update, castFree(c, sp, r.id), sp.lvl, onCast))}>{used ? 'Free used' : 'Free · ' + r.count + (short ? '' : ' left')}</button>
+      onClick={() => (used ? giveBack() : cast(sp, { by: 'free', res: r.id }, castFree(c, sp, r.id), sp.lvl, onCast))}>{used ? 'Free used' : 'Free · ' + r.count + (short ? '' : ' left')}</button>
   );
 }
 
 // A cast without a slot, for a spell a feature gives at will (Armor of Shadows). Nothing for any other spell.
 export function AtWillButton({ sp, onCast }: { sp: Spell; onCast?: OnCast }) {
-  const { c, update } = useSheet();
-  const r = castAtWill(c, sp);
-  return r && <button type="button" className="btn btn-sm toggle-btn" aria-label={'Cast ' + sp.name + ' at will, no slot'} onClick={() => applyCast(update, r, sp.lvl, onCast)}>At will</button>;
+  const { c } = useSheet();
+  const cast = useCast(), r = castAtWill(c, sp);
+  return r && <button type="button" className="btn btn-sm toggle-btn" aria-label={'Cast ' + sp.name + ' at will, no slot'} onClick={() => cast(sp, { by: 'will' }, r, sp.lvl, onCast)}>At will</button>;
 }
 
 // An item spell's casts, in place of slot buttons: one button per number of charges (each above the cost is one slot
 // level higher), or one Cast for a spell cast at will; and the item's free casts. Disabled while the spell doesn't
 // count (unequipped, unattuned, in a bag), never a tap that does nothing.
 export function ItemCastButtons({ sp, short, onCast }: { sp: Spell; short?: boolean; onCast?: OnCast }) {
-  const { c, update } = useSheet();
-  const item = itemOfSpell(c, sp);
+  const { c } = useSheet();
+  const cast = useCast(), item = itemOfSpell(c, sp);
   if (!item) return null;
   const why = inactiveReason(c, sp), off = why ? ' (' + why + ')' : '', left = item.count ?? 0;
   // A Spell Scroll is read once (SRD 5.2.1, Spell Scroll).
   if (scrollOf(c, sp)) return (
     <button type="button" className="btn btn-sm toggle-btn" disabled={!!why || item.qty < 1}
       aria-label={'Read the scroll of ' + sp.name + ', ' + item.qty + ' left' + off}
-      onClick={() => applyCast(update, castFromScroll(c, sp), sp.lvl, onCast)}>Read scroll</button>
+      onClick={() => cast(sp, { by: 'scroll' }, castFromScroll(c, sp), sp.lvl, onCast)}>Read scroll</button>
   );
   const frees = freeCastsOf(c, sp.id);
   const amounts = sp.chg === undefined ? [] : Array.from({ length: (sp.chgMax ?? sp.chg) - sp.chg + 1 }, (_, i) => sp.chg! + i);
@@ -245,11 +251,11 @@ export function ItemCastButtons({ sp, short, onCast }: { sp: Spell; short?: bool
     {amounts.map((n) => (
       <button key={n} type="button" className="btn btn-sm toggle-btn" disabled={!!why || left < n}
         aria-label={'Cast ' + sp.name + ' with ' + n + (n === 1 ? ' charge' : ' charges') + ' of ' + item.name + ', ' + left + ' left' + off}
-        onClick={() => applyCast(update, castFromItem(c, sp, n), castLevelOf(sp, n), onCast)}>{n + (n === 1 ? ' charge' : ' charges') + ' · ' + ORDINAL[castLevelOf(sp, n)] + ' level'}</button>
+        onClick={() => cast(sp, { by: 'item', charges: n }, castFromItem(c, sp, n), castLevelOf(sp, n), onCast)}>{n + (n === 1 ? ' charge' : ' charges') + ' · ' + ORDINAL[castLevelOf(sp, n)] + ' level'}</button>
     ))}
     {sp.chg === undefined && !frees.length && (
       <button type="button" className="btn btn-sm toggle-btn" disabled={!!why} aria-label={'Cast ' + sp.name + ' from ' + item.name + off}
-        onClick={() => applyCast(update, castFromItem(c, sp, 0), castLevelOf(sp, 0), onCast)}>Cast</button>
+        onClick={() => cast(sp, { by: 'item', charges: 0 }, castFromItem(c, sp, 0), castLevelOf(sp, 0), onCast)}>Cast</button>
     )}
   </>;
 }
@@ -352,6 +358,7 @@ export function TextField({ label, value, onChange, placeholder, style, list }: 
 // ---------- creator and level-up tiles ----------
 
 // The start of a text (lives in catalog/copy.ts, which may not import components).
+import { firstSentence } from '../catalog/copy';
 export { firstSentence } from '../catalog/copy';
 
 // The book's tag ("AU") after a catalog entry's name; nothing for a book without one. A stored pack isn't checked again
@@ -363,6 +370,12 @@ export function SrcTag({ src }: { src?: string }) {
 
 // A part of a tile's long text: a bold heading, paragraphs, a trait's options and a closing line.
 export interface MoreSection { title?: string; text?: string; bullets?: string[]; note?: string }
+// A tile's body and More from a description: the first sentence, and the whole text when there is more.
+export const descTile = (desc?: string, extra?: string) => {
+  const d = desc ?? '';
+  const more = [d, extra].filter(Boolean).join('\n\n');
+  return { ...(d ? { body: firstSentence(d) } : {}), ...(more && more.trim() !== firstSentence(d) ? { more } : {}) };
+};
 // One option as a tile: a select button (aria-pressed) and, beside it, a More button that opens the long text over the
 // full width of the grid; a string is one section. No
 // onSelect: a plain tile (the features screen). held: already on the sheet, struck through; a tap still reaches

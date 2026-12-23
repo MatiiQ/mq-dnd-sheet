@@ -799,14 +799,16 @@
         "id": "cantrips",
         "name": "Cantrips",
         "pick": 2,
-        "pool": "spell:list=$list;lvl=0"
+        "pool": "spell:list=$list;lvl=0",
+        "replaceOn": "level"
       },
       {
         "kind": "choice",
         "id": "spell1",
         "name": "Level 1 spell",
         "pick": 1,
-        "pool": "spell:list=$list;lvl=1"
+        "pool": "spell:list=$list;lvl=1",
+        "replaceOn": "level"
       },
       {
         "kind": "choice",
