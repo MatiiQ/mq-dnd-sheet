@@ -119,14 +119,25 @@ describe('LevelUpWizard', () => {
     expect(document.body.textContent).not.toContain('This level');
     expect(document.querySelector('.stepper')).toBeTruthy();
   });
-  it('an ASI feat with a countable grant still gets its "Already counted" screen', () => {
-    render(ranger(3, { acMods: [{ id: 'm', name: 'Ring', val: 1 }] as Character['acMods'] }), () => {});
-    next(); next();
-    tap(button('Fixed (6)'));
-    next();
-    tap([...document.querySelectorAll('.tile-pick')].find((b) => b.textContent?.startsWith('AC Feat'))!);
-    walkTo('Already counted in my numbers?');
-    expect(document.body.textContent).toContain('Already counted in my numbers?');
+  it('an ASI feat with an AC bonus: no "Already counted" screen, a Summary line that doesn’t block, no counted grant', () => {
+    const level = (acMods: Character['acMods']) => {
+      const onApply = vi.fn();
+      render(ranger(3, { acMods }), onApply);
+      next(); next();
+      tap(button('Fixed (6)'));
+      next();
+      tap([...document.querySelectorAll('.tile-pick')].find((b) => b.textContent?.startsWith('AC Feat'))!);
+      for (let i = 0; i < 8 && !button('Finish'); i++) { next(); expect(document.body.textContent).not.toContain('Already counted'); }
+      const text = document.body.textContent!;
+      later();
+      tap(button('Finish'));
+      const out: Character = onApply.mock.calls[0][0];
+      expect(out.grants.filter((g) => g.kind === 'ac').map((g) => g.counted)).toEqual([undefined]);
+      return text;
+    };
+    expect(level([{ id: 'm', name: 'Ring', val: 1 }])).toContain('AC bonus added: AC Feat. Your custom AC bonuses: Ring.');
+    unmount();
+    expect(level([])).not.toContain('custom AC bonuses');
   });
   it('a level-up spell the sheet already has still gets its link-or-add question', () => {
     render(ranger(2, { spells: [{ id: 's1', name: 'Light', lvl: 0 } as Character['spells'][number]] }), () => {});
@@ -136,6 +147,7 @@ describe('LevelUpWizard', () => {
     tap([...document.querySelectorAll('.tile-pick')].find((b) => b.textContent === 'Elvish')!);
     walkTo('You already have');
     expect(document.body.textContent).toContain('You already have ‘Light’.');
+    expect(document.querySelector('.wizard-line')?.textContent).toContain('Already on your sheet');
   });
   it('a held Weapon Mastery kind already chosen can be tapped out, never in', () => {
     const c = ranger(1), plan = levelPlan(c, { row: c.classes[0].id }, cat, { flows: {}, spells: {} })!;
@@ -416,6 +428,54 @@ describe('AsiScreen groups', () => {
   });
 });
 
+describe('AsiScreen search and filter', () => {
+  const up = (id: string, ab: string) => ({ id, kind: 'abil' as const, name: ab + ' +1', ab, val: '1', cap: 20 });
+  const ft = (n: string, desc: string, grants: unknown[], prereq?: string) => ({ id: 'feat/' + n, kind: 'feat', name: n, src: 'srd', desc, cat: 'general', grants, ...(prereq ? { prereq } : {}) }) as Entry;
+  const asi = feat('ranger', 'asi', 4, { grants: [{ kind: 'choice', id: 'feat', name: 'Feat', pick: 1, pool: 'feat:cat=general' }] });
+  const fcat = mergeCatalog([cls('Ranger', 10), asi, ft('mimic', 'Copies voices.', [up('g', 'cha')]),
+    ft('runner', 'Moves fast.', [{ kind: 'choice', id: 'c', name: 'C', pick: 1, options: [up('o1', 'str'), up('o2', 'dex')] }]), ft('strong', 'Lifts.', [up('g', 'str')], 'str>=19')], null);
+  const show = (picked?: string) => {
+    const c = withClass({ ...blankCharacter(), maxHp: 10, hp: 10 }, { name: 'Ranger', clsId: 'class/ranger', hd: 10, lvl: 3 });
+    const plan = levelPlan(c, { row: c.classes[0].id }, fcat, { flows: {}, spells: {} })!;
+    const step = { key: 'asi@4', kind: 'asi' as const, title: 'Ability Score Improvement', entry: asi };
+    const answers: LevelAnswers = { flows: {}, spells: {}, ...(picked ? { asi: { feat: 'feat/' + picked, flow: {} } } : {}) };
+    mount(<LevelScreen cat={fcat} c={c} plan={plan} screen={{ kind: 'step', key: step.key, title: step.title, ready: false, step }} answers={answers} set={() => {}} />);
+  };
+  const groups = () => [...document.querySelectorAll('h4.block-title')].map((h) => [h.textContent, [...h.parentElement!.querySelectorAll('.tile-title')].map((t) => t.textContent)]);
+  const ALL = [['Available', ['mimic', 'runner']], ['Needs a prerequisite', ['strong']]];
+  const none = () => document.body.textContent!.includes('No feat matches.');
+
+  it('the search reads name and description, and hides an empty group', () => {
+    show();
+    expect(groups()).toEqual(ALL);
+    type(label('Search the feats'), 'VOICES');
+    expect(groups()).toEqual([['Available', ['mimic']]]);
+  });
+  it('an ability shows the feats that raise it; two need both', () => {
+    show();
+    tap(button('STR'));
+    expect(groups()).toEqual([['Available', ['runner']], ['Needs a prerequisite', ['strong']]]);
+    tap(button('DEX'));
+    expect(groups()).toEqual([['Available', ['runner']]]);
+  });
+  it('no match: a message, and Clear shows all again', () => {
+    show();
+    tap(button('CHA')); tap(button('DEX'));
+    expect([groups(), none()]).toEqual([[], true]);
+    tap(button('Clear'));
+    expect([groups(), none()]).toEqual([ALL, false]);
+  });
+  it('a picked feat that doesn’t match comes first in its own group', () => {
+    show('runner');
+    tap(button('CHA'));
+    expect(groups()).toEqual([['Available', ['runner', 'mimic']]]);
+  });
+  it('a picked feat stays visible next to the no-match message, under its own heading', () => {
+    show('strong');
+    type(label('Search the feats'), 'zzz');
+    expect([groups(), none(), !!button('Clear')]).toEqual([[['Needs a prerequisite', ['strong']]], true, true]);
+  });
+});
 
 describe('swap a known option (the wizard)', () => {
   const swapCat = mergeCatalog([...entries.filter((e) => e.id !== 'feature/warlock/eldritch-invocations'),
@@ -501,6 +561,20 @@ describe('swap a known option (the wizard)', () => {
     expect(loadState.asked.every((a) => !a)).toBe(true);
     tap(button('Undo the level'));
     expect(onConfirm).toHaveBeenCalledWith(null);
+  });
+  // 1: nothing is left to undo afterwards; 2: the level below could be undone next.
+  it.each([1, 2])('undo prompt: when another window has undone the level, it closes itself and unlocks the page (%i undoable)', (undoable) => {
+    const ans = { flows: {}, spells: {}, hp: { mode: 'fixed' as const, val: 6 } }, gain = (x: Character) => applyLevel(x, levelPlan(x, { row: x.classes[0].id }, cat, ans)!, ans, cat).c;
+    const base = withClass({ ...blankCharacter(), maxHp: 10, hp: 10 }, { name: 'Ranger', clsId: 'class/ranger', hd: 10, lvl: 4 });
+    const c = undoable === 2 ? gain(base) : base, up = gain(c);
+    const onCancel = vi.fn();
+    function H() { const [x, setX] = useState(up); return <><button type="button" onClick={() => setX(c)}>Other window</button><UndoLevelPrompt c={x} onConfirm={() => {}} onCancel={onCancel} /></>; }
+    mount(<H />);
+    expect([!!label('Undo level'), document.body.style.position]).toEqual([true, 'fixed']);
+    expect(onCancel).not.toHaveBeenCalled();
+    tap(button('Other window'));
+    expect([!!label('Undo level'), document.body.style.position]).toEqual([false, '']);
+    expect(onCancel).toHaveBeenCalled();
   });
 });
 

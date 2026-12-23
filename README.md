@@ -75,9 +75,15 @@ on a narrow one everything scrolls in one column. Menu › Layout forces 1 or 2 
   Arcanum…). Open a row, choose what to **Replace**, then **With** what; **Keep all** clears it. A free cast that a feature
   gave moves to the new spell; one you added by hand goes with the old spell. The summary names every replacement.
 - Spell lists have a tab per spell level and a search over all of them.
+- The feat list has a search (name and description) and six ability buttons, which show the feats that can raise that
+  ability. The creator's levels have them too.
+- A Witch can replace one charm or curse on every level from 3 (optional). This is a house rule, and it needs the current
+  book data imported.
+- When a level adds an AC bonus and you have custom AC bonuses, the summary names them: the same bonus would count twice,
+  so remove the custom one.
 - A hex that holds a spell or a skill of its own (the Witch's Adept and Master hexes, Charm of the Ability) asks for it
   right after you pick the hex; **Choose later** leaves it open on the sheet.
-- **Undo level** takes the last level back, listing what goes first. Replaced spells come
+- **Undo level** opens as a pop-up over the sheet and takes the last level back, listing what goes first. Replaced spells come
   back. A replaced hex comes back without its pick, and a hex's spell that is too high for your slots goes; the prompt
   says so. Levels set by hand (before the first level-up) are
   the baseline and can't be undone.

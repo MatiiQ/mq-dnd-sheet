@@ -15,7 +15,7 @@ import { ABILITIES, abilityName, armorClass, classLine, effScore, fmt, maxHpOf, 
 import { Sheet } from '../sheet';
 import type { Ability, Character } from '../types';
 import { ChoiceFlow } from './pickers/ChoiceFlow';
-import { ChoiceTile, NumInput, Step, type MoreSection } from './ui';
+import { ChoiceTile, ListFilter, NumInput, Step, type MoreSection } from './ui';
 
 export interface ScreenProps { cat: Catalog; a: CreatorAnswers; set: (f: (x: CreatorAnswers) => CreatorAnswers) => void; r: ReplaySteps }
 
@@ -75,18 +75,8 @@ export function OriginTiles({ cat, a, set, r, kind }: ScreenProps & { kind: 'bac
   return (
     <div className="col gap-8">
       <h3 className="block-title">{kind === 'background' ? 'Background' : 'Species'}</h3>
-      <input type="search" className="input" aria-label={'Search the ' + (kind === 'background' ? 'backgrounds' : 'species')} placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
-      {kind === 'background' && (
-        <div className="row wrap gap-6" role="group" aria-label="Ability">
-          {ABILITIES.map(([k]) => <button key={k} type="button" className="filter-btn" aria-pressed={abs.includes(k)} onClick={() => setAbs(abs.includes(k) ? abs.filter((x) => x !== k) : [...abs, k])}>{k.toUpperCase()}</button>)}
-        </div>
-      )}
-      {!all.some(fits) && (
-        <div className="row wrap gap-8" style={{ alignItems: 'center' }}>
-          <span role="status">No {kind} matches.</span>
-          <button type="button" className="btn" onClick={() => { setQuery(''); setAbs([]); }}>Clear</button>
-        </div>
-      )}
+      <ListFilter label={'Search the ' + (kind === 'background' ? 'backgrounds' : 'species')} query={query} setQuery={setQuery}
+        {...(kind === 'background' ? { abs, setAbs } : {})} none={all.some(fits) ? undefined : `No ${kind} matches.`} />
       <div className="tile-grid">
         {withPicked(all, fits, id).map((e) => {
           if (e.kind === 'background') {

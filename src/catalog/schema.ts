@@ -115,6 +115,8 @@ export type Spec = GrantSpec | ChoiceSpec;
 // the option group's label for a choice with options, the picked value for a pool.
 // swapOn (feature: pools only): on level-up the player may replace one known option, each time the choice grows ('pick':
 // Arcane Shot, AU p.13; maneuvers, PHB p.93) or each time the class gains a level ('level': invocations PHB p.153, Metamagic PHB p.141).
+// The Witch's Charms and Curses use 'level' too, as a house rule: the homebrew ties a replacement to gaining a new hex
+// (bHB, 01-witch.md, Charms and Curses).
 // replaceOn (spell: pools only, as are the next two): on a level-up one spell of this choice may be replaced: on any
 // character level, or on a level of the feature's class.
 // classCantrip: a cantrip picked here counts among "your cantrips" when the class replaces one (SRD 5.2.1, Bard, Cleric and Druid).

@@ -1,7 +1,7 @@
-// Finding a background or a species in the creator: text search and the ability filter. Pure.
+// Finding a background or a species in the creator, and a feat on a level: text search and the ability filter. Pure.
 import { choicesOf, optionGroups } from './catalog/copy';
 import { entriesOf, type Catalog } from './catalog/merge';
-import type { BackgroundEntry, GrantSpec, SpeciesEntry } from './catalog/schema';
+import type { BackgroundEntry, FeatEntry, GrantSpec, SpeciesEntry } from './catalog/schema';
 import { normName } from './logic';
 import type { Ability } from './types';
 
@@ -23,6 +23,20 @@ export const backgroundAbilities = (e: BackgroundEntry): Ability[] =>
 export function backgroundMatches(cat: Catalog, e: BackgroundEntry, query: string, abs: Ability[]): boolean {
   const offered = backgroundAbilities(e), { skills, tools } = backgroundProfs(e);
   return abs.every((k) => offered.includes(k)) && finds([e.name, e.desc, cat.byId.get(e.feat.split(':')[0])?.name ?? '', ...skills, ...tools], query);
+}
+
+// The abilities a feat can raise. An increase is a grant of its own, an option of a choice, or takes its ability from a
+// choice of the feat ('$<choice id>'). An ability used only for the feat's spells raises nothing.
+export function featAbilities(e: FeatEntry): Ability[] {
+  const pools = new Map(choicesOf(e).map((ch) => ['$' + ch.id, ch.pool?.startsWith('ability:') ? ch.pool.slice(8).split('|') : []]));
+  const ups = (e.grants ?? []).flatMap((g) => (g.kind === 'choice' ? g.options ?? [] : [g])).filter((g) => g.kind === 'abil');
+  return [...new Set(ups.flatMap((g) => pools.get(g.ab ?? '') ?? (g.ab ? [g.ab] : [])))] as Ability[];
+}
+
+// abs: the feat must offer all of them.
+export function featMatches(e: FeatEntry, query: string, abs: Ability[]): boolean {
+  const offered = featAbilities(e);
+  return abs.every((k) => offered.includes(k)) && finds([e.name, e.desc], query);
 }
 
 // A species by its traits' names and texts and the names of the options in them (a lineage). Not an option's own text.

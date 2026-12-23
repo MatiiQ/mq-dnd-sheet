@@ -2,10 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { castText, type CastHow } from '../castText';
 import { DAMAGE_TYPES, SOURCES, type Src } from '../catalog/schema';
 import { effectCanTargetOther, inactiveReason } from '../links';
-import { acCanTargetOther, castAtWill, castFree, castFromItem, castFromScroll, refundFree, castLevelOf, clamp, fmt, freeCastsOf, itemOfSpell, ORDINAL, scrollOf, toggleAcTarget, toggleEffect, type AcPart } from '../logic';
+import { ABILITIES, acCanTargetOther, castAtWill, castFree, castFromItem, castFromScroll, refundFree, castLevelOf, clamp, fmt, freeCastsOf, itemOfSpell, ORDINAL, scrollOf, toggleAcTarget, toggleEffect, type AcPart } from '../logic';
 import { useSheet } from '../sheet';
 import { revealOf } from './nav';
-import type { Character, Resource, Spell } from '../types';
+import type { Ability, Character, Resource, Spell } from '../types';
 
 // ---------- icons (stroke SVG, colored by currentColor) ----------
 interface IconProps { size?: number; style?: CSSProperties }
@@ -352,6 +352,29 @@ export function TextField({ label, value, onChange, placeholder, style, list }: 
     <label className="field" style={style}>{label}
       <input type="text" className="input" value={value} placeholder={placeholder} list={list} onChange={(e) => onChange(e.target.value)} />
     </label>
+  );
+}
+
+// ---------- search and ability filter above a list of tiles ----------
+// abs/setAbs: only for a list the abilities filter. none: the message when nothing fits, with Clear.
+export function ListFilter({ label, query, setQuery, abs, setAbs, none }: {
+  label: string; query: string; setQuery: (q: string) => void; abs?: Ability[]; setAbs?: (abs: Ability[]) => void; none?: string;
+}) {
+  return (
+    <>
+      <input type="search" className="input" aria-label={label} placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+      {abs && setAbs && (
+        <div className="row wrap gap-6" role="group" aria-label="Ability">
+          {ABILITIES.map(([k]) => <button key={k} type="button" className="filter-btn" aria-pressed={abs.includes(k)} onClick={() => setAbs(abs.includes(k) ? abs.filter((x) => x !== k) : [...abs, k])}>{k.toUpperCase()}</button>)}
+        </div>
+      )}
+      {none && (
+        <div className="row wrap gap-8" style={{ alignItems: 'center' }}>
+          <span role="status">{none}</span>
+          <button type="button" className="btn" onClick={() => { setQuery(''); setAbs?.([]); }}>Clear</button>
+        </div>
+      )}
+    </>
   );
 }
 

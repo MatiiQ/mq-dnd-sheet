@@ -313,6 +313,8 @@ export function levelPlan(c: Character, pick: ClassPick, cat: Catalog | null, an
   steps.push(...growing);
   // Replacing a known option (AU p.13; PHB p.93, p.141, p.153): after a choice that grew, for swapOn 'pick'; for
   // swapOn 'level', on every level of the class whose features hold options, after that choice's step or alone.
+  // The Witch's Charms and Curses are 'level' by a house rule: the homebrew ties a replacement to gaining a new hex
+  // (bHB, 01-witch.md, Charms and Curses).
   const swap = (e: Entry, ch: ChoiceSpec, on: string): Step =>
     ({ key: 'swap:' + e.id + '/' + ch.id + '@' + r.lvl, kind: 'swap', title: e.name + ': replace one ' + ch.name, entry: e, choice: ch, held: heldPicks(x, cat, on, ch), onSheet: on });
   const grown = steps.flatMap((s) => ((s.kind === 'choice' || s.kind === 'grow') && s.choice?.swapOn === 'pick' && s.entry ? [[s, swap(s.entry, s.choice, s.onSheet!)] as const] : []));
@@ -635,12 +637,12 @@ export function levelStepReady(cat: Catalog | null, c: Character, step: Step, an
 export type LevelScreenSpec = ({ kind: 'features' } | { kind: 'step'; step: Step } | { kind: 'flow'; step: Step; entry: Entry; flow: ChoiceStep; at: string; store: 'flows' | 'asi'; held?: string[] } | { kind: 'hex'; hex: HexPick } | { kind: 'summary' })
   & { key: string; title: string; ready: boolean; missing?: string };
 
-const flowTitle = (f: ChoiceStep) => (f.kind === 'choice' ? f.choice.name : f.kind === 'equip' ? 'Starting equipment' : 'Already counted');
+const flowTitle = (f: ChoiceStep) => (f.kind === 'choice' ? f.choice.name : f.kind === 'equip' ? 'Starting equipment' : 'Already on your sheet');
 
 // The level's screens, in order: features, each asking step (a ChoiceFlow step is one screen per flow step), then the
 // summary when asked. c: the character with the level already raised (withLevel). skip: steps answered elsewhere;
-// review: false leaves out the "Already counted" and link questions (links are linked, the creator). hexes: a screen for the
-// pick of each gained hex, after the screens of the step that brings it (the creator asks them after its last level).
+// review: false leaves out the link questions (links are linked, the creator); a level never asks "Already counted".
+// hexes: a screen for the pick of each gained hex, after the screens of the step that brings it (the creator asks them after its last level).
 export function levelScreens(c: Character, plan: Plan, cat: Catalog | null, answers: LevelAnswers, opts: { skip?: (s: Step) => boolean; summary?: boolean; review?: boolean; hexes?: true } = {}): LevelScreenSpec[] {
   const review = opts.review ?? true;
   const prereq = plan.steps.find((s) => s.kind === 'prereq');
@@ -674,14 +676,14 @@ export function levelScreens(c: Character, plan: Plan, cat: Catalog | null, answ
     if (s.kind === 'hp' || s.kind === 'subclass' || s.kind === 'asi' || s.kind === 'cantrips' || s.kind === 'prepare' || s.kind === 'mastery' || s.kind === 'swap' || s.kind === 'respell') {
       out.push({ kind: 'step', step: s, key: s.key, title: s.title, ...levelStepReady(cat, c, s, answers, plan, all) });
       const feat = s.kind === 'asi' && cat && answers.asi ? cat.byId.get(answers.asi.feat) : undefined;
-      if (feat) flows(s, feat, answers.asi!.flow, { noCounts: !review, noLinks: !review }, 'asi');
+      if (feat) flows(s, feat, answers.asi!.flow, { noCounts: true, noLinks: !review }, 'asi');
       return;
     }
     if (!cat) return;
     // The swap's new option is struck through in the new-pick list of the same feature and choice.
     const sw = swapIn(s, answers);
     if (sw && s.held && !s.held.includes(sw)) s = { ...s, held: [...s.held, sw] };
-    const o: ChoiceOpts = { noCounts: !review, noLinks: !review, ...(s.held ? { held: s.held } : {}), ...(s.choice && s.owed !== undefined ? { pick: { [s.choice.id]: s.owed } } : {}) };
+    const o: ChoiceOpts = { noCounts: true, noLinks: !review, ...(s.held ? { held: s.held } : {}), ...(s.choice && s.owed !== undefined ? { pick: { [s.choice.id]: s.owed } } : {}) };
     flows(s, stepEntry(plan, s), answers.flows[s.key] ?? {}, o, 'flows');
   };
   for (const s of plan.steps) {
@@ -696,6 +698,17 @@ export function levelScreens(c: Character, plan: Plan, cat: Catalog | null, answ
 export function finishBlock(screens: LevelScreenSpec[]): string | undefined {
   const s = screens.find((x) => !x.ready);
   return s && s.title + ': ' + (s.missing ?? 'not answered');
+}
+
+// The Summary's warning when a level adds an AC bonus, always on or not, to a sheet with custom AC bonuses: the same
+// bonus typed by hand would count twice. A grant is named by its feature, because its own name is often only "+1 AC".
+export function acBonusLine(before: Character, after: Character): string | undefined {
+  const had = new Set(before.grants.map((g) => g.id));
+  const added = after.grants.filter((g) => !had.has(g.id) && g.kind === 'ac' && g.acMode === 'bonus')
+    .map((g) => after.feats.find((f) => g.from === 'feature:' + f.id)?.name ?? g.name);
+  const own = before.acMods.filter((m) => m.val > 0).map((m) => m.name);
+  if (!added.length || !own.length) return undefined;
+  return `AC bonus added: ${[...new Set(added)].join(', ')}. Your custom AC bonuses: ${own.join(', ')}. If one of them is the same bonus, remove it from the sheet, or it counts twice.`;
 }
 
 // Equal as stored: an absent optional value is written '' (levelSet), so undefined and '' match.
@@ -723,8 +736,10 @@ const refsOf = (c: Character) => new Set(LISTS.flatMap(([k, kind]) => (c[k] as {
 // set) and normalize(). kept: fields left as the player edited them.
 // opts.noLinks: every entry a flow finds on the sheet already is linked, spells too, without asking (the creator, which
 // asks no link questions); the level-up wizard leaves it off and keeps the player's answers.
+// Nothing a level gives is marked as counted, not even an AC bonus next to custom ones, where the switch starts on:
+// acBonusLine warns instead.
 export function applyLevel(c: Character, plan: Plan, ans: LevelAnswers, cat: Catalog | null, opts: { noLinks?: boolean } = {}): { c: Character; kept: { key: LevelKey; table: unknown }[] } {
-  const bo = opts.noLinks ? { noLinks: true } : {};
+  const bo = { noCounts: true, ...(opts.noLinks ? { noLinks: true } : {}) };
   if (plan.steps.some((s) => s.kind === 'prereq' && s.warn) && !ans.anyway) throw new Error('Multiclass prerequisite not met');
   const { c: raised, row } = withLevel(c, plan.pick, cat);
   let x = raised, respells: LevelRecord['respells'];
@@ -785,7 +800,7 @@ export function applyLevel(c: Character, plan: Plan, ans: LevelAnswers, cat: Cat
     x = removeRef(x, { kind: 'feature', id: old.id });
     // A swap asks nothing, so a spell the new option gives links the row already there.
     const inE = cat.byId.get(a.in);
-    x = addChoicePicks(x, cat, s.onSheet, s.entry, s.choice.id, { picks: { [s.choice.id]: [a.in] }, counted: {}, links: {}, ...(inE ? { nested: { [a.in]: buildChoices(cat, x, inE, {}, {}, { noLinks: true }) } } : {}) });
+    x = addChoicePicks(x, cat, s.onSheet, s.entry, s.choice.id, { picks: { [s.choice.id]: [a.in] }, counted: {}, links: {}, ...(inE ? { nested: { [a.in]: buildChoices(cat, x, inE, {}, {}, { noCounts: true, noLinks: true }) } } : {}) });
     picks['swap:' + s.onSheet + '/' + s.choice.id] = [a.out, a.in, old.id];
   }
   // Ability Score Improvement / Epic Boon: the feat goes in through the feature's own choice, so its increases are abil
@@ -965,7 +980,7 @@ function undone(c: Character, rec: LevelRecord, cat: Catalog | null): { c: Chara
   for (const sw of swapsOf(rec)) {
     const r = canRestore(x, cat, sw);
     if ('lost' in r) { lost.push(r.lost); continue; }
-    try { x = addFromCatalog(x, cat!, r.entry, { ...buildChoices(cat!, x, r.entry, {}, {}, { noLinks: true }), from: 'feature:' + sw.owner }, sw.oldId); } catch { continue; }
+    try { x = addFromCatalog(x, cat!, r.entry, { ...buildChoices(cat!, x, r.entry, {}, {}, { noCounts: true, noLinks: true }), from: 'feature:' + sw.owner }, sw.oldId); } catch { continue; }
     // The history holds no hex pick, so whether it had one isn't known.
     if ('grants' in r.entry && r.entry.grants?.some((g) => g.kind === 'repick')) notes.push(r.entry.name + ' comes back without its pick: choose it again');
   }
