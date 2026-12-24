@@ -628,6 +628,20 @@ describe('level-up and undo from the menu', () => {
       expect([label('Undo level'), document.body.style.position, saved().classes[0].lvl]).toEqual([null, '', 2]);
     }
   });
+  it('the undo question closes when another window deletes the character, also when the next one has as many levels', async () => {
+    await levelTwo();
+    const outside = (key: string) => act(() => { window.dispatchEvent(new StorageEvent('storage', { key })); });
+    localStorage.setItem('dnd-sheet-v3:y', JSON.stringify({ ...saved(), ch: { ...saved().ch, name: 'Other' } }));
+    localStorage.setItem('dnd-index-v3', JSON.stringify({ active: 'x', list: [{ id: 'x', name: 'Test' }, { id: 'y', name: 'Other' }] }));
+    outside('dnd-index-v3');
+    await menu();
+    tap(button('Undo level 2'));
+    expect(label('Undo level')).toBeTruthy();
+    localStorage.removeItem('dnd-sheet-v3:x');
+    outside('dnd-sheet-v3:x');
+    expect(document.body.textContent).toContain('Other');
+    expect([label('Undo level'), document.body.style.position]).toEqual([null, '']);
+  });
   it('undoing the level gives the scroll position back', async () => {
     await levelTwo();
     const to = vi.spyOn(window, 'scrollTo');
