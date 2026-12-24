@@ -522,8 +522,8 @@ button.tile-btn { font: inherit; color: inherit; text-align: left; cursor: point
 .popup-foot { bottom: 0; border-top: 1px solid var(--line); }
 .popup-main { flex: 1; padding: 12px 16px; }
 .popup .tile { scroll-margin-top: 80px; } /* clear of the sticky title */
-.wizard-head { position: sticky; top: 0; background: var(--bg); padding: 8px 0; border-bottom: 1px solid var(--line); z-index: 1; }
-.wizard.barred { padding-top: 0; }
+.wizard-head { position: sticky; top: 0; background: var(--bg); padding: calc(24px + env(safe-area-inset-top)) 0 8px; border-bottom: 1px solid var(--line); z-index: 1; }
+.wizard.barred, .wizard.welcome { padding-top: 0; }
 .wizard-bar { position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line); padding: calc(8px + env(safe-area-inset-top)) 0 6px; }
 .wizard > .wizard-bar { max-width: 1000px; width: 100%; margin: 0 auto; }
 .wizard-row { display: flex; align-items: center; gap: 8px; }
@@ -578,3 +578,12 @@ button.tile-btn { font: inherit; color: inherit; text-align: left; cursor: point
 .stepper-btn.current { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .stepper-btn.done { color: var(--accent); }
 .stepper-btn[aria-disabled="true"] { opacity: .5; cursor: default; }
+
+/* ---------- installed app ---------- */
+/* iPadOS blurs a band at the very top of a Home Screen app, and nothing in the app can turn that off: text and buttons
+   start below it. Last in the file, because these rules override earlier ones. */
+@media (display-mode: standalone) {
+  .topbar .char-name { position: relative; top: 10px; pointer-events: none; } /* overlaps the class link's tap area */
+  .wizard-bar { padding-top: calc(24px + env(safe-area-inset-top)); }
+  .wizard .tile { scroll-margin-top: calc(136px + env(safe-area-inset-top)); }
+}
