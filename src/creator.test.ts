@@ -396,6 +396,13 @@ describe('creatorScreens', () => {
     const r = creatorScreens(cat2, fighterBase({ bgFlow: {}, skills: ['perception', 'survival'] }), { fill: true });   // Acolyte, no tool picked
     expect(skillLevel(r.replay.originFor.full, 'insight').level).toBe(1);
     expect(r.replay.dropped).toEqual([]);
+    // Soldier with a tool to pick, left open; the bonus and package are answered.
+    const tooled = { ...soldier, grants: [...(soldier as { grants: GrantSpec[] }).grants, { kind: 'choice', id: 'tool', name: 'Tool', pick: 1, options: [{ id: 't1', kind: 'prof', name: 'Lute', cat: 'tool', target: 'Lute' }] }] } as Entry;
+    const cat3 = mergeCatalog([...entries, ...extra.filter((e) => e !== soldier), tooled], null);
+    const bgFlow = { '': { picks: { abil: ['o1', 'o1', 'o2'] }, counted: {}, links: {}, equip: 'A' as const } };
+    const s = creatorScreens(cat3, fighterBase({ background: 'background/soldier', bgFlow }), { fill: true }).replay.originFor.full;
+    expect(s.grants.filter((g) => g.kind === 'abil').map((g) => [g.ab, g.val])).toEqual([['str', '2'], ['dex', '1']]);
+    expect(s.inv.map((i) => i.name)).toContain('Rope');
     expect(replay(cat2, fighterBase({ bgFlow: {} })).dropped.some((d) => d.startsWith('Background'))).toBe(true);
   });
   const drifter = { ...soldier, id: 'background/drifter', name: 'Drifter', grants: [
