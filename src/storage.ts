@@ -256,7 +256,8 @@ export class ImportError extends Error {}
 // newer app (migrate() would drop what this version doesn't know), and how many failed (not a character, or the
 // browser refused: storage full), so the index never lists a character that has no sheet.
 export function writeBackup(data: unknown): { added: { id: string; c: Character }[]; newer: number; failed: number } {
-  const d = data as { app?: string; characters?: unknown[] } | null;
+  const d = data as { app?: string; kind?: unknown; characters?: unknown[] } | null;
+  if (d?.app === BACKUP_APP && d.kind === 'catalog-pack') throw new ImportError('This is book data, not a character backup. Import it with Import PHB data instead.');
   if (!d || d.app !== BACKUP_APP || !Array.isArray(d.characters)) throw new ImportError('Not a character sheet backup file.');
   const found = d.characters.filter((x) => x && typeof x === 'object' && (x as Character).ch);
   if (!found.length) throw new ImportError('The backup has no characters.');
