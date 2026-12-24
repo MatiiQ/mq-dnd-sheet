@@ -1,5 +1,5 @@
 // Builds the local PHB pack from reference/ (../dnd-sheet-resources/reference/, outside the repo): reference/build/phb-pack.json, imported on the
-// device from the menu, and reference/build/check-phrases.json for the pre-push PHB check. Run from the repo root: npm run pack.
+// device from the menu or the welcome screen, and reference/build/check-phrases.json for the pre-push PHB check. Run from the repo root: npm run pack.
 // Nothing here may write under the repo: the pack is PHB data.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Entry, FeatureEntry } from '../../src/catalog/schema.ts';

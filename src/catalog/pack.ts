@@ -1,4 +1,4 @@
-// The pack file (the PHB and later books) built by `npm run pack` and imported from the menu: checked before anything is stored.
+// The pack file (the PHB and later books) built by `npm run pack` and imported from the menu or the welcome screen: checked before anything is stored.
 import { rekeyPack } from './merge';
 import { isObj, KINDS, SOURCES, validateEntry, type Entry, type Kind } from './schema';
 
@@ -12,7 +12,7 @@ export function parsePackFile(text: string): PackResult {
   try { data = JSON.parse(text); } catch { return { ok: false, error: 'This file isn’t valid JSON. It may be incomplete; send it again.' }; }
   const d = (typeof data === 'object' && data !== null ? data : {}) as Record<string, unknown>;
   if (d.app !== 'dnd-character-sheet' || d.kind !== 'catalog-pack') {
-    return { ok: false, error: Array.isArray(d.characters) ? 'This is a character backup, not book data. Import it under Backup.' : 'This file isn’t book data for this app.' };
+    return { ok: false, error: Array.isArray(d.characters) ? 'This is a character backup, not book data. Import it with the backup import instead.' : 'This file isn’t book data for this app.' };
   }
   if (d.version !== 1) return { ok: false, error: `This data is version ${String(d.version)}; this app reads version 1. Build it again with npm run pack.` };
   if (!Array.isArray(d.entries)) return { ok: false, error: 'This data file has no entries.' };
