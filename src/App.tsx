@@ -106,7 +106,8 @@ function SheetApp({ store, draftUi, onCharacters, initialEdit = false, onEditSho
   const [hdPrompt, setHdPrompt] = useState(false);
   // A full-screen wizard over the sheet (UI only, never saved).
   const [wizard, setWizard] = useState<'levelup' | null>(null);
-  const [undoAsk, setUndoAsk] = useState(false);
+  // The character the undo question is about: another window can delete it, and the next one opens.
+  const [undoAsk, setUndoAsk] = useState<string | null>(null);
   // A rest or Dawn waiting for die rolls (restRolls). UI state only, never saved.
   const [restAsk, setRestAsk] = useState<{ event: RestEvent; asks: RollAsk[] } | null>(null);
   // The row a shortcut opens (reveal). UI state only, never saved.
@@ -145,7 +146,7 @@ function SheetApp({ store, draftUi, onCharacters, initialEdit = false, onEditSho
     setForm(null);
     setHdPrompt(false);
     setWizard(null);
-    setUndoAsk(false);
+    setUndoAsk(null);
     setRestAsk(null);
     setFocus(null);
     setSaid(null);
@@ -191,7 +192,7 @@ function SheetApp({ store, draftUi, onCharacters, initialEdit = false, onEditSho
       <div className={'sheet' + (wide ? ' wide' : '')}>
         <TopBar store={store} activeSec={activeSec} setActiveSec={setActiveSec} menuOpen={menuOpen} setMenuOpen={setMenuOpen}
           onToggleEdit={() => { setEdit(!edit); setForm(null); }} onSwitched={onSwitched} onRest={onRest}
-          onLevelUp={() => setWizard('levelup')} onUndoLevel={() => setUndoAsk(true)} onCharacters={onCharacters} />
+          onLevelUp={() => setWizard('levelup')} onUndoLevel={() => setUndoAsk(store.charId)} onCharacters={onCharacters} />
         <div className="sheet-body">
           <div className="sheet-left">
             {store.isExample && (
@@ -201,7 +202,7 @@ function SheetApp({ store, draftUi, onCharacters, initialEdit = false, onEditSho
               </div>
             )}
             {draftUi}
-            {undoAsk && <UndoLevelPrompt c={c} onConfirm={(cat) => { update((x) => undoLevel(x, cat)); setUndoAsk(false); }} onCancel={() => setUndoAsk(false)} />}
+            {undoAsk === store.charId && <UndoLevelPrompt c={c} onConfirm={(cat) => { update((x) => undoLevel(x, cat)); setUndoAsk(null); }} onCancel={() => setUndoAsk(null)} />}
             {restAsk && <RestPrompt event={restAsk.event} asks={restAsk.asks} onDone={(r) => runRest(restAsk.event, r)} onCancel={() => setRestAsk(null)} />}
             {edit && <EditDetails onReset={() => { store.resetCurrent(); onSwitched(true); }} />}
             <Vitals />

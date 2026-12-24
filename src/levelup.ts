@@ -313,8 +313,6 @@ export function levelPlan(c: Character, pick: ClassPick, cat: Catalog | null, an
   steps.push(...growing);
   // Replacing a known option (AU p.13; PHB p.93, p.141, p.153): after a choice that grew, for swapOn 'pick'; for
   // swapOn 'level', on every level of the class whose features hold options, after that choice's step or alone.
-  // The Witch's Charms and Curses are 'level' by a house rule: the homebrew ties a replacement to gaining a new hex
-  // (bHB, 01-witch.md, Charms and Curses).
   const swap = (e: Entry, ch: ChoiceSpec, on: string): Step =>
     ({ key: 'swap:' + e.id + '/' + ch.id + '@' + r.lvl, kind: 'swap', title: e.name + ': replace one ' + ch.name, entry: e, choice: ch, held: heldPicks(x, cat, on, ch), onSheet: on });
   const grown = steps.flatMap((s) => ((s.kind === 'choice' || s.kind === 'grow') && s.choice?.swapOn === 'pick' && s.entry ? [[s, swap(s.entry, s.choice, s.onSheet!)] as const] : []));
