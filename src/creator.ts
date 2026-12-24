@@ -368,6 +368,12 @@ export function replayOrigin(cat: Catalog, a: CreatorAnswers, opts: { fill?: boo
       const asked = choiceSteps(cat, c, e, flow, ORIGIN_OPTS).every((st) => choiceStepReady(cat, c, st, flow, ORIGIN_OPTS).ready);
       if (asked || !opts.fill) dropped.push(label + ' ' + e.name + ': ' + errText(err));
       if (asked) failed[which] = `${e.name} no longer fits: ${errText(err)}`;
+      // While filling, an open question must not hide the background's fixed proficiencies from the preview.
+      // The feat goes too: its questions are what usually is open.
+      else if (opts.fill && use.kind === 'background') {
+        const fixed: Entry = { ...use, feat: '', grants: (use.grants ?? []).filter((g) => g.kind === 'prof' && !g.target?.startsWith('$')) };
+        c = addFromCatalog(c, cat, fixed, { picks: {}, counted: {}, links: {}, equip: 'none' });
+      }
     }
   }
   // Common plus the chosen languages (PHB p.37), as language proficiencies like the sheet's own.

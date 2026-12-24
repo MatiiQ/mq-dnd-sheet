@@ -392,6 +392,12 @@ describe('creatorScreens', () => {
     expect(replay(cat2, a).dropped.some((d) => d.startsWith('Background'))).toBe(true);
     expect(screen(r, 'abilities/bonus')).toMatchObject({ ready: false, missing: 'Choose your background bonus' });
   });
+  it('fill: a background with an open question keeps its fixed skills in the Origin preview; Create replay still asks', () => {
+    const r = creatorScreens(cat2, fighterBase({ bgFlow: {}, skills: ['perception', 'survival'] }), { fill: true });   // Acolyte, no tool picked
+    expect(skillLevel(r.replay.originFor.full, 'insight').level).toBe(1);
+    expect(r.replay.dropped).toEqual([]);
+    expect(replay(cat2, fighterBase({ bgFlow: {} })).dropped.some((d) => d.startsWith('Background'))).toBe(true);
+  });
   const drifter = { ...soldier, id: 'background/drifter', name: 'Drifter', grants: [
     { kind: 'choice', id: 'abil', name: 'Ability scores', pick: 3, repeat: true,
       options: ABILITY_KEYS.map((ab, i): GrantSpec => ({ id: 'o' + (i + 1), kind: 'abil', name: ab.toUpperCase() + ' +1', ab, val: '1', cap: 20 })) },
