@@ -45,8 +45,8 @@ on a narrow one everything scrolls in one column. Menu › Layout forces 1 or 2 
 
 ### Characters
 - With no character of your own, the app opens on the **Characters** screen: your characters (name, class and levels,
-  an HP bar), **+ New character** (**Step by step** or **Blank sheet**, which opens in edit mode), **Import backup**, and
-  the two examples. An example opens on launch only next to a character of your own. **Menu › Characters** shows it any
+  an HP bar), **+ New character** (**Step by step** or **Blank sheet**, which opens in edit mode), **Import backup**,
+  **PHB data** (import or remove the book data), and the two examples. An example opens on launch only next to a character of your own. **Menu › Characters** shows it any
   time, with "Back to" the open sheet; the menu has no new-character button. Delete and duplicate stay in the menu.
 
 ### Creating a character
@@ -289,7 +289,8 @@ is ever copied in). Every `reference/` and `resources/` path in this README mean
    - `check-phrases.json`: short phrases (8 words) taken from the start and middle of every PHB description, used
      by the check below.
 2. Get `phb-pack.json` onto the iPad (AirDrop or Files) and import it **inside the installed Home Screen app**:
-   Rest · More › **PHB data** › *Import PHB data*. Safari tabs and the Home Screen app keep separate storage,
+   **PHB data** › *Import PHB data*, on the Characters screen (where the app opens with no character of your own)
+   or in the menu. Safari tabs and the Home Screen app keep separate storage,
    so importing in a tab does nothing for the installed app. The file is checked before it is stored; a bad
    file leaves the current data alone.
 3. The data is kept in the device's IndexedDB, never in the repo and never in the deployed app. **Remove** in the

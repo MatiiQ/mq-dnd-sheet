@@ -54,6 +54,6 @@ it('any other broken entry says to update an older app', () => {
   }
 });
 it('names book data when the file is something else', () => {
-  expect(parsePackFile('{"app":"dnd-character-sheet","version":1,"characters":[]}')).toEqual({ ok: false, error: 'This is a character backup, not book data. Import it under Backup.' });
+  expect(parsePackFile('{"app":"dnd-character-sheet","version":1,"characters":[]}')).toEqual({ ok: false, error: 'This is a character backup, not book data. Import it with the backup import instead.' });
   expect(parsePackFile('{}')).toEqual({ ok: false, error: 'This file isn’t book data for this app.' });
 });

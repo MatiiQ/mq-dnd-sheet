@@ -51,6 +51,7 @@ describe('Welcome', () => {
   it('shows on a store with no characters', () => {
     mount(<App />);
     expect(btn('+ New character')).toBeTruthy();
+    expect(btn('Import PHB data')).toBeTruthy();
     expect(document.body.textContent).toContain('Examples');
     expect(document.querySelector('.sheet')).toBeNull();
     tap(btn('Ilyra Moonbrook'));
@@ -63,6 +64,7 @@ describe('Welcome', () => {
     tap(label('Menu: rests and characters'));
     tap(btn('Characters'));
     expect(btn('Back to Ann')).toBeTruthy();
+    expect(btn('Import PHB data')).toBeTruthy();
     tap(btn('Back to Ann'));
     expect(document.querySelector('.char-name')?.textContent).toBe('Ann');
     tap(label('Menu: rests and characters'));

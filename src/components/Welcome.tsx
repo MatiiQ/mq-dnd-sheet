@@ -2,6 +2,7 @@
 // read only the index (name, info, an HP bar), never the sheets. Delete and duplicate stay in the menu, for the open sheet.
 import { useRef, useState, type ReactNode } from 'react';
 import { charInfo, charName, EXAMPLES, importFile, type CharacterStore } from '../storage';
+import { PhbData } from './PhbData';
 
 export function Welcome({ store, draft, onOpen, onNew, onBlank, onBack, onImported }: {
   store: CharacterStore; draft: ReactNode; onOpen: (id: string) => void; onNew: () => void; onBlank: () => void; onBack?: () => void; onImported: () => void;
@@ -54,6 +55,7 @@ export function Welcome({ store, draft, onOpen, onNew, onBlank, onBack, onImport
             <button type="button" className="menu-btn" onClick={() => setChoosing(false)}>Cancel</button>
           </div>
         )}
+        <PhbData />
         <span className="label">Examples</span>
         <div className="col gap-8">
           {EXAMPLES.map(({ id, make }) => {
