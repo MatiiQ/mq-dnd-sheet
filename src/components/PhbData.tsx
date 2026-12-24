@@ -16,7 +16,9 @@ export function PhbData() {
 
   const importPack = async (file: File | undefined) => {
     if (!file) return;
-    const r = parsePackFile(await file.text());
+    let text: string;
+    try { text = await file.text(); } catch { setMsg('That file could not be read. The current PHB data stays.'); return; }
+    const r = parsePackFile(text);
     if (!r.ok) { setMsg(r.error + ' The current PHB data stays.'); return; }
     try {
       await putPack(r.entries);
@@ -34,7 +36,7 @@ export function PhbData() {
   return (
     <>
       <span className="label">PHB data</span>
-      <span className="small">{status}</span>
+      <span role="status" className="small">{status}</span>
       <div className="row gap-8">
         <button type="button" className="btn grow" style={{ padding: '0 10px' }} onClick={() => fileRef.current?.click()}>Import PHB data</button>
         {loaded && (
@@ -44,7 +46,7 @@ export function PhbData() {
         <input ref={fileRef} type="file" accept="application/json,.json" hidden
           onChange={(e) => { importPack(e.target.files?.[0]); e.target.value = ''; }} />
       </div>
-      <span className="small">{msg ?? 'On iPad, import inside the installed Home Screen app. Safari tabs keep separate storage.'}</span>
+      <span role="status" className="small">{msg ?? 'On iPad, import inside the installed Home Screen app. Safari tabs keep separate storage.'}</span>
     </>
   );
 }
