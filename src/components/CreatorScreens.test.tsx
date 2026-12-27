@@ -45,9 +45,42 @@ function render(Screen: (p: ScreenProps) => ReactNode, a: CreatorAnswers, set?: 
 const tile = (t: string) => [...document.querySelectorAll('.tile-pick')].find((b) => b.textContent?.startsWith(t));
 
 describe('creator screens', () => {
-  it("an older draft's rare language takes no slot: a Standard Language can still be picked", () => {
-    render(Languages, A({ languages: ['Abyssal', 'Elvish'] }));
-    expect(tile('Abyssal')).toBeUndefined();
+  it('a rare language is marked and takes one of the two slots', () => {
+    render(Languages, A());
+    expect(tile('Abyssal')!.textContent).toContain('Rare');
+    expect(tile('Elvish')!.textContent).not.toContain('Rare');
+    tap(tile('Abyssal'));
+    tap(tile('Elvish'));
+    tap(tile('Dwarvish'));
+    expect(seen.languages).toEqual(['Abyssal', 'Elvish']);
+    expect(document.body.textContent).toContain('2 of 2 chosen');
+    expect(creatorScreens(cat, seen, { fill: true }).screens.find((s) => s.key === 'origin/languages')!.ready).toBe(true);
+  });
+  it('a language the class gives is held and takes no slot, even when picked before the class (Druid, Rogue)', () => {
+    const srd = mergeCatalog(srdEntries, null);
+    for (const [cls, name] of [['class/druid', 'Druidic'], ['class/rogue', 'Thieves’ Cant']]) {
+      const Real = (p: ScreenProps) => <Languages {...p} cat={srd} />;
+      const ready = () => creatorScreens(srd, seen, { fill: true }).screens.find((s) => s.key === 'origin/languages')!.ready;
+      render(Real, A({ cls, languages: [name, 'Elvish'] }));
+      expect(tile(name)!.textContent).toContain('Rare · From your class');
+      expect(document.body.textContent).toContain('1 of 2 chosen');
+      expect(ready()).toBe(false);
+      tap(tile(name));
+      expect(seen.languages).toEqual(['Elvish']);
+      tap(tile(name));
+      expect(seen.languages).toEqual(['Elvish']);
+      tap(tile('Sylvan'));
+      expect(seen.languages).toEqual(['Elvish', 'Sylvan']);
+      expect(ready()).toBe(true);
+      unmount();
+    }
+    render((p) => <Languages {...p} cat={srd} />, A());
+    tap(tile('Druidic'));
+    expect(seen.languages).toEqual(['Druidic']);
+  });
+  it('a language the catalog no longer has takes no slot: another can still be picked', () => {
+    render(Languages, A({ languages: ['Gone', 'Elvish'] }));
+    expect(tile('Gone')).toBeUndefined();
     expect(document.body.textContent).toContain('1 of 2 chosen');
     tap(tile('Dwarvish'));
     expect(seen.languages).toEqual(['Elvish', 'Dwarvish']);

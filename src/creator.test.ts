@@ -453,10 +453,11 @@ describe('creatorScreens', () => {
     const buy = creatorScreens(cat2, fighterBase({ method: 'buy', scores: { str: 15, dex: 15, con: 15, int: 15, wis: 8, cha: 8 } }), { fill: true });
     expect(screen(buy, 'abilities/scores').missing).toBe('9 points over budget');
   });
-  it('the Languages screen offers only the Standard Languages (PHB p.37)', () => {
+  it('the Languages screen offers the Standard Languages, then the Rare ones, never Common (PHB p.37)', () => {
     const names = languageOptions(mergeCatalog([...entries, lang('Druidic'), lang('Abyssal')], null)).map((p) => p.name);
     expect(names).toContain('Elvish');
-    for (const rare of ['Common', 'Druidic', 'Abyssal']) expect(names).not.toContain(rare);
+    expect(names).not.toContain('Common');
+    expect(names.slice(-2).sort()).toEqual(['Abyssal', 'Druidic']);
   });
   it('one non-Common language in the catalog: languages asks for 1', () => {
     const oneLangCat = mergeCatalog(entries.filter((e) => e.id !== 'prof/dwarvish'), null);

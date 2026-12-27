@@ -50,11 +50,21 @@ export const POINT_COST: Record<number, number> = { 8: 0, 9: 1, 10: 2, 11: 3, 12
 export const POINT_BUDGET = 27;
 // Standard Array (PHB p.38); the one list lives in schema.ts (the catalog check and the pack parser read it too).
 export const STANDARD_ARRAY = SCHEMA_STANDARD_ARRAY;
-// The Standard Languages table (PHB p.37): the two languages besides Common come from it. The Rare Languages (Druidic,
-// Thieves' Cant, Abyssal…) come only from features.
+// The Standard Languages table (PHB p.37): by the book, the two languages besides Common come from it. The creator also
+// offers the Rare Languages (Druidic, Thieves' Cant, Abyssal…), marked as rare, for a DM who allows them.
 export const STANDARD_LANGUAGES = ['Common Sign Language', 'Draconic', 'Dwarvish', 'Elvish', 'Giant', 'Gnomish', 'Goblin', 'Halfling', 'Orc'];
-// The catalog's languages a new character chooses from.
-export const languageOptions = (cat: Catalog) => entriesOf(cat, 'prof').filter((p) => p.cat === 'language' && STANDARD_LANGUAGES.includes(p.name));
+export const isRareLanguage = (name: string) => !STANDARD_LANGUAGES.includes(name);
+// The catalog's languages a new character chooses from: the standard ones, then the rare ones.
+export const languageOptions = (cat: Catalog) => entriesOf(cat, 'prof').filter((p) => p.cat === 'language' && p.name !== 'Common')
+  .sort((x, y) => Number(isRareLanguage(x.name)) - Number(isRareLanguage(y.name)));
+// The two picks: how many the catalog allows, the answers that count, and the languages the class gives at level 1
+// anyway (Druidic, PHB p.80; Thieves' Cant, PHB p.129), which never use up a pick.
+export function languagePicks(cat: Catalog, a: CreatorAnswers): { need: number; own: string[]; given: string[] } {
+  const given = entriesOf(cat, 'feature').filter((f) => 'class/' + f.cls === a.cls && !f.sub && f.lvl === 1)
+    .flatMap((f) => f.grants.flatMap((g) => (g.kind === 'prof' && g.cat === 'language' && g.target && !g.target.startsWith('$') ? [g.target] : [])));
+  const free = languageOptions(cat).filter((p) => !given.includes(p.name));
+  return { need: Math.min(2, free.length), own: a.languages.filter((n) => free.some((p) => p.name.toLowerCase() === n.toLowerCase())), given };
+}
 
 // A class tile's two lines: "d12 · Primary: Strength · Saves: STR, CON", then the app's blurb.
 export function classTileText(cls: ClassEntry): { meta: string; body: string } {
@@ -550,9 +560,7 @@ export function creatorScreens(cat: Catalog, a: CreatorAnswers, opts: { fill?: b
   const oc = screens.filter((x) => x.body.kind === 'origin-choice');
   const shared = new Set(oc.filter((x) => oc.some((y) => y !== x && y.title === x.title)));
   for (const x of shared) if (x.body.kind === 'origin-choice' && x.body.step.kind === 'choice') x.title = `${x.title} · ${x.body.step.node.title}`;
-  const langOpts = languageOptions(cat);
-  const langNeed = Math.min(2, langOpts.length);
-  const langHave = a.languages.filter((n) => langOpts.some((p) => p.name.toLowerCase() === n.toLowerCase())).length;
+  const { need: langNeed, own: { length: langHave } } = languagePicks(cat, a);
   push('origin', 'origin/languages', 'Languages', { kind: 'languages' },
     r.failed.languages ? not(r.failed.languages) : langHave >= langNeed ? READY : not(`Choose ${plural(langNeed - langHave, 'more language', 'more languages')}`));
   const skillHave = a.skills.filter((k) => skillLevel(r.originFor.full, k).level < 1).length;

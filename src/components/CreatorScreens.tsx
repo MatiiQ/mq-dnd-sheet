@@ -6,7 +6,7 @@ import { choiceKey, type ChoiceStep, type FlowAnswers } from '../catalog/flow';
 import { entriesOf, type Catalog } from '../catalog/merge';
 import type { BackgroundEntry, ClassEntry, Entry } from '../catalog/schema';
 import {
-  applyRolled, assignScore, assigned, bonusMode, chooseClass, classOf, classTileText, dropLowest, languageOptions, parseTotals, POINT_BUDGET, pointsSpent, scorePool,
+  applyRolled, assignScore, assigned, bonusMode, chooseClass, classOf, classTileText, dropLowest, isRareLanguage, languageOptions, languagePicks, parseTotals, POINT_BUDGET, pointsSpent, scorePool,
   setBonusMode, setBonusPick, setMethod, setStart, toggleBonusThree, type CreatorAnswers, type ReplaySteps
 } from '../creator';
 import { masteryText } from '../actions';
@@ -114,20 +114,23 @@ export function OriginChoice({ cat, a, set, source, step, c }: ScreenProps & { s
 }
 
 export function Languages({ cat, a, set }: ScreenProps) {
-  const langs = languageOptions(cat);
-  const need = Math.min(2, langs.length);
-  // Only offered names count: an older draft's rare language (no tile to tap out) must not fill a slot.
-  const offered = (xs: string[]) => xs.filter((s) => langs.some((l) => l.name === s));
+  const { need, own, given } = languagePicks(cat, a);
+  // Only the picks that count are kept: a language the catalog no longer has (no tile to tap out) or the class gives
+  // must not fill a slot.
   const toggle = (n: string) => set((x) => {
-    const cur = offered(x.languages);
-    return { ...x, languages: cur.includes(n) ? cur.filter((s) => s !== n) : cur.length < need ? [...cur, n] : cur };
+    const cur = languagePicks(cat, x).own;
+    return { ...x, languages: cur.includes(n) ? cur.filter((s) => s !== n) : !given.includes(n) && cur.length < need ? [...cur, n] : cur };
   });
   return (
     <div className="col gap-8">
       <h3 className="block-title">Languages</h3>
-      <span className="small">You know Common. Choose {need} more · {offered(a.languages).length} of {need} chosen</span>
+      <span className="small">You know Common. Choose {need} more · {own.length} of {need} chosen</span>
       <div className="tile-grid">
-        {langs.map((l) => <ChoiceTile key={l.id} title={l.name} selected={a.languages.includes(l.name)} onSelect={() => toggle(l.name)} />)}
+        {languageOptions(cat).map((l) => {
+          const held = given.includes(l.name), picked = a.languages.includes(l.name);
+          return <ChoiceTile key={l.id} title={l.name} meta={[isRareLanguage(l.name) && 'Rare', held && 'From your class'].filter(Boolean).join(' · ') || undefined}
+            selected={picked} held={held} picked={picked} onSelect={() => toggle(l.name)} />;
+        })}
       </div>
     </div>
   );
