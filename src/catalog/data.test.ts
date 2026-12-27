@@ -48,6 +48,11 @@ it('which SRD classes and features replace a spell on a level', () => {
     'feature/warlock/mystic-arcanum/arc class -']);
 });
 
+it('weighs ammunition per piece, not per bundle (PHB p.222)', () => {
+  const ammo = (items as ItemEntry[]).filter((e) => e.cat === 'ammo').map((e) => [e.id, e.wt]);
+  expect(ammo).toEqual([['item/arrows', 0.05], ['item/bolts', 0.075], ['item/firearm-bullets', 0.2], ['item/needles', 0.02], ['item/sling-bullets', 0.075]]);
+});
+
 describe('SRD spells', () => {
   const list = spells as SpellEntry[];
   it('holds every spell in SRD 5.2.1', () => expect(list).toHaveLength(339));

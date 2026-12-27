@@ -104,3 +104,19 @@ describe('tabs', () => {
     expect(document.getElementById('form-spell')).toBeNull();
   });
 });
+
+it('a copy opens with no filter on the Actions tab', () => {
+  const net = { id: 'net', name: 'Net', hit: '', dmg: '', info: '', mastery: '', econ: 'action', group: 'other' };
+  localStorage.setItem('dnd-sheet-v3:a', JSON.stringify({ ...named('Ann'), tab: 'actions', attacks: [net], actionLabels: { list: [{ id: 'A', name: 'Tricks' }], of: { 'attack:net': 'A' } } }));
+  localStorage.setItem('dnd-index-v3', JSON.stringify({ active: 'a', list: [{ id: 'a', name: 'Ann' }] }));
+  mount(<App />);
+  const filter = (by: string, t: string) => [...label('Show actions by ' + by)!.querySelectorAll('button')].find((b) => b.textContent === t)!;
+  tap(filter('label', 'Tricks'));
+  tap(filter('timing', 'Action'));
+  expect(filter('label', 'Tricks').getAttribute('aria-pressed')).toBe('true');
+  openMenu();
+  tap(btn('Duplicate this character'));
+  expect(document.querySelector('.char-name')?.textContent).toBe('Ann (copy)');
+  expect(filter('label', 'Tricks').getAttribute('aria-pressed')).toBe('false');
+  expect(filter('timing', 'All').getAttribute('aria-pressed')).toBe('true');
+});

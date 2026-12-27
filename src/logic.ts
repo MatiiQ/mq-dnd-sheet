@@ -1039,15 +1039,17 @@ export function maxFields(kind: MaxKind, text: string): Pick<Counter, 'max' | 'm
   return isMaxFormula(t) ? { maxV: t } : null;
 }
 
-// A weapon's loaded ammunition stays only while it names an item in inv, outside any container, with quantity
-// 1 or more, that canLoad accepts: so it clears when the ammunition goes, runs out, is packed away or doesn't fit, or an edit changes the weapon. Run
-// after fixContainers, which may change `in`. Returns c when nothing changes.
+// A weapon's loaded ammunition stays only while it names an item in inv, outside any container, that canLoad accepts:
+// so it clears when the ammunition goes, is packed away or doesn't fit, or an edit changes the weapon. Ammunition at
+// quantity 0 stays loaded on purpose, so the count can go back up and the last shot keeps its magic bonus. The app
+// doesn't block the attack then (a simplification: the Ammunition property needs ammunition to fire, PHB p.213).
+// Run after fixContainers, which may change `in`. Returns c when nothing changes.
 function fixLoads(c: Character): Character {
   let changed = false;
   const inv = c.inv.map((it) => {
     if (it.load === undefined) return it;
     const a = c.inv.find((x) => x.id === it.load);
-    if (a && !a.in && a.qty >= 1 && canLoad(it, a)) return it;
+    if (a && !a.in && canLoad(it, a)) return it;
     changed = true;
     return withoutKeys(it, ['load']);
   });
@@ -1082,12 +1084,35 @@ export function normalize(c0: Character): Character {
   const top = maxHpOf(c);
   if (c.hp > top || c.pactUsed > c.pactMax) changed = true;
   // Last, the companions and forms (a Concentration they end clears its castFx here too), cast state of effects no
-  // longer on, then a spent Spell Scroll whose effect has ended (castFromScroll).
-  return fixInitRoll(dropSpentScrolls(fixCastFx(fixCreatures(changed ? { ...c, res, inv, hp: Math.min(c.hp, top), pactUsed: Math.min(c.pactUsed, c.pactMax) } : c))));
+  // longer on, then a spent Spell Scroll whose effect has ended (castFromScroll). Action labels after that, because
+  // dropSpentScrolls removes entries too.
+  return fixInitRoll(fixActionLabels(dropSpentScrolls(fixCastFx(fixCreatures(changed ? { ...c, res, inv, hp: Math.min(c.hp, top), pactUsed: Math.min(c.pactUsed, c.pactMax) } : c)))));
 }
 // The rolled Initiative total (Character.initRoll): a whole number 1–99 stays, anything else goes.
 const fixInitRoll = (c: Character): Character =>
   !('initRoll' in c) || (Number.isInteger(c.initRoll) && c.initRoll! >= 1 && c.initRoll! <= 99) ? c : withoutKeys(c, ['initRoll']);
+// The labels of the Actions tab (Character.actionLabels): blank and malformed ones go, and of two with one id or one name
+// (normName) the first stays, with the rows of both. A row keeps its label while its entry is on the sheet, also when the
+// tab doesn't show it now (an unprepared spell, a stowed weapon), so the computed rows are never the test.
+function fixActionLabels(c: Character): Character {
+  if (!('actionLabels' in c)) return c;
+  const raw = c.actionLabels as { list?: unknown; of?: unknown } | null | undefined;
+  const list: { id: string; name: string }[] = [], kept = new Map<string, string>();
+  for (const x of Array.isArray(raw?.list) ? raw.list as ({ id?: unknown; name?: unknown } | null)[] : []) {
+    const id = x?.id, name = typeof x?.name === 'string' ? x.name.trim() : '';
+    if (typeof id !== 'string' || !id || !name || kept.has(id)) continue;
+    const same = list.find((l) => normName(l.name) === normName(name));
+    kept.set(id, same?.id ?? id);
+    if (!same) list.push({ id, name });
+  }
+  if (!list.length) return withoutKeys(c, ['actionLabels']);
+  const entries = new Set([...c.grants.map((x) => 'grant:' + x.id), ...c.spells.map((x) => 'spell:' + x.id),
+    ...c.inv.map((x) => 'item:' + x.id), ...c.attacks.map((x) => 'attack:' + x.id)]);
+  const of = Object.fromEntries(Object.entries(raw?.of && typeof raw.of === 'object' ? raw.of : {})
+    .flatMap(([key, id]) => (entries.has(key) && kept.has(id) ? [[key, kept.get(id)!]] : [])));
+  const out = { list, of };
+  return JSON.stringify(out) === JSON.stringify(raw) ? c : { ...c, actionLabels: out };
+}
 // The HP that soul casts took (Character.soulCost): a whole number of 1 or more stays, anything else goes.
 const fixSoulCost = (c: Character): Character =>
   !('soulCost' in c) || (Number.isInteger(c.soulCost) && c.soulCost! >= 1) ? c : withoutKeys(c, ['soulCost']);

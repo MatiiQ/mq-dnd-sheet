@@ -64,6 +64,23 @@ export function EntryActions({ name, onEdit, onRemove, confirm }: { name: string
   );
 }
 
+// A section's options (the Inventory tab's sections, the Actions tab's labels): rename, move, remove (tap twice). note: what happens to the rows, shown while Remove is armed.
+// id: gives the Move buttons the element ids <id>-up and <id>-down, so that a move can put the focus back.
+export function SectionMenu({ first, last, note, id, onRename, onMove, onRemove }: {
+  first: boolean; last: boolean; note: string; id?: string; onRename: () => void; onMove: (dir: -1 | 1) => void; onRemove: () => void;
+}) {
+  const [armed, tap] = useArmed(6000);
+  return (
+    <div role="group" aria-label="Section options" className="row wrap gap-6 dashed-box">
+      <button type="button" className="btn btn-sm" onClick={onRename}>Rename</button>
+      <button type="button" id={id && id + '-up'} className="btn btn-sm" aria-disabled={first || undefined} onClick={() => !first && onMove(-1)}>Move up</button>
+      <button type="button" id={id && id + '-down'} className="btn btn-sm" aria-disabled={last || undefined} onClick={() => !last && onMove(1)}>Move down</button>
+      <button type="button" className={'btn btn-sm btn-danger' + (armed ? ' armed' : '')} onClick={() => tap(onRemove)}>{armed ? 'Tap again to remove' : 'Remove'}</button>
+      {armed && <span role="status" className="small">{note}</span>}
+    </div>
+  );
+}
+
 // ---------- list entry that expands on tap ----------
 // Tapping the head shows the body plus Edit / Remove, so entries change without Edit mode. In Edit mode the
 // buttons stay in the row, as before, and never repeat in the body. `before` and `side` sit outside the tap target;
@@ -347,10 +364,10 @@ export function DamageTypeField({ value, onChange, style }: { value: string; onC
 }
 
 // list: the id of a <datalist> of suggestions.
-export function TextField({ label, value, onChange, placeholder, style, list }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; style?: CSSProperties; list?: string }) {
+export function TextField({ label, value, onChange, placeholder, style, list, id }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; style?: CSSProperties; list?: string; id?: string }) {
   return (
     <label className="field" style={style}>{label}
-      <input type="text" className="input" value={value} placeholder={placeholder} list={list} onChange={(e) => onChange(e.target.value)} />
+      <input type="text" id={id} className="input" value={value} placeholder={placeholder} list={list} onChange={(e) => onChange(e.target.value)} />
     </label>
   );
 }

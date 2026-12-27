@@ -1,12 +1,13 @@
 // The Actions tab, computed from the sheet: weapon attacks, Unarmed Strike, spells, feature actions and extra
-// damage. Pure functions of the character; nothing here is stored.
+// damage. Pure functions of the character; nothing here is stored, except the player's own labels at the end
+// (Character.actionLabels).
 import { titled } from './catalog/copy';
 import type { Catalog } from './catalog/merge';
 import { slug, type SpellPart } from './catalog/schema';
 import { valueAt } from './catalog/value';
 import { hasProp, isWeapon, twoHanded, versatile, weaponKind, weaponMatches, weaponsHeld } from './hands';
 import { activeGrants, hasActiveEffect, isActive, isOn, linkOf, magicWorks, sourceLabel, sourceOf } from './links';
-import { ABILITIES, abilityMod, charLevel, abilityName, castAbOf, featureHdPools, fmt, normName, num, partsTotal, profBonus, profList, hasProf, saveDc, spellAttackFor, spellSaveDcFor, spellUsable, toggleEffect, valueCtx, type AcPart } from './logic';
+import { ABILITIES, abilityMod, charLevel, abilityName, castAbOf, featureHdPools, fmt, newId, normName, num, partsTotal, profBonus, profList, hasProf, saveDc, spellAttackFor, spellSaveDcFor, spellUsable, toggleEffect, valueCtx, type AcPart } from './logic';
 import type { Ability, Character, Econ, Feature, Grant, Item, Resource, Spell } from './types';
 
 // The "Weapons not held" list: weapons not in hand, equipped first. A weapon inside a container is left out: the player
@@ -414,3 +415,46 @@ export function extraDamage(c: Character): ExtraDamage[] {
   return [...granted, ...c.riders.map((r): ExtraDamage => ({ key: 'rider:' + r.id, name: r.name, dice: r.dice, when: '', manual: true }))];
 }
 export const extraText = (x: ExtraDamage) => (x.dtype ? x.dice + ' ' + x.dtype : x.dice);
+
+// ---------- the player's labels ----------
+// A row's key is 'grant:', 'spell:', 'item:' or 'attack:' and its entry's id. Each change returns c itself when nothing
+// changes.
+type Labels = NonNullable<Character['actionLabels']>;
+const labelsOf = (c: Character): Labels => c.actionLabels ?? { list: [], of: {} };
+const withoutRows = (of: Labels['of'], gone: (key: string, id: string) => boolean) => Object.fromEntries(Object.entries(of).filter(([k, v]) => !gone(k, v)));
+export const labelOf = (c: Character, key: string): string | undefined => c.actionLabels?.of[key];
+// id null: no label. An id that no label has changes nothing.
+export function setRowLabel(c: Character, key: string, id: string | null): Character {
+  const { list, of } = labelsOf(c);
+  if ((of[key] ?? null) === id || (id !== null && !list.some((l) => l.id === id))) return c;
+  return { ...c, actionLabels: { list, of: id === null ? withoutRows(of, (k) => k === key) : { ...of, [key]: id } } };
+}
+// Gives the row the label with this name: the one there is, else a new one, last in the list.
+export function addLabel(c: Character, name: string, key: string): Character {
+  const { list, of } = labelsOf(c), n = name.trim();
+  if (!n) return c;
+  const same = list.find((l) => normName(l.name) === normName(n));
+  if (same) return setRowLabel(c, key, same.id);
+  const id = newId();
+  return { ...c, actionLabels: { list: [...list, { id, name: n }], of: { ...of, [key]: id } } };
+}
+// null: another label has this name.
+export function renameLabel(c: Character, id: string, name: string): Character | null {
+  const { list, of } = labelsOf(c), n = name.trim();
+  if (!n || !list.some((l) => l.id === id && l.name !== n)) return c;
+  if (list.some((l) => l.id !== id && normName(l.name) === normName(n))) return null;
+  return { ...c, actionLabels: { list: list.map((l) => (l.id === id ? { id, name: n } : l)), of } };
+}
+export function moveLabel(c: Character, id: string, dir: -1 | 1): Character {
+  const { list, of } = labelsOf(c), i = list.findIndex((l) => l.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return c;
+  const next = [...list];
+  [next[i], next[j]] = [next[j], next[i]];
+  return { ...c, actionLabels: { list: next, of } };
+}
+// Its rows lose the label; no action goes. The last label returns the key as undefined, so that applyPatch clears it.
+export function removeLabel(c: Character, id: string): Character {
+  const { list, of } = labelsOf(c), rest = list.filter((l) => l.id !== id);
+  if (rest.length === list.length) return c;
+  return { ...c, actionLabels: rest.length ? { list: rest, of: withoutRows(of, (_, v) => v === id) } : undefined };
+}

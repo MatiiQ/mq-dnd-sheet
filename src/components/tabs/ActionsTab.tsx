@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  attacksPerAction, extraDamage, extraText, featureActions, lightExtra, masteryKind, masterySlots, masteryText, otherWeapons, spellActions, switchFeatureEffect, unarmedStrike, weaponAttacks,
+  addLabel, attacksPerAction, extraDamage, extraText, featureActions, labelOf, lightExtra, masteryKind, masterySlots, masteryText, moveLabel, otherWeapons, removeLabel, renameLabel, setRowLabel, spellActions, switchFeatureEffect, unarmedStrike, weaponAttacks,
   type FeatureAction, type SpellAction, type WeaponAttack
 } from '../../actions';
 import { capWords, dtypeText, titled, weaponRules } from '../../catalog/copy';
@@ -13,7 +13,7 @@ import { advWord, castSpell, COMBAT_ACTIONS, ECON_LABEL, itemOfSpell, pactLeft, 
 import { patchEntry, removeEntry, saveEntry, useEntryForm, useSheet } from '../../sheet';
 import type { Attack, Character, Die, Econ, Item, Rider, Spell } from '../../types';
 import { afterSummonCast } from '../Companions';
-import { AcTargetSwitch, AddButton, AtWillButton, Caret, DieBadge, EffectSwitch, EntryForm, EntryRow, FreeCastButton, ItemCastButtons, Step, TextField, useCast } from '../ui';
+import { AcTargetSwitch, AddButton, AtWillButton, Caret, DieBadge, EffectSwitch, EntryForm, EntryRow, FreeCastButton, ItemCastButtons, MenuIcon, SectionMenu, Step, TextField, useCast } from '../ui';
 
 type Filter = 'all' | 'action' | 'bonus' | 'reaction';
 const FILTERS: [Filter, string][] = [['all', 'All'], ['action', 'Action'], ['bonus', 'Bonus'], ['reaction', 'Reaction']];
@@ -24,6 +24,11 @@ const ATTACK_BLANK = { name: '', hit: '', dmg: '', info: '', mastery: '', econ: 
 const RIDER_BLANK = { name: '', dice: '' };
 // A typed action's timing: an old one without econ counts as an Action (typed attacks were attacks).
 const econOfAttack = (a: Attack): Econ => a.econ ?? 'action';
+const weaponName = (a: WeaponAttack) => a.name + (USE_LABEL[a.use] ? ' · ' + USE_LABEL[a.use] : '');
+// A row that can have a label. key: its entry, as in Character.actionLabels.of; sec: its section without a label.
+interface Row { key: string; sec: 'held' | 'typed' | 'damage' | 'save' | 'healing' | 'other'; econ: Econ; name: string; node: (picker: ReactNode) => ReactNode }
+// The label field that is open (one at a time): a new label for a row, or a label's new name.
+type LabelDraft = { kind: 'new'; key: string; name: string } | { kind: 'rename'; id: string; name: string; taken?: boolean };
 
 function EconTag({ econ }: { econ: Econ }) {
   return <span className={'econ-tag econ-' + econ}>{ECON_LABEL[econ]}</span>;
@@ -88,13 +93,25 @@ function ActRow({ name, sub, econ, side, body, extra }: { name: ReactNode; sub?:
     </div>
   );
 }
-export function Section({ title, children, aside }: { title: string; children: ReactNode[]; aside?: ReactNode }) {
+// The text field for a label's name.
+function LabelField({ label, value, error, onChange, onSave, onCancel }: { label: string; value: string; error?: string; onChange: (v: string) => void; onSave: () => void; onCancel: () => void }) {
+  return (
+    <form className="row wrap gap-6 sec-rename" onSubmit={(e) => { e.preventDefault(); if (value.trim()) onSave(); }}>
+      <TextField id="label-name" label={label} value={value} style={{ flex: '1 1 160px' }} onChange={onChange} />
+      <button type="submit" className="btn btn-sm btn-primary" disabled={!value.trim()}>Save</button>
+      <button type="button" className="btn btn-sm" onClick={onCancel}>Cancel</button>
+      {error && <span role="alert" className="small" style={{ flexBasis: '100%' }}>{error}</span>}
+    </form>
+  );
+}
+// head: shown in place of the plain heading. keep: shows the section with no rows too.
+export function Section({ title, children, aside, head, keep }: { title: string; children: ReactNode[]; aside?: ReactNode; head?: ReactNode; keep?: boolean }) {
   const rows = children.filter(Boolean);
   // Hidden when the filter left no rows: its header lines (aside) alone don't make it show.
-  if (!rows.length) return null;
+  if (!rows.length && !keep) return null;
   return (
     <section className="block col gap-6">
-      <h3 className="block-title">{title}</h3>
+      {head ?? <h3 className="block-title">{title}</h3>}
       {aside}
       {rows}
     </section>
@@ -102,7 +119,7 @@ export function Section({ title, children, aside }: { title: string; children: R
 }
 
 export function ActionsTab() {
-  const { c, update, reveal } = useSheet();
+  const { c, update, edit, reveal } = useSheet();
   const [filter, setFilter] = useState<Filter>('all');
   const [othersOpen, setOthersOpen] = useState(false);
   const [masteryOpen, setMasteryOpen] = useState(false);
@@ -112,6 +129,86 @@ export function ActionsTab() {
   const fa = useEntryForm('attack', ATTACK_BLANK, 'attack', 'Add an attack');
   const fr = useEntryForm('rider', RIDER_BLANK, 'extra damage', 'Add extra damage');
   const shows = (econ: Econ) => filter === 'all' || econ === filter;
+  const [field, setField] = useState<LabelDraft | null>(null);
+  const [menuOpen, setMenuOpen] = useState<string | null>(null);
+  const changeTiming = (k: Filter) => {
+    if (k === filter) return;
+    setFilter(k);
+    setField(null);
+    setMenuOpen(null);
+  };
+  // The label filter, and the fold of the chosen label's weapons that are not held: open each time one is chosen.
+  const [label, setLabel] = useState<string | null>(null);
+  const [labelFoldOpen, setLabelFoldOpen] = useState(true);
+  const changeLabel = (id: string) => {
+    setLabel(label === id ? null : id);
+    setLabelFoldOpen(true);
+    setField(null);
+    setMenuOpen(null);
+  };
+  // Focuses an element by its id after the next render, or the All button when it isn't on screen then. Not before:
+  // the change may move or hide its row.
+  const focusNext = useRef<string | null>(null);
+  const focusLater = (domId: string) => { focusNext.current = domId; };
+  useEffect(() => {
+    if (!focusNext.current) return;
+    const el = document.getElementById(focusNext.current) ?? document.getElementById('actions-all');
+    focusNext.current = null;
+    el?.focus({ preventScroll: true });
+  });
+
+  // ---- labels ----
+  const rowLabelPicker = (key: string, name: string) => {
+    const dom = 'label-of-' + key;
+    const done = (change: (p: Character) => Character) => { update(change); setField(null); focusLater(dom); };
+    return <>
+      <select id={dom} className="input" aria-label={'Label for ' + name} value={labelOf(c, key) ? 'id:' + labelOf(c, key) : ''}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v === 'new') { setField({ kind: 'new', key, name: '' }); focusLater('label-name'); }
+          else done((p) => setRowLabel(p, key, v ? v.slice(3) : null));
+        }}>
+        <option value="">No label</option>
+        {c.actionLabels?.list.map((l) => <option key={l.id} value={'id:' + l.id}>{l.name}</option>)}
+        <option value="new">New label…</option>
+      </select>
+      {field?.kind === 'new' && field.key === key && (
+        <LabelField label="New label" value={field.name} onChange={(v) => setField({ ...field, name: v })}
+          onSave={() => done((p) => addLabel(p, field.name, key))} onCancel={() => { setField(null); focusLater(dom); }} />
+      )}
+    </>;
+  };
+  // A label's heading: its name or the Rename field, and in Edit mode its options. Only with every label section on
+  // screen, so that a move never swaps with a hidden one.
+  const labelsEditable = () => edit && filter === 'all' && chosen === null;
+  const labelHead = ({ id, name }: { id: string; name: string }, i: number, all: unknown[]) => {
+    const title = <h3 className="block-title label-title">{name}</h3>;
+    if (!labelsEditable()) return title;
+    const dom = 'label-options-' + id, menu = 'label-menu-' + id;
+    const saveName = (to: string) => {
+      if (!renameLabel(c, id, to)) { setField({ kind: 'rename', id, name: to, taken: true }); return; }
+      update((p) => renameLabel(p, id, to) ?? p);
+      setField(null);
+      focusLater(dom);
+    };
+    return <>
+      <div className="sec-head">
+        {field?.kind === 'rename' && field.id === id ? (
+          <LabelField label="Label name" value={field.name} error={field.taken ? 'You already have a label with this name.' : undefined}
+            onChange={(v) => setField({ kind: 'rename', id, name: v })} onSave={() => saveName(field.name)} onCancel={() => { setField(null); focusLater(dom); }} />
+        ) : title}
+        <button type="button" id={dom} className="icon-btn" aria-label={'Label options for ' + name} aria-expanded={menuOpen === id}
+          onClick={() => setMenuOpen(menuOpen === id ? null : id)}><MenuIcon /></button>
+      </div>
+      {menuOpen === id && (
+        <SectionMenu first={i === 0} last={i === all.length - 1} note="Its actions go back to their usual sections." id={menu}
+          onRename={() => { setField({ kind: 'rename', id, name }); setMenuOpen(null); focusLater('label-name'); }}
+          // The browser drops the focus of a section that moves in the page.
+          onMove={(dir) => { update((p) => moveLabel(p, id, dir)); focusLater(menu + (dir < 0 ? '-up' : '-down')); }}
+          onRemove={() => { setMenuOpen(null); setField(null); update((p) => removeLabel(p, id)); focusLater('actions-all'); }} />
+      )}
+    </>;
+  };
 
   // ---- hands ----
   const shieldOn = shieldOf(c);
@@ -144,26 +241,40 @@ export function ActionsTab() {
     );
   };
   // The ammunition a weapon with the Ammunition property shoots: the items in inv it can load, outside any
-  // container, or None. Its magic adds to the ranged attack.
+  // container, or None. Its magic adds to the ranged attack. The count is the item's own quantity, the same number
+  // as on the Inventory tab.
   const ammoPicker = (it: Item) => {
     const fits = c.inv.filter((x) => !x.in && canLoad(it, x));
     if (!hasProp(it, 'ammunition') || (!fits.length && !it.load)) return null;
+    const loaded = c.inv.find((x) => x.id === it.load);
+    const add = (id: string, n: number) => update((p) => ({ ...p, inv: patchEntry(p.inv, id, (x) => ({ qty: Math.max(0, x.qty + n) })) }));
     return (
-      <label className="field">Ammunition
-        <select className="input" aria-label={'Ammunition for ' + it.name} value={it.load ?? ''}
-          onChange={(e) => update((p) => ({ ...p, inv: patchEntry(p.inv, it.id, { load: e.target.value || undefined }) }))}>
-          <option value="">None</option>
-          {fits.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-        </select>
-      </label>
+      <div className="row gap-8" style={{ alignItems: 'flex-end' }}>
+        <label className="field grow">Ammunition
+          <select className="input" aria-label={'Ammunition for ' + it.name} value={it.load ?? ''}
+            onChange={(e) => update((p) => ({ ...p, inv: patchEntry(p.inv, it.id, { load: e.target.value || undefined }) }))}>
+            <option value="">None</option>
+            {fits.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+        </label>
+        {loaded && (
+          <div className="row gap-4">
+            <button type="button" className="step" style={{ fontSize: 18 }} aria-label={'Decrease ' + loaded.name + ' for ' + it.name}
+              aria-disabled={loaded.qty <= 0 || undefined} onClick={() => add(loaded.id, -1)}>−</button>
+            <span style={{ minWidth: 32, textAlign: 'center', fontWeight: 700 }}>{loaded.qty}</span>
+            <button type="button" className="step" style={{ fontSize: 18 }} aria-label={'Increase ' + loaded.name + ' for ' + it.name}
+              onClick={() => add(loaded.id, 1)}>+</button>
+          </div>
+        )}
+      </div>
     );
   };
-  const weaponRow = (it: Item, a: WeaponAttack, controls: boolean) => shows(a.econ) && (
+  const weaponRow = (it: Item, a: WeaponAttack, controls: boolean, picker: ReactNode) => (
     <ActRow key={it.id + a.use} econ={a.econ}
-      name={a.name + (USE_LABEL[a.use] ? ' · ' + USE_LABEL[a.use] : '')}
+      name={weaponName(a)}
       sub={[a.range, propsText(a.props), a.mastery && 'Mastery: ' + titled(a.mastery), a.crit].filter(Boolean).join(' · ')}
       side={<AttackNums hit={fmt(a.hit)} dmg={a.dmg + ' ' + a.dtype} />}
-      extra={controls ? <>{handButtons(it)}{a.use === 'ranged' && ammoPicker(it)}</> : undefined}
+      extra={controls || picker ? <>{controls && handButtons(it)}{controls && a.use === 'ranged' && ammoPicker(it)}{picker}</> : undefined}
       body={<>
         <Parts label="To hit" parts={a.hitParts} />
         <Parts label="Damage" parts={a.dmgParts} />
@@ -175,12 +286,12 @@ export function ActionsTab() {
 
   // Weapon uses in hand: a Versatile weapon shows its one-handed or two-handed use as it is held.
   const heldIds = [...new Set(weaponsHeld(c).map((w) => w.id))];
-  const heldRows = heldIds.flatMap((id) => {
+  const heldRows = heldIds.flatMap((id): Row[] => {
     const it = c.inv.find((i) => i.id === id);
     if (!it) return [];
     const two = c.hands.filter((x) => x === id).length >= 2;
     const uses = weaponAttacks(c, it).filter((a) => (versatile(it) ? (a.use === 'two-handed') === two || a.use === 'thrown' : true));
-    return uses.map((a, i) => weaponRow(it, a, i === 0));
+    return uses.map((a, i) => ({ key: 'item:' + id, sec: 'held', econ: a.econ, name: weaponName(a), node: (picker) => weaponRow(it, a, i === 0, picker) }));
   });
   const others = otherWeapons(c);
   const unarmed = unarmedStrike(c);
@@ -256,11 +367,12 @@ export function ActionsTab() {
           <select className="input" value={fa.draft.group} onChange={(e) => fa.set({ group: e.target.value as 'weapon' | 'other' })}>
             <option value="weapon">Weapon attacks</option><option value="other">Other</option>
           </select>
+          {fa.editingId && labelOf(c, 'attack:' + fa.editingId) && <span className="small">With a label, this only sets its place inside the label’s section.</span>}
         </label>
       </div>
     </EntryForm>
   );
-  const manualRow = (a: Attack) => shows(econOfAttack(a)) && (fa.editingId === a.id ? <div key={a.id}>{attackForm}</div> : (
+  const manualRow = (a: Attack, picker: ReactNode) => (fa.editingId === a.id ? <div key={a.id}>{attackForm}</div> : (
     <EntryRow key={a.id} name={a.name}
       head={<>
         <span className="row wrap gap-6" style={{ alignItems: 'baseline' }}><strong>{a.name}</strong><EconTag econ={econOfAttack(a)} /></span>
@@ -270,15 +382,15 @@ export function ActionsTab() {
       side={<AttackNums hit={a.hit} dmg={a.dmg || '—'} />}
       body={sourceLabel(c, a) ? <span className="muted">Source: {sourceLabel(c, a)}</span> : undefined}
       onEdit={() => fa.openEdit(a.id, { name: a.name, hit: a.hit || '', dmg: a.dmg || '', info: a.info || '', mastery: a.mastery || '', econ: econOfAttack(a), group: a.group ?? 'other' })}
-      onRemove={() => update((p) => removeRef(p, { kind: 'attack', id: a.id }))} />
+      onRemove={() => update((p) => removeRef(p, { kind: 'attack', id: a.id }))}>{picker}</EntryRow>
   ));
 
   // ---- spells ----
   const atkAdvWord = advWord(spellAtkAdv(c));
-  const spellRow = (x: SpellAction) => {
+  const spellRow = (x: SpellAction, picker: ReactNode) => {
     const sp = c.spells.find((s) => s.id === x.spellId)!;
-    return shows(x.econ) && (
-      <ActRow key={`${x.spellId}:${x.part ?? 'main'}`} econ={x.econ} name={x.name}
+    return (
+      <ActRow key={`${x.spellId}:${x.part ?? 'main'}`} econ={x.econ} name={x.name} extra={picker}
         sub={[sp.lvl ? ORDINAL[sp.lvl] + ' level' : 'Cantrip', x.range, x.note].filter(Boolean).join(' · ')}
         side={<div className="row wrap gap-8 act-nums">
           {x.hit !== undefined && <><span className="sr-only">Spell attack</span><DieBadge value={fmt(x.hit)} />{atkAdvWord && <span className="act-dc">{atkAdvWord === 'Advantage' ? 'Adv' : 'Dis'}</span>}</>}
@@ -299,12 +411,14 @@ export function ActionsTab() {
     );
   };
   const spells = spellActions(c);
+  const spellRows = (sec: SpellAction['group']) =>
+    spells.filter((x) => x.group === sec).map((x): Row => ({ key: 'spell:' + x.spellId, sec, econ: x.econ, name: x.name, node: (picker) => spellRow(x, picker) }));
 
   // ---- features ----
-  const features = featureActions(c).map((f) => {
+  const featureRow = (f: FeatureAction, picker: ReactNode) => {
     const r = f.resId ? c.res.find((x) => x.id === f.resId) : undefined;
-    return shows(f.econ) && (
-      <ActRow key={f.grantId} econ={f.econ} name={f.name} sub={[f.dice, f.note].filter(Boolean).join(' · ') || undefined}
+    return (
+      <ActRow key={f.grantId} econ={f.econ} name={f.name} extra={picker} sub={[f.dice, f.note].filter(Boolean).join(' · ') || undefined}
         side={(r || f.dc !== undefined || f.effect || f.hd) && <div className="row gap-4">
           {f.dc !== undefined && <span className="act-dc">DC {f.dc}</span>}
           {f.effect && <FeatureEffectSwitch link={f.effect} name={f.name} resId={f.resId} />}
@@ -321,23 +435,73 @@ export function ActionsTab() {
           {r && <span className="muted">Uses {r.name}{r.note ? ' · ' + r.note : ''}</span>}
         </> : undefined} />
     );
-  });
+  };
+
+  // ---- rows that can have a label ----
+  const typedRows = (sec: 'typed' | 'other') => c.attacks.filter((a) => (a.group === 'weapon') === (sec === 'typed'))
+    .map((a): Row => ({ key: 'attack:' + a.id, sec, econ: econOfAttack(a), name: a.name, node: (picker) => manualRow(a, picker) }));
+  // In the tab's order, which they keep inside a label's section.
+  const rows: Row[] = [
+    ...heldRows, ...typedRows('typed'), ...spellRows('damage'), ...spellRows('save'), ...spellRows('healing'), ...spellRows('other'),
+    ...featureActions(c).map((f): Row => ({ key: 'grant:' + f.grantId, sec: 'other', econ: f.econ, name: f.name, node: (picker) => featureRow(f, picker) })), ...typedRows('other')
+  ];
+  const visible = rows.filter((r) => shows(r.econ));
+  // In Edit mode each entry has one picker, on its first row: a thrown weapon or a spell with parts has several rows.
+  const draw = (r: Row) => r.node(edit && visible.find((x) => x.key === r.key) === r ? rowLabelPicker(r.key, r.name) : null);
+  const plain = (sec: Row['sec']) => visible.filter((r) => r.sec === sec && !labelOf(c, r.key)).map(draw);
+  const hasLabel = (id: string) => (r: { key: string }) => labelOf(c, r.key) === id;
+  const otherOf = (id: string) => others.filter((it) => hasLabel(id)({ key: 'item:' + it.id }));
+  // The labels with a row on the tab, whatever the timing, or with a weapon that isn't held.
+  const filterLabels = (c.actionLabels?.list ?? []).filter((l) => rows.some(hasLabel(l.id)) || otherOf(l.id).length > 0);
+  const chosen = filterLabels.some((l) => l.id === label) ? label : null;
+  // Cleared, not only ignored: the filter stays off when the label gets a row again.
+  if (label !== null && chosen === null) setLabel(null);
+  // What is in view: all, or the chosen label's part.
+  const inView = chosen === null ? visible : visible.filter(hasLabel(chosen));
+  const foldItems = !shows('action') ? [] : chosen === null ? others : otherOf(chosen);
+  const [foldOpen, setFoldOpen] = chosen === null ? [othersOpen, setOthersOpen] : [labelFoldOpen, setLabelFoldOpen];
+  const fold = foldItems.length > 0 && (
+    <div key="others" className="col gap-6">
+      <button type="button" className="btn btn-sm row gap-4" style={{ alignSelf: 'flex-start' }} aria-expanded={foldOpen} onClick={() => setFoldOpen(!foldOpen)}>
+        Weapons not held ({foldItems.length})<Caret open={foldOpen} />
+      </button>
+      {foldOpen && foldItems.map((it) => {
+        const a = weaponAttacks(c, it)[0];
+        return weaponRow(it, a, true, edit && rowLabelPicker('item:' + it.id, weaponName(a)));
+      })}
+    </div>
+  );
+  const pickerShown = (key: string) => (inView.some((r) => r.key === key) && key !== 'attack:' + fa.editingId)
+    || (foldOpen && foldItems.some((it) => 'item:' + it.id === key));
+  // An open field with nowhere to show is cancelled, not hidden: it would come back with its row.
+  if (field && !(edit && (field.kind === 'new' ? pickerShown(field.key) : c.actionLabels?.list.some((l) => l.id === field.id)))) setField(null);
+  if (menuOpen && !edit) setMenuOpen(null);
 
   // ---- combat actions ----
   const rules = cat ? entriesOf(cat, 'rule').filter((e) => e.cat === 'action') : [];
   const combat: [string, Econ][] = [...COMBAT_ACTIONS.map((n): [string, Econ] => [n, 'action']), ['Opportunity Attack', 'reaction']];
 
+  // The extra damage rows don't count: no timing hides them.
+  const matched = inView.length > 0 || foldItems.length > 0
+    || (chosen === null && ((!!extra && shows(extra.econ)) || combat.some(([, e]) => shows(e))));
+
   return (
     <div className="col gap-12">
       <div role="group" aria-label="Show actions by timing" className="row wrap gap-6">
-        {FILTERS.map(([k, label]) => <button key={k} type="button" className="filter-btn tall" aria-pressed={filter === k} onClick={() => setFilter(k)}>{label}</button>)}
+        {FILTERS.map(([k, label]) => <button key={k} id={'actions-' + k} type="button" className="filter-btn tall" aria-pressed={filter === k} onClick={() => changeTiming(k)}>{label}</button>)}
       </div>
+      {filterLabels.length > 0 && (
+        <div role="group" aria-label="Show actions by label" className="row wrap gap-6 label-filters">
+          {filterLabels.map((l) => <button key={l.id} type="button" className="filter-btn tall" aria-pressed={chosen === l.id} onClick={() => changeLabel(l.id)}>{l.name}</button>)}
+        </div>
+      )}
+      {!matched && <span className="muted">No actions match.</span>}
 
-      <Section title="Weapon attacks" aside={<>
+      {chosen === null && <Section title="Weapon attacks" aside={<>
         {shows('action') && <span className="muted"><strong>Attack</strong> · {perAction} {perAction === 1 ? 'attack' : 'attacks'}</span>}
         {masteryBox}
       </>}>
-        {[...heldRows,
+        {[...plain('held'),
           shows('action') && (
             <ActRow key="unarmed" econ="action" name="Unarmed Strike" sub={[unarmed.range, unarmed.crit].filter(Boolean).join(' · ')}
               side={<AttackNums hit={fmt(unarmed.hit)} dmg={unarmed.dmg + ' ' + unarmed.dtype} />}
@@ -352,40 +516,41 @@ export function ActionsTab() {
               side={<AttackNums hit={fmt(extra.hit)} dmg={extra.dmg + ' ' + extra.dtype} />}
               body={<Parts label="Damage" parts={extra.dmgParts} />} />
           ),
-          others.length > 0 && filter !== 'bonus' && filter !== 'reaction' && (
-            <div key="others" className="col gap-6">
-              <button type="button" className="btn btn-sm row gap-4" style={{ alignSelf: 'flex-start' }} aria-expanded={othersOpen} onClick={() => setOthersOpen(!othersOpen)}>
-                Weapons not held ({others.length})<Caret open={othersOpen} />
-              </button>
-              {othersOpen && others.map((it) => weaponRow(it, weaponAttacks(c, it)[0], true))}
-            </div>
-          ),
-          ...c.attacks.filter((a) => a.group === 'weapon').map(manualRow)]}
-      </Section>
+          fold,
+          ...plain('typed')]}
+      </Section>}
 
-      <Section title="Spells · damage">{spells.filter((x) => x.group === 'damage').map(spellRow)}</Section>
-      <Section title="Spells · save">{spells.filter((x) => x.group === 'save').map(spellRow)}</Section>
-      <Section title="Spells · healing">{spells.filter((x) => x.group === 'healing').map(spellRow)}</Section>
-      <Section title="Other">{[...spells.filter((x) => x.group === 'other').map(spellRow), ...features, ...c.attacks.filter((a) => a.group !== 'weapon').map(manualRow)]}</Section>
-      {!fa.isOpen && <AddButton onClick={fa.openAdd}>+ Add attack</AddButton>}
-      {fa.isOpen && !fa.editingId && attackForm}
+      {chosen === null && <>
+        <Section title="Spells · damage">{plain('damage')}</Section>
+        <Section title="Spells · save">{plain('save')}</Section>
+        <Section title="Spells · healing">{plain('healing')}</Section>
+      </>}
+      {c.actionLabels?.list.map((l, i, all) => (chosen === null || chosen === l.id) && (
+        <Section key={l.id} title={l.name} head={labelHead(l, i, all)} keep={labelsEditable()}>{[...visible.filter(hasLabel(l.id)).map(draw), chosen === l.id && fold]}</Section>
+      ))}
+      {chosen === null && <Section title="Other">{plain('other')}</Section>}
+      {chosen === null && !fa.isOpen && <AddButton onClick={fa.openAdd}>+ Add attack</AddButton>}
+      {/* The edit form too, while its row is hidden: no filter hides an open form. */}
+      {!inView.some((r) => r.key === 'attack:' + fa.editingId) && attackForm}
 
-      <section className="block col gap-6">
+      {(chosen === null || fr.isOpen) && <section className="block col gap-6">
         <h3 className="block-title">Extra damage on a hit</h3>
-        {extraDamage(c).filter((x) => !x.manual).map((x) => (
-          <ActRow key={x.key} name={x.name} sub={x.when || undefined} side={<strong className="act-dmg">+{extraText(x)}</strong>}
-            body={x.source ? <span className="muted">Source: {x.source}</span> : undefined} />
-        ))}
-        {c.riders.map((r) => (fr.editingId === r.id ? <div key={r.id}>{riderForm(fr, saveRider)}</div> : (
-          <EntryRow key={r.id} name={r.name} head={<span>{r.name}</span>} side={<strong style={{ marginRight: 4 }}>{r.dice}</strong>}
-            onEdit={() => fr.openEdit(r.id, { name: r.name, dice: r.dice || '' })}
-            onRemove={() => update((p) => ({ riders: removeEntry(p.riders, r.id) }))} />
-        )))}
-        {!fr.isOpen && <AddButton onClick={fr.openAdd}>+ Add extra damage</AddButton>}
-        {fr.isOpen && !fr.editingId && riderForm(fr, saveRider)}
-      </section>
+        {chosen !== null ? riderForm(fr, saveRider) : <>
+          {extraDamage(c).filter((x) => !x.manual).map((x) => (
+            <ActRow key={x.key} name={x.name} sub={x.when || undefined} side={<strong className="act-dmg">+{extraText(x)}</strong>}
+              body={x.source ? <span className="muted">Source: {x.source}</span> : undefined} />
+          ))}
+          {c.riders.map((r) => (fr.editingId === r.id ? <div key={r.id}>{riderForm(fr, saveRider)}</div> : (
+            <EntryRow key={r.id} name={r.name} head={<span>{r.name}</span>} side={<strong style={{ marginRight: 4 }}>{r.dice}</strong>}
+              onEdit={() => fr.openEdit(r.id, { name: r.name, dice: r.dice || '' })}
+              onRemove={() => update((p) => ({ riders: removeEntry(p.riders, r.id) }))} />
+          )))}
+          {!fr.isOpen && <AddButton onClick={fr.openAdd}>+ Add extra damage</AddButton>}
+          {fr.isOpen && !fr.editingId && riderForm(fr, saveRider)}
+        </>}
+      </section>}
 
-      <Section title="Actions in combat">
+      {chosen === null && <Section title="Actions in combat">
         {combat.filter(([, e]) => shows(e)).map(([n, e]) => {
           const rule = rules.find((r) => r.name === n);
           return (
@@ -395,7 +560,7 @@ export function ActionsTab() {
             </div>
           );
         })}
-      </Section>
+      </Section>}
     </div>
   );
 }

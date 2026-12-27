@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { blankCharacter } from './defaults';
 import { draftFromItem, itemFromForm } from './catalog/copy';
 import {
-  addSection, bagGroups, containerLoad, DEFAULT_SECTION, inventoryGroups, moveInto, moveSection, removeContainer, removeContainerSummary, removeSection, renameSection,
+  addSection, bagGroups, containerLoad, DEFAULT_SECTION, inventoryGroups, moveInto, moveItem, moveSection, removeContainer, removeContainerSummary, removeSection, renameSection,
   setItemSection, takeOut
 } from './inventory';
 import { removeRef, carriedWeight, fixContainers, normalize } from './logic';
@@ -24,6 +24,25 @@ function twoSections(): { c: Character; weapons: string; armour: string } {
   const [weapons, armour] = c.sections.map((s) => s.id);
   return { c: setItemSection(c, 'sw', weapons), weapons, armour };
 }
+
+describe('moveItem', () => {
+  const c = make({
+    sections: [{ id: 's', name: 'Weapons' }],
+    inv: [item({ id: 'a', sec: 's' }), item({ id: 'bag', xdim: true }), item({ id: 'x', in: 'bag' }), item({ id: 'b', sec: 's' }), item({ id: 'y', in: 'bag' }), item({ id: 'r' })]
+  });
+  const ids = (x: Character) => [...inventoryGroups(x), ...bagGroups(x, 'bag')].map((g) => g.items.map((i) => i.id).join());
+  it('swaps with the next item of the same section, past the items of other places', () => {
+    expect(ids(c)).toEqual(['a,b', 'bag,r', 'x,y']);
+    expect(ids(moveItem(c, 'a', 1))).toEqual(['b,a', 'bag,r', 'x,y']);
+    expect(ids(moveItem(c, 'r', -1))).toEqual(['a,b', 'r,bag', 'x,y']);
+    expect(ids(moveItem(c, 'y', -1))).toEqual(['a,b', 'bag,r', 'y,x']);
+  });
+  it('returns c itself at either end and for a missing item', () => {
+    expect(moveItem(c, 'a', -1)).toBe(c);
+    expect(moveItem(c, 'b', 1)).toBe(c);
+    expect(moveItem(c, 'gone', 1)).toBe(c);
+  });
+});
 
 describe('sections', () => {
   it('adds sections in order, trimmed', () => {

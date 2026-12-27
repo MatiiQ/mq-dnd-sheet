@@ -284,6 +284,21 @@ describe('Actions hand buttons', () => {
   });
 });
 
+describe('Inventory order', () => {
+  it('moves an item down and up from its row, and shows a light item’s weight in full', () => {
+    renderSheet({ inv: [{ id: 'a', name: 'Arrows', qty: 20, eq: false, wt: 0.05 }, { id: 'r', name: 'Rope', qty: 1, eq: false }] });
+    tab('Inventory');
+    expect(document.querySelector('#item-a .entry-head')!.textContent).toContain('0.05 lb each');
+    tap(document.querySelector('#item-a .entry-head'));
+    const move = (dir: string) => document.querySelector(`[aria-label="Move Arrows ${dir}"]`);
+    expect(move('up')!.getAttribute('aria-disabled')).toBe('true');
+    tap(move('down'));
+    expect(saved().inv.map((i) => i.id)).toEqual(['r', 'a']);
+    tap(move('up'));
+    expect(saved().inv.map((i) => i.id)).toEqual(['a', 'r']);
+  });
+});
+
 describe('Inventory Move to', () => {
   it('leaves a bag section but stays in the bag', () => {
     renderSheet({

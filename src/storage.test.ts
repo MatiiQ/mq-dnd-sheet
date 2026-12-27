@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { removeLabel } from './actions';
 import { withClass } from './test-fixtures';
 import { blankCharacter, druidSample, SAVE_VERSION, sampleCharacter } from './defaults';
 import { isActive } from './links';
@@ -349,6 +350,10 @@ describe('example characters', () => {
 describe('one clamp after every change', () => {
   const wild = { id: 'wild', name: 'Wild Shape', count: 3, maxV: '2:2,6:3,17:4', recharge: 'long' as const };
   const base = () => (withClass({ ...druidSample(), res: [wild] }, { lvl: 6 }));
+  it('removing the last action label clears the key', () => {
+    const c = { ...druidSample(), actionLabels: { list: [{ id: 'A', name: 'Stars' }], of: { 'attack:a1': 'A' } } };
+    expect('actionLabels' in applyPatch(c, (p) => removeLabel(p, 'A'))).toBe(false);
+  });
   it('lowers a count when the level lowers its maximum, and never gives it back', () => {
     const lower = applyPatch(base(), (c) => ({ classes: [{ ...c.classes[0], lvl: 5 }] }));
     expect(lower.res[0].count).toBe(2);

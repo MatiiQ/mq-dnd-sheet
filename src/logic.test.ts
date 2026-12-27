@@ -4,10 +4,10 @@ import { blankCharacter, druidSample, sampleCharacter } from './defaults';
 import { ABILITIES, charLevel, hasHistory, setBaseRows, valueCtx, profBonus, regainLabel, speedOf, grantChips, restRolls, maxFields, maxOf, normalize, resourceGroups, mergedDefenses, mergedSenses, removeRef, abilityParts, isPermanentGrant, permanentScore, carryUpOf, maxHpOf, modeSpeed, sizeOf, walkSpeed, effScore, hasProf, profList, saveProficient, skillLevel, carriedWeight, carryCapacity, fmt, hitDieRoll, hpColor, hpRingStops, initiative, initiativeAdv, parseWeight, passiveScore, passiveParts, passiveNotes, pillView, resPill, setPill, preparedCount, saveMod, skillMod, slotsLeft, num, speedNow, spellAttack, spellAttackParts, spellDcParts, spellSaveDC, spellUsable, advWord, spellAtkAdv, shortRest, longRest } from './logic';
 import { migrate } from './migrate';
 import { applyPatch } from './storage';
-import { extraDamage } from './actions';
+import { extraDamage, featureActions, spellActions } from './actions';
 import { inactiveReason } from './links';
 import type { Character, ClassRow, Feature, Grant, Item } from './types';
-import { withClass, withClasses, make, sp, it_, gr } from './test-fixtures';
+import { withClass, withClasses, make, sp, it_, gr, longsword } from './test-fixtures';
 
 describe('derived numbers', () => {
   it('adds ability modifiers, proficiency and expertise', () => {
@@ -645,4 +645,46 @@ it('a Long Rest opens every locked pick and keeps the picks', () => {
   const f = { g: 'class' as const, name: 'Ward', desc: '' };
   const c = longRest(make({ feats: [{ ...f, id: 'a', locked: true, pickId: 's1' }, { ...f, id: 'b' }] }));
   expect(c.feats).toEqual([{ ...f, id: 'a', pickId: 's1' }, { ...f, id: 'b' }]);
+});
+
+describe('action labels', () => {
+  const L = (list: unknown, of: unknown = {}) => ({ actionLabels: { list, of } } as unknown as Partial<Character>);
+  const a1 = { id: 'a1', name: 'Net', hit: '', dmg: '', info: '', mastery: '' }, a2 = { ...a1, id: 'a2' };
+  const A = { id: 'A', name: 'Arcane shots' }, B = { id: 'B', name: 'Survival' };
+  const clean = (p: Partial<Character>) => normalize(make({ attacks: [a1, a2], ...p })).actionLabels;
+
+  it('returns clean labels as the same object, an empty label included', () => {
+    const c = normalize(make({ attacks: [a1], ...L([A, B], { 'attack:a1': 'A' }) }));
+    expect(c.actionLabels).toEqual({ list: [A, B], of: { 'attack:a1': 'A' } });
+    expect(normalize(c)).toBe(c);
+  });
+  it('drops rows whose entry or label is gone, and malformed values', () => {
+    expect(clean(L([A], { 'attack:a1': 'A', 'attack:gone': 'A', 'spell:gone': 'A', 'item:gone': 'A', 'grant:gone': 'A', 'attack:a2': 'X', other: 'A' })))
+      .toEqual({ list: [A], of: { 'attack:a1': 'A' } });
+    expect(clean(L([A, null, 5, { id: 7, name: 'x' }, { id: '', name: 'x' }, { id: 'C' }, { id: 'D', name: '  ' }], { 'attack:a1': 3 }))).toEqual({ list: [A], of: {} });
+    expect(clean(L([{ id: 'A', name: ' Arcane shots ' }], 'x'))).toEqual({ list: [A], of: {} });
+  });
+  it('removes the key when no label is left', () => {
+    for (const bad of [undefined, null, 'x', [], {}, { list: 'x', of: {} }, { list: [], of: { 'attack:a1': 'A' } }]) {
+      expect('actionLabels' in normalize({ ...make(), actionLabels: bad } as unknown as Character), JSON.stringify(bad)).toBe(false);
+    }
+  });
+  it('keeps the first of two labels with one id, and its rows', () => {
+    expect(clean(L([A, { id: 'A', name: 'Second' }], { 'attack:a1': 'A' }))).toEqual({ list: [A], of: { 'attack:a1': 'A' } });
+  });
+  it('joins labels with the same name, with the rows of both', () => {
+    const first = { id: 'A', name: 'Hunter’s tricks' };
+    expect(clean(L([first, B, { id: 'C', name: " HUNTER'S tricks " }], { 'attack:a1': 'A', 'attack:a2': 'C' })))
+      .toEqual({ list: [first, B], of: { 'attack:a1': 'A', 'attack:a2': 'A' } });
+  });
+  it('keeps the label of an entry that is hidden for now', () => {
+    const of = { 'spell:s1': 'A', 'grant:g': 'A', 'item:ls': 'A' };
+    const c = make({ usePrep: true, hands: [], attuneIds: [], spells: [sp({ save: 'wis' })],
+      inv: [it_({ id: 'ring', attune: true }), longsword({ id: 'ls' })],
+      grants: [gr({ id: 'g', kind: 'action', name: 'Ring blast', needAtt: true, from: 'item:ring' })], ...L([A], of) });
+    expect(spellActions(c)).toEqual([]);
+    expect(featureActions(c)).toEqual([]);
+    expect(c.hands).toEqual([]);
+    expect(normalize(c).actionLabels!.of).toEqual(of);
+  });
 });

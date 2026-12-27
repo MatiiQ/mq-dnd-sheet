@@ -126,12 +126,15 @@ on a narrow one everything scrolls in one column. Menu › Layout forces 1 or 2 
     what changed.
 
 ### Actions tab
-- Filters: All, Action, Bonus, Reaction.
+- Filters: All, Action, Bonus, Reaction, and under them your own labels. A label and a timing work together.
+- **Your labels:** in Edit mode, give a weapon, spell, feature action or typed action a label. Each label is a
+  section before Other, and its options button renames, moves or removes it. Removing a label deletes no action.
 - **Weapon attacks:** only the weapons you hold are listed. Mark a weapon **In hand**, or **1 hand / 2 hands**
   for Versatile ones. The two-hand rules and Shield are handled, and weapons are put away when you pick up
   others. Each row shows the to-hit and damage, expands to show where each number comes from, and covers
   thrown and ranged uses, ammunition, critical range, Dueling, Nick (the extra light attack), and attacks per
-  action. **Unarmed Strike** is always there, with the Grapple and Shove DC.
+  action. With ammunition chosen, its row shows how much is left, with − and + buttons: the same number as on
+  the Inventory tab. **Unarmed Strike** is always there, with the Grapple and Shove DC.
 - **Weapon Mastery:** choose your mastery weapons (the limit comes from your features).
 - **Spells** that deal damage, force saves or heal appear with their numbers and cast buttons, and cantrips
   scale with level.
@@ -157,7 +160,8 @@ on a narrow one everything scrolls in one column. Menu › Layout forces 1 or 2 
   the top bar. Spells that raise AC have a switch to turn them on.
 
 ### Inventory tab
-- Items in **sections** you name and order, plus the default "Other items".
+- Items in **sections** you name and order, plus the default "Other items". Tap an item for **Move up** and
+  **Move down** inside its section.
 - Each item: **Equipped / Carried**, quantity or charges, and an *Add grant* form for magic effects.
 - Containers: tick *Extradimensional* for a Bag of Holding or similar. Use **Move to** to put items in. What is
   inside doesn't count toward your load.

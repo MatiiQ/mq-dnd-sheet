@@ -420,6 +420,11 @@ describe('Spell Scroll', () => {
     expect(out.inv).toEqual([]);
     expect(out.spells).toEqual([]);
   });
+  it('the last use drops the labels of the scroll and its spell', () => {
+    const c = of(fireball, { attacks: [{ id: 'a1', name: 'Net', hit: '', dmg: '', info: '', mastery: '' }],
+      actionLabels: { list: [{ id: 'A', name: 'Fire' }], of: { 'item:sc': 'A', 'spell:s': 'A', 'attack:a1': 'A' } } });
+    expect(applyPatch(c, castFromScroll(c, fireball)!).actionLabels!.of).toEqual({ 'attack:a1': 'A' });
+  });
   it('keeps the last scroll’s spell while its Concentration lasts, then drops both', () => {
     const out = castFromScroll(of(haste, { grants: [hasteG] }), haste)!;
     expect(out.inv[0].qty).toBe(0);

@@ -115,7 +115,8 @@ export function parseGear(text: string, layout: string): ItemEntry[] {
   };
   for (const line of layout.split('\n')) {
     const a = AMMO_ROW.exec(line);
-    if (a) { add(a[1], { cat: 'ammo', wt: pounds(a[4]), cost: a[5] }); continue; }
+    // The table weighs a bundle (20 Arrows, 1 lb.); wt is per piece.
+    if (a) { add(a[1], { cat: 'ammo', wt: pounds(a[4])! / Number(a[2]), cost: a[5] }); continue; }
     for (const m of line.matchAll(GEAR_CELL)) {
       const name = m[1];
       if (name === 'Ammunition' || name === 'Item') continue;

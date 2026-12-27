@@ -240,6 +240,10 @@ export interface Character {
   /** Books shown (true) or hidden (false) for this character, only where that differs from the book's default (the
    *  `rules` of SOURCES). Optional, absent by default. */
   books?: Record<string, boolean>;
+  /** The player's own labels on the Actions tab (optional, absent by default): `list` in display order, `of` from a row's
+   *  key ('grant:<id>', 'spell:<id>', 'item:<id>', 'attack:<id>') to a label id. Kept by normalize() only while the entry
+   *  and the label exist. */
+  actionLabels?: { list: { id: string; name: string }[]; of: Record<string, string> };
   /** Weapons in hand: item ids, oldest first, one entry per hand (a Two-Handed weapon or a Versatile one in two hands twice). Changed only through setHands (hands.ts). */
   hands: string[];
   /** Weapon kinds (weaponKind slugs) chosen for Weapon Mastery, oldest first; picks past the slot count don't count. */

@@ -126,7 +126,7 @@ describe('feats, backgrounds, species, equipment', () => {
   });
   it('reads ammunition and focus rows, naming a focus after its table', () => {
     const list = parseEquipmentMd(fx('equipment.md'));
-    expect(list.find((e) => e.id === 'item/wax-pellets')).toMatchObject({ name: 'Wax Pellets', cat: 'ammo', wt: 1.5, cost: '4 CP' });
+    expect(list.find((e) => e.id === 'item/wax-pellets')).toMatchObject({ name: 'Wax Pellets', cat: 'ammo', wt: 0.075, cost: '4 CP' });
     expect(list.find((e) => e.id === 'item/arcane-focus-wick')).toMatchObject({ name: 'Arcane Focus (Wick)', cat: 'focus', wt: 1, cost: '10 GP' });
     const sprig = list.find((e) => e.id === 'item/druidic-focus-sprig-of-tallow');
     expect(sprig).toMatchObject({ name: 'Druidic Focus (Sprig of Tallow)', cat: 'focus', cost: '1 GP' });

@@ -24,16 +24,22 @@ export function renameSection(c: Character, id: string, name: string): Character
   return { ...c, sections: c.sections.map((s) => (s.id === id ? { ...s, name: n } : s)) };
 }
 
+// Swaps an entry with the nearest one in that direction that is beside it (in the same place). Returns list itself when there is none.
+function swapNear<E extends { id: string }>(list: E[], id: string, dir: -1 | 1, beside: (a: E, b: E) => boolean): E[] {
+  const i = list.findIndex((x) => x.id === id);
+  if (i < 0) return list;
+  let j = i + dir;
+  while (j >= 0 && j < list.length && !beside(list[i], list[j])) j += dir;
+  if (j < 0 || j >= list.length) return list;
+  const out = [...list];
+  [out[i], out[j]] = [out[j], out[i]];
+  return out;
+}
+
 // Swaps with the nearest section in that direction in the same place (the main list or the same bag).
 export function moveSection(c: Character, id: string, dir: -1 | 1): Character {
-  const i = c.sections.findIndex((s) => s.id === id);
-  if (i < 0) return c;
-  let j = i + dir;
-  while (j >= 0 && j < c.sections.length && c.sections[j].in !== c.sections[i].in) j += dir;
-  if (j < 0 || j >= c.sections.length) return c;
-  const sections = [...c.sections];
-  [sections[i], sections[j]] = [sections[j], sections[i]];
-  return { ...c, sections };
+  const sections = swapNear(c.sections, id, dir, (a, b) => a.in === b.in);
+  return sections === c.sections ? c : { ...c, sections };
 }
 
 // Its items go back to the default list (a bag section's items stay in the bag, unsectioned).
@@ -63,6 +69,12 @@ export function inventoryGroups(c: Character): { sec: Section | null; items: Ite
 // A bag's sections in order, then its unsectioned contents (sec null).
 export function bagGroups(c: Character, bagId: string): { sec: Section | null; items: Item[] }[] {
   return [...c.sections.filter((s) => s.in === bagId), null].map((sec) => ({ sec, items: c.inv.filter((i) => i.in === bagId && ownSec(c, i) === (sec?.id ?? null)) }));
+}
+
+// Swaps an item with the nearest one in that direction in the same list (its section, the default list or its bag).
+export function moveItem(c: Character, id: string, dir: -1 | 1): Character {
+  const inv = swapNear(c.inv, id, dir, (a, b) => a.in === b.in && ownSec(c, a) === ownSec(c, b));
+  return inv === c.inv ? c : { ...c, inv };
 }
 
 // Puts an item into an extradimensional container (straight across from another one). The item is no longer equipped

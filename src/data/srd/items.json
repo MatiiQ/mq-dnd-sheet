@@ -435,7 +435,7 @@
     "src": "srd",
     "desc": "",
     "cat": "ammo",
-    "wt": 1,
+    "wt": 0.05,
     "cost": "1 GP"
   },
   {
@@ -774,7 +774,7 @@
     "src": "srd",
     "desc": "",
     "cat": "ammo",
-    "wt": 1.5,
+    "wt": 0.075,
     "cost": "1 GP"
   },
   {
@@ -2466,7 +2466,7 @@
     "src": "srd",
     "desc": "",
     "cat": "ammo",
-    "wt": 2,
+    "wt": 0.2,
     "cost": "3 GP"
   },
   {
@@ -4195,7 +4195,7 @@
     "src": "srd",
     "desc": "",
     "cat": "ammo",
-    "wt": 1,
+    "wt": 0.02,
     "cost": "1 GP"
   },
   {
@@ -6332,7 +6332,7 @@
     "src": "srd",
     "desc": "",
     "cat": "ammo",
-    "wt": 1.5,
+    "wt": 0.075,
     "cost": "4 CP"
   },
   {

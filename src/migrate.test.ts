@@ -36,6 +36,12 @@ describe('saved characters', () => {
     const sp = { id: 's', name: 'Aid', lvl: 2, time: 'Action', range: '30 feet', prep: true };
     expect(migrate({ ...blankCharacter(), spells: [sp], effectsOn: ['spell:s'], castFx: { 'spell:s': { lvl: 4 } } }).castFx).toEqual({ 'spell:s': { lvl: 4 } });
   });
+  it('keeps action labels, and gives a save without them no key', () => {
+    const actionLabels = { list: [{ id: 'A', name: 'Arcane shots' }], of: { 'attack:a1': 'A' } };
+    expect(migrate({ ...druidSample(), actionLabels }).actionLabels).toEqual(actionLabels); // a1 is one of her typed actions
+    expect('actionLabels' in migrate(druidSample())).toBe(false);
+    expect('actionLabels' in migrate({ ...druidSample(), actionLabels: 'x' })).toBe(false);
+  });
   it('leaves both samples unchanged', () => {
     expect(migrate(sampleCharacter())).toEqual(sampleCharacter());
     expect(migrate(druidSample())).toEqual(druidSample());
@@ -174,6 +180,15 @@ describe('top-level fields', () => {
     const c = migrate({ ...sampleCharacter(), size: 'colossal', carryUp: 'yes', inv: [{ id: 'a', name: 'Rope', qty: 1, eq: false, wt: 'x' }, { id: 'b', name: 'Pot', qty: 1, eq: false, wt: -3 }] });
     expect(c).toMatchObject({ size: 'medium', carryUp: false });
     expect(c.inv.map((i) => i.wt)).toEqual([undefined, undefined]);
+  });
+  it('turns a bundle’s weight on catalog ammunition into the weight of one piece, once', () => {
+    const it_ = (id: string, wt: number, cid?: string) => ({ id, name: id, qty: 20, eq: false, wt, ...(cid ? { cid } : {}) });
+    const c = migrate({ ...blankCharacter(), v: 2, inv: [it_('a', 1, 'item/arrows'), it_('b', 1.5, 'item/bolts'), it_('own', 0.1, 'item/arrows'), it_('rock', 1), it_('rope', 1, 'item/torch')] });
+    expect(c.inv.map((i) => i.wt)).toEqual([0.05, 0.075, 0.1, 1, 1]);
+    // From v3 on, a weight equal to the bundle's is the player's own.
+    const typed = [it_('a', 1, 'item/arrows')];
+    expect(migrate({ ...blankCharacter(), inv: typed }).inv[0].wt).toBe(1);
+    expect(migrate({ ...blankCharacter(), v: 2, inv: 'x' }).inv).toEqual([]);
   });
   it('keeps inspOn a boolean, on when missing', () => {
     expect(blankCharacter().inspOn).toBe(true);
@@ -457,7 +472,7 @@ describe('save v2: class rows from a v1 save', () => {
     if (fx.castAb !== 'none') expect(r.castAb).toBe(fx.castAb);
     expect(c.levels).toEqual([{ base: true, n: fx.level, cls: r.id, added: [], picks: {}, set: [] }]);
     expect(c.hdUsed).toEqual({ [fx.hdDie as number]: fx.hdUsed });
-    expect(c.v).toBe(2);
+    expect(c.v).toBe(SAVE_VERSION);
     for (const k of ['level', 'hdDie', 'prepMax', 'slotsOnShort']) expect(c).not.toHaveProperty(k);
     for (const k of ['cls', 'sub', 'clsId', 'subId']) expect(c.ch).not.toHaveProperty(k);
   });

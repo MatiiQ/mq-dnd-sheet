@@ -311,12 +311,6 @@ describe('items', () => {
       const inv: Item[] = [{ id: 'a', name: 'Plate Armor', qty: 0, eq: true, armor: 'heavy', acBase: 18 }, { id: 's', name: 'Shield', qty: 0, eq: true, armor: 'shield', acBase: 2 }];
       expect(armorClass({ ...dex14, inv }).total).toBe(12);
     });
-    it('unloads ammunition that ran out', () => {
-      const bow: Item = { id: 'b', name: 'Longbow', qty: 1, eq: true, cat: 'weapon', props: 'ammunition', ammo: '150/600;arrow', load: 'x' };
-      const arrows: Item = { id: 'x', name: '+2 Arrows', qty: 3, eq: false, cat: 'ammo', cid: 'item/arrows' };
-      expect(normalize({ ...dex14, inv: [bow, arrows] }).inv[0].load).toBe('x');
-      expect(normalize({ ...dex14, inv: [bow, { ...arrows, qty: 0 }] }).inv[0].load).toBeUndefined();
-    });
   });
   describe('a drunk potion', () => {
     const potion = (over = {}, grant = {}) => ({ ...blankCharacter(), speedBase: 30, effectsOn: ['item:p'],

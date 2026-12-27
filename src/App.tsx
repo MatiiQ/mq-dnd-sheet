@@ -218,7 +218,8 @@ function SheetApp({ store, draftUi, onCharacters, initialEdit = false, onEditSho
             {wide && hitPoints}
             <section id="sec-tabs" aria-label={tabTitle} className="section col gap-12 tab-col">
               <h2 className="tab-title">{tabTitle}</h2>
-              {c.tab === 'actions' && <ActionsTab />}
+              {/* A key: the filters and folds start fresh for another character. */}
+              {c.tab === 'actions' && <ActionsTab key={store.charId} />}
               {c.tab === 'spells' && <SpellsTab />}
               {c.tab === 'inventory' && <InventoryTab />}
               {c.tab === 'features' && <FeaturesTab />}

@@ -3,7 +3,7 @@ import { armorBaseMissing, BLANK_ITEM, catForKind, draftFromItem, itemFromForm, 
 import { isValue } from '../../catalog/value';
 import { attuneSlots, removeRef, CARRY_MULT, SIZES, regainLabel, capital, coinWeight, maxFields, maxOf, rechargeOf, regainEvent, carriedWeight, carryCapacity, carryUpOf, sizeOf, effScore, fmt, addGrants, grantChips, isContainer, newId, readManual, withoutKeys, type GrantInput } from '../../logic';
 import {
-  addSection, bagGroups, containerLoad, DEFAULT_SECTION, inventoryGroups, moveInto, moveSection, removeContainer, removeContainerSummary, removeSection, renameSection,
+  addSection, bagGroups, containerLoad, DEFAULT_SECTION, inventoryGroups, moveInto, moveItem, moveSection, removeContainer, removeContainerSummary, removeSection, renameSection,
   setItemSection, takeOut
 } from '../../inventory';
 import { equipShield, equipWeapon, isWeapon, NO_SHIELD, setHands, shieldOn, twoHanded } from '../../hands';
@@ -14,7 +14,7 @@ import { RuleNotes } from '../RuleNotes';
 import { scrollToEntry } from '../pickers/usePicker';
 import { patchEntry, saveEntry, useEntryForm, useSheet } from '../../sheet';
 import type { ArmorKind, Character, Coin, Item, Recharge, Section } from '../../types';
-import { AddButton, DamageTypeField, EffectSwitch, EntryForm, EntryRow, MenuIcon, NumInput, TextField, useArmed } from '../ui';
+import { AddButton, DamageTypeField, EffectSwitch, EntryForm, EntryRow, MenuIcon, NumInput, SectionMenu, TextField, useArmed } from '../ui';
 
 const COINS: [Coin, string, string][] = [['cp', 'CP', 'var(--coin-cp)'], ['sp', 'SP', 'var(--coin-sp)'], ['ep', 'EP', 'var(--coin-ep)'], ['gp', 'GP', 'var(--accent)'], ['pp', 'PP', 'var(--coin-pp)']];
 // The item form's draft (catalog/copy.ts) plus the grants of a new item (pending), added once it exists.
@@ -32,6 +32,8 @@ const PROP_NAMES: Record<WeaponProp, string> = {
 const MASTERIES = ['cleave', 'graze', 'nick', 'push', 'sap', 'slow', 'topple', 'vex'];
 // Weights show to one decimal place.
 const lb = (n: number) => String(Math.round(n * 10) / 10);
+// One item's own weight: a Bolt is 0.075 lb.
+const lbEach = (n: number) => String(Math.round(n * 1000) / 1000);
 const sizeName = (s: string) => SIZES.find(([k]) => k === s)?.[1] ?? s;
 
 const LoadBar = ({ used, cap, over }: { used: number; cap: number; over: boolean }) => (
@@ -155,7 +157,7 @@ export function InventoryTab() {
           onClick={() => setMenuOpen(menuOpen === sec.id ? null : sec.id)}><MenuIcon /></button>
       </div>
       {menuOpen === sec.id && (
-        <SectionMenu first={i === 0} last={i === scope.length - 1}
+        <SectionMenu first={i === 0} last={i === scope.length - 1} note={'Its items move to ' + DEFAULT_SECTION + '.'}
           onRename={() => { setRenaming({ id: sec.id, name: sec.name }); setMenuOpen(null); }}
           onMove={(dir) => update((p) => moveSection(p, sec.id, dir))}
           onRemove={() => { setMenuOpen(null); update((p) => removeSection(p, sec.id)); }} />
@@ -182,7 +184,12 @@ export function InventoryTab() {
   const moveControls = (it: Item) => {
     const bags = isContainer(it) ? [] : containers, into = bags.filter((b) => b.id !== it.in);
     const bagSecs = bags.flatMap((b) => c.sections.filter((x) => x.in === b.id).map((x) => ({ x, label: b.name + ' › ' + x.name })));
-    if (!c.sections.length && !into.length && !it.in) return null;
+    const first = moveItem(c, it.id, -1) === c, last = moveItem(c, it.id, 1) === c;
+    const order = !(first && last) && <>
+      <button type="button" className="btn btn-sm" aria-label={'Move ' + it.name + ' up'} aria-disabled={first || undefined} onClick={() => !first && update((p) => moveItem(p, it.id, -1))}>Move up</button>
+      <button type="button" className="btn btn-sm" aria-label={'Move ' + it.name + ' down'} aria-disabled={last || undefined} onClick={() => !last && update((p) => moveItem(p, it.id, 1))}>Move down</button>
+    </>;
+    if (!c.sections.length && !into.length && !it.in) return order && <div className="row wrap gap-8 move-to">{order}</div>;
     const own = it.sec && c.sections.some((x) => x.id === it.sec) ? it.sec : '';
     return (
       <div className="row wrap gap-8 move-to">
@@ -196,6 +203,7 @@ export function InventoryTab() {
           </select>
         </label>
         {it.in && <button type="button" className="btn btn-sm" onClick={() => update((p) => takeOut(p, it.id))}>Take out</button>}
+        {order}
       </div>
     );
   };
@@ -219,7 +227,7 @@ export function InventoryTab() {
           head={<>
             <span>{it.name}</span>
             {(weaponNote(it) || acNote(it) || it.wt !== undefined || it.count !== undefined) && <span className="muted">
-              {[weaponNote(it), acNote(it), it.wt !== undefined && lb(it.wt) + ' lb' + (it.qty > 1 ? ' each' : ''),
+              {[weaponNote(it), acNote(it), it.wt !== undefined && lbEach(it.wt) + ' lb' + (it.qty > 1 ? ' each' : ''),
                 it.count !== undefined && (it.qty !== 1 ? '× ' + it.qty + ' · ' : '') + 'charges: ' + RECHARGE_NAMES[rechargeOf(it)] + (regainLabel(c, it) ? ' +' + regainLabel(c, it) : '')].filter(Boolean).join(' · ')}
             </span>}
           </>}
@@ -487,18 +495,4 @@ export function InventoryTab() {
 function ReadButton({ name, onRead }: { name: string; onRead: () => void }) {
   const [armed, tap] = useArmed();
   return <button type="button" className="btn btn-sm toggle-btn" aria-label={(armed ? 'Tap again to read ' : 'Read ') + name} onClick={() => tap(onRead)}>{armed ? 'Read?' : 'Read'}</button>;
-}
-
-// A section's options, without Edit mode: rename, move, remove (tap twice; its items go to the default list).
-function SectionMenu({ first, last, onRename, onMove, onRemove }: { first: boolean; last: boolean; onRename: () => void; onMove: (dir: -1 | 1) => void; onRemove: () => void }) {
-  const [armed, tap] = useArmed(6000);
-  return (
-    <div role="group" aria-label="Section options" className="row wrap gap-6 dashed-box">
-      <button type="button" className="btn btn-sm" onClick={onRename}>Rename</button>
-      <button type="button" className="btn btn-sm" aria-disabled={first || undefined} onClick={() => !first && onMove(-1)}>Move up</button>
-      <button type="button" className="btn btn-sm" aria-disabled={last || undefined} onClick={() => !last && onMove(1)}>Move down</button>
-      <button type="button" className={'btn btn-sm btn-danger' + (armed ? ' armed' : '')} onClick={() => tap(onRemove)}>{armed ? 'Tap again to remove' : 'Remove'}</button>
-      {armed && <span role="status" className="small">Its items move to {DEFAULT_SECTION}.</span>}
-    </div>
-  );
 }

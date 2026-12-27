@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { weaponAttacks } from './actions';
 import { blankCharacter, druidSample, sampleCharacter } from './defaults';
 import { ammoType, canLoad, equipShield, equipWeapon, putAway, putInHand, setHands, trimHands, weaponKind, weaponMatches, weaponsHeld } from './hands';
 import { removeRef, normalize } from './logic';
@@ -195,6 +196,14 @@ describe('ammunition types', () => {
     // An edit that takes the Ammunition property off clears it; one that keeps it keeps the load.
     expect(normalize({ ...c, inv: c.inv.map((i, k) => (k === 0 ? { ...i, props: 'heavy,two-handed' } : i)) }).inv[0].load).toBeUndefined();
     expect(normalize({ ...c, inv: c.inv.map((i, k) => (k === 0 ? { ...i, name: 'My Bow' } : i)) }).inv[0].load).toBe('a1');
+  });
+  it('keeps ammunition that ran out loaded, with its magic bonus in the attack', () => {
+    const c = normalize(make([{ ...longbow({ id: 'lb' }), load: 'a1' }, { ...arrows1, qty: 0 }]));
+    expect(c.inv[0].load).toBe('a1');
+    expect(migrate(raw(c)).inv[0].load).toBe('a1');
+    const [attack] = weaponAttacks(c, c.inv[0]);
+    expect(attack.hitParts).toContainEqual({ label: 'Ammunition', value: 1 });
+    expect(attack.dmgParts).toContainEqual({ label: 'Ammunition', value: 1 });
   });
   it('loads only ammunition of the weapon’s type into a weapon with the Ammunition property', () => {
     expect([canLoad(longbow({ id: 'lb' }), arrows), canLoad(longbow({ id: 'lb' }), arrows1), canLoad(longbow({ id: 'lb' }), bolts), canLoad(longbow({ id: 'lb' }), typed), canLoad(longbow({ id: 'lb' }), firearm)]).toEqual([true, true, false, false, false]);

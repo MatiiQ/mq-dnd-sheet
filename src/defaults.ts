@@ -3,7 +3,7 @@ import type { Character } from './types';
 // Sample character: Ilyra Moonbrook, Wood Elf Ranger 5 (Hunter).
 // The save format's version, stored as `v` on every character. Bump it with each reshape of a saved field and add the
 // step from the old version in migrate.ts (STEPS), next to a frozen fixture of the old format in src/fixtures/.
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 export function sampleCharacter(): Character {
   return {

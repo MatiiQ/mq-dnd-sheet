@@ -4,7 +4,7 @@ import { mergeCatalog } from './catalog/merge';
 import type { Entry, ItemEntry, SpellEntry } from './catalog/schema';
 import { addFromCatalog, itemFromEntry, spellFromEntry, type AddChoices } from './catalog/copy';
 import { blankCharacter, druidSample, sampleCharacter } from './defaults';
-import { attacksPerAction, cantripDice, econOf, extraDamage, extraText, featureActions, switchFeatureEffect, hasMastery, lightExtra, masterySlots, masteryText, otherWeapons, spellActions, unarmedStrike, weaponAbility, weaponAttacks, weaponProficient, type Use } from './actions';
+import { addLabel, attacksPerAction, cantripDice, econOf, extraDamage, extraText, featureActions, switchFeatureEffect, hasMastery, labelOf, lightExtra, masterySlots, masteryText, moveLabel, otherWeapons, removeLabel, renameLabel, setRowLabel, spellActions, unarmedStrike, weaponAbility, weaponAttacks, weaponProficient, type Use } from './actions';
 import { weaponKind } from './hands';
 import { takeOut } from './inventory';
 import { addGrants, castSpell, normalize, setFxItem } from './logic';
@@ -715,4 +715,56 @@ it('a spell cast only with a feature’s uses is listed under Other, even withou
   expect(of({ noSlot: true })).toMatchObject([{ spellId: 's1', group: 'other', econ: 'action', dice: '' }]);
   expect(of({})).toEqual([]);
   expect(of({ noSlot: true, save: 'wis' })).toMatchObject([{ group: 'save' }]);
+});
+
+describe('action labels', () => {
+  const typed = (id: string) => ({ id, name: 'Net ' + id, hit: '', dmg: '', info: '', mastery: '' });
+  const A = { id: 'A', name: 'Arcane shots' }, B = { id: 'B', name: 'Survival' };
+  const base = ilyra({ attacks: [typed('a1'), typed('a2')], actionLabels: { list: [A, B], of: { 'attack:a1': 'A' } } });
+  const names = (c: Character | null) => c!.actionLabels!.list.map((l) => l.name);
+  it('adds a label last and gives it to the row', () => {
+    const c = addLabel(base, '  Tricks ', 'attack:a2');
+    expect(names(c)).toEqual(['Arcane shots', 'Survival', 'Tricks']);
+    expect(labelOf(c, 'attack:a2')).toBe(c.actionLabels!.list[2].id);
+    const { actionLabels: _, ...bare } = base, first = addLabel(bare, 'Tricks', 'attack:a2');
+    expect(names(first)).toEqual(['Tricks']);
+    expect(labelOf(first, 'attack:a2')).toBe(first.actionLabels!.list[0].id);
+  });
+  it('uses the label that has the name already', () => {
+    const c = addLabel(base, ' ARCANE shots ', 'attack:a2');
+    expect(c.actionLabels!.list).toEqual([A, B]);
+    expect(labelOf(c, 'attack:a2')).toBe('A');
+    const hunter = ilyra({ attacks: base.attacks, actionLabels: { list: [{ id: 'H', name: 'Hunter’s' }], of: {} } });
+    expect(labelOf(addLabel(hunter, "hunter's", 'attack:a2'), 'attack:a2')).toBe('H');
+  });
+  it('refuses a blank name', () => {
+    expect(addLabel(base, '  ', 'attack:a2')).toBe(base);
+    expect(renameLabel(base, 'A', ' ')).toBe(base);
+  });
+  it('renames, and refuses another label’s name', () => {
+    expect(names(renameLabel(base, 'A', ' Shots '))).toEqual(['Shots', 'Survival']);
+    expect(renameLabel(base, 'A', 'SURVIVAL')).toBeNull();
+    expect(names(renameLabel(base, 'A', 'ARCANE SHOTS'))).toEqual(['ARCANE SHOTS', 'Survival']);
+    expect(renameLabel(base, 'gone', 'x')).toBe(base);
+  });
+  it('moves a label, and stops at the ends', () => {
+    expect(moveLabel(base, 'B', -1).actionLabels!.list.map((l) => l.id)).toEqual(['B', 'A']);
+    expect(moveLabel(base, 'A', -1)).toBe(base);
+    expect(moveLabel(base, 'B', 1)).toBe(base);
+  });
+  it('sets and clears a row’s label', () => {
+    expect(labelOf(setRowLabel(base, 'attack:a1', 'B'), 'attack:a1')).toBe('B');
+    const none = setRowLabel(base, 'attack:a1', null);
+    expect(none.actionLabels).toEqual({ list: [A, B], of: {} });
+    expect(setRowLabel(base, 'attack:a1', 'gone')).toBe(base);
+    expect(setRowLabel(base, 'attack:a1', 'A')).toBe(base);
+    expect(setRowLabel(base, 'attack:a2', null)).toBe(base);
+  });
+  it('removing a label frees its rows', () => {
+    const c = removeLabel(base, 'A');
+    expect(c.actionLabels).toEqual({ list: [B], of: {} });
+    expect(c.attacks).toBe(base.attacks);
+    expect(removeLabel(c, 'B').actionLabels).toBeUndefined();
+    expect(removeLabel(base, 'gone')).toBe(base);
+  });
 });

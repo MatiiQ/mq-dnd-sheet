@@ -280,9 +280,21 @@ function v1to2(d: Raw): Raw {
   }
   return out;
 }
+// v2 → v3: catalog ammunition was copied with its whole bundle's weight on each piece: [bundle weight in lb, pieces]
+// (PHB p.222). Only that exact weight changes; from v3 on, any weight is the player's own.
+const AMMO_BUNDLE: Record<string, [lb: number, pieces: number]> = {
+  'item/arrows': [1, 20], 'item/bolts': [1.5, 20], 'item/firearm-bullets': [2, 10], 'item/sling-bullets': [1.5, 20], 'item/needles': [1, 50]
+};
+function v2to3(d: Raw): Raw {
+  if (!Array.isArray(d.inv)) return d;
+  return { ...d, inv: d.inv.map((x) => {
+    const b = isObj(x) && typeof x.cid === 'string' && Object.hasOwn(AMMO_BUNDLE, x.cid) ? AMMO_BUNDLE[x.cid] : undefined;
+    return b && x.wt === b[0] ? { ...x, wt: b[0] / b[1] } : x;
+  }) };
+}
 // Version steps: STEPS[n] turns a version-n save into version n+1, before the repair below. Add one with each
 // SAVE_VERSION bump, and keep the old format's fixture (src/fixtures/). Each returns a new object.
-export const STEPS: Record<number, (d: Raw) => Raw> = { 1: v1to2 };
+export const STEPS: Record<number, (d: Raw) => Raw> = { 1: v1to2, 2: v2to3 };
 // A save without a usable `v` predates the field, which came with version 1.
 export const saveVersion = (d: Raw): number => (Number.isInteger(d.v) && (d.v as number) >= 1 ? (d.v as number) : 1);
 // Written by a newer app (a backup from an updated device, opened by an older offline copy): the repair below would
@@ -316,6 +328,8 @@ export function migrate(data: unknown): Character {
   }
   // castFx is optional and absent by default (blankCharacter has none), so it is copied here; normalize() cleans it.
   if (raw.castFx !== undefined) d.castFx = raw.castFx;
+  // actionLabels is optional and absent by default; normalize() cleans it.
+  if (raw.actionLabels !== undefined) d.actionLabels = raw.actionLabels;
   // initRoll is optional and absent by default; normalize() keeps only a whole number 1–99.
   if (raw.initRoll !== undefined) d.initRoll = raw.initRoll as number;
   // soulCost is optional and absent by default; normalize() keeps only a whole number of 1 or more.

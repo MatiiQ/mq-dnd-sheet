@@ -332,7 +332,11 @@ export function parseEquipmentMd(md: string): ItemEntry[] {
           ...(none(r.Strength) ? {} : { strReq: Number(/\d+/.exec(r.Strength)![0]) }), ...(r.Stealth === 'Disadvantage' ? { stealthDis: true } : {}) });
       } else if (r.Tool) add(r.Tool, { cat: 'tool', ...wt(r.Weight), ...cost(r.Cost), desc: [r.Ability && `Ability: ${r.Ability}`, r['Utilize (DC)'] && `Utilize: ${r['Utilize (DC)']}`].filter(Boolean).join('\n') });
       else if (r.Pack) add(r.Pack, { cat: 'pack', ...wt(r.Weight), ...cost(r.Cost), desc: r.Contents ?? '' });
-      else if (r.Type && r.Storage) add(r.Type, { cat: 'ammo', ...wt(r.Weight), ...cost(r.Cost) });
+      else if (r.Type && r.Storage) {
+        // The table weighs a bundle (20 Arrows, 1 lb.); wt is per piece (PHB p.222).
+        const w = pounds(r.Weight ?? '');
+        add(r.Type, { cat: 'ammo', ...(w === undefined ? {} : { wt: w / Number(r.Amount) }), ...cost(r.Cost) });
+      }
       else if ((r.Focus || r.Symbol) && FOCUS_TABLE.test(b.title)) {
         const form = (r.Focus || r.Symbol).replace(/\s*\(.*\)$/, '').replace(/\b(?!of\b)\w/g, (ch) => ch.toUpperCase());
         add(`${FOCUS_TABLE.exec(b.title)![1]} (${form})`, { cat: 'focus', ...wt(r.Weight), ...cost(r.Cost) });
