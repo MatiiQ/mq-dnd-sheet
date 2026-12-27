@@ -4,12 +4,12 @@ import srdEntries from './data/srd/index';
 import type { ChoiceSpec, ClassEntry, Entry, FeatureEntry, SubclassEntry } from './catalog/schema';
 import { applyRepick, LATER, repicksOf } from './catalog/repick';
 import { respellOptions } from './respell';
-import { acBonusLine, applyLevel, asks, freeHexPick, gainedHexes, hasAnswers, hexOptions, hexTaken, keepHexPicks, undoNeedsCatalog, swapOptions, emptyCharacter, fixedHp, heldPicks, hpGain, levelPlan, levelScreens, levelSet, levelSpellOptions, levelStepReady, masteryOptions, owedPicks, prereqCheck, stepEntry, takenSpells, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers } from './levelup';
+import { acBonusLine, applyLevel, asks, freeHexPick, gainedHexes, hasAnswers, hexOptions, hexTaken, keepHexPicks, undoNeedsCatalog, swapOptions, emptyCharacter, fixedHp, heldPicks, hpGain, levelPlan, levelScreens, levelSet, levelSpellOptions, levelStepReady, masteryList, owedPicks, prereqCheck, stepEntry, takenSpells, undoLevel, undoPreview, withLevel, type ClassPick, type LevelAnswers } from './levelup';
 import { laterLevel } from './links';
-import { abilityMod, hdSpent, longRest, maxHpOf, preparedCount, removeRef } from './logic';
+import { abilityMod, addGrants, hdSpent, longRest, maxHpOf, preparedCount, removeRef } from './logic';
 import { migrate } from './migrate';
 import { visibleCatalog } from './catalog/books';
-import { addChoicePicks, addFromCatalog, blocksPick, choicesOf, poolOptions } from './catalog/copy';
+import { addChoicePicks, addFromCatalog, blocksPick, choicesOf, classProfInputs, poolOptions } from './catalog/copy';
 import { blankCharacter } from './defaults';
 import type { Character } from './types';
 import { noIds, withClass } from './test-fixtures';
@@ -31,7 +31,7 @@ const entries: Entry[] = [
   cls('Rogue', 8, { primary: 'dex', skills: skills(2) }),
   cls('Bard', 8, { primary: 'cha', multi: { armor: 'Light armor', tools: { kind: 'choice', id: 'mtools', name: 'Tool', pick: 1, pool: 'tool:musical-instrument' } } }),
   cls('Warlock', 8, { primary: 'cha', ...tables('class/warlock') }),
-  cls('Fighter', 10, { primary: 'str|dex' }),
+  cls('Fighter', 10, { primary: 'str|dex', weapons: 'Simple weapons,Martial weapons', multi: { weapons: 'Martial weapons' } }),
   feat('ranger', 'favored', 1),
   feat('ranger', 'fighting', 2, { grants: [{ id: 'g1', kind: 'sense', name: 'Blindsight', range: '10' }, { id: 'g2', kind: 'defense', name: 'Poison', def: 'res', target: 'Poison' },
     { id: 'g3', kind: 'resource', name: 'Grit', max: '2', recharge: 'long' }] }),
@@ -61,6 +61,8 @@ const entries: Entry[] = [
   feat('sorcerer', 'metamagic', 2, { again: '10,17', grants: [{ kind: 'choice', id: 'meta', name: 'Metamagic', pick: 2, pickAt: '2:2,10:4,17:6', pool: 'feature:of=metamagic' }] })
 ];
 const cat = mergeCatalog(entries, null);
+const weapon = (n: string): Entry => ({ id: 'item/' + n, kind: 'item', name: n, src: 'srd', desc: '', cat: 'weapon', mastery: 'Sap', wcat: n === 'longsword' ? 'martial' : 'simple', wrange: 'melee' } as Entry);
+const catM = mergeCatalog([...entries, ...['longsword', 'dagger', 'spear', 'mace'].map(weapon)], null);
 
 const A = (p: Partial<LevelAnswers> = {}): LevelAnswers => ({ flows: {}, spells: {}, ...p });
 const flow = (picks: Record<string, string[]>) => ({ '': { picks, counted: {}, links: {} } });
@@ -396,9 +398,10 @@ describe('choices owed and growing choices [12]', () => {
     expect(next.spells.filter((x) => x.from === 'feature:rc').map((x) => x.cid)).toEqual(['spell/alarm', 'spell/detect', 'spell/comprehend']);
   });
   it('the level that adds Weapon Mastery asks its picks: Fighter 1, and a first Fighter level in a multiclass', () => {
-    const p1 = levelPlan(fresh(), { cls: 'class/fighter' }, cat, A())!;
+    const a = A({ flows: { 'profs/skills': flow({ skills: ['stealth'] }) } , mastery: ['longsword', 'dagger', 'spear'] });
+    const p1 = levelPlan(fresh(), { cls: 'class/fighter' }, catM, a)!;
     expect(p1.steps.find((s) => s.kind === 'mastery')).toMatchObject({ owed: 3 });
-    const c = up(fresh(), { cls: 'class/fighter' }, A({ flows: { 'profs/skills': flow({ skills: ['stealth'] }) } , mastery: ['longsword', 'dagger', 'spear'] }));
+    const c = applyLevel(fresh(), p1, a, catM).c;
     expect(c.mastery).toEqual(['longsword', 'dagger', 'spear']);
     expect(levelPlan(c, { row: c.classes[0].id }, cat, fixed())!.steps.some((s) => s.kind === 'mastery')).toBe(false);
     const r = levelTo(ranger1({ str: 14, dex: 14, wis: 14 }), 'class/ranger', 2);
@@ -407,10 +410,10 @@ describe('choices owed and growing choices [12]', () => {
   it('a Weapon Mastery slot gained at a level becomes a step, and undo removes the kind', () => {
     let c = at(up(fresh(), { cls: 'class/fighter' }, A({ flows: { 'profs/skills': flow({ skills: ['stealth'] }) } })), 'class/fighter', 3);
     c = { ...c, mastery: ['longsword', 'dagger', 'spear'] };
-    const plan = levelPlan(c, { row: c.classes[0].id }, cat, A())!;
+    const plan = levelPlan(c, { row: c.classes[0].id }, catM, A())!;
     expect(plan.steps.find((s) => s.kind === 'mastery')).toMatchObject({ owed: 1 });
-    const next = applyLevel(c, plan, fixed({ mastery: ['rapier'] }), cat).c;
-    expect(next.mastery).toEqual(['longsword', 'dagger', 'spear', 'rapier']);
+    const next = applyLevel(c, plan, fixed({ mastery: ['mace'] }), catM).c;
+    expect(next.mastery).toEqual(['longsword', 'dagger', 'spear', 'mace']);
     expect(undoLevel(next).mastery).toEqual(['longsword', 'dagger', 'spear']);
   });
 });
@@ -523,7 +526,6 @@ const effScoreOf = (c: Character, a: 'str') => c.abil[a] + c.grants.filter((g) =
 // ---- Level screens as data ----
 describe('levelScreens and levelStepReady', () => {
   const FIXED = { mode: 'fixed' as const, val: 6 };
-  const weapon = (n: string): Entry => ({ id: 'item/' + n, kind: 'item', name: n, src: 'srd', desc: '', cat: 'weapon', mastery: 'Sap' } as Entry);
   const alertFeat: Entry = { id: 'feat/alert', kind: 'feat', name: 'Alert', src: 'srd', desc: '', cat: 'general', grants: [] } as Entry;
   const acFeat: Entry = { id: 'feat/ac-feat', kind: 'feat', name: 'AC Feat', src: 'srd', desc: '', cat: 'general', grants: [{ id: 'g1', kind: 'ac', name: 'AC +1', acMode: 'bonus', val: '1' }] } as Entry;
   const catW = mergeCatalog([...entries, weapon('longsword'), weapon('dagger'), weapon('spear'), alertFeat, acFeat], null);
@@ -605,9 +607,9 @@ describe('levelScreens and levelStepReady', () => {
     const prep = { key: 'prepare:x', kind: 'prepare' as const, title: 'Prepare 2 more', owed: 2, list: 'ranger', maxLvl: 2 };
     expect(levelStepReady(catW, c, prep, A({ spells: { 'prepare:x': ['spell/cure'] } }))).toEqual({ ready: false, missing: 'Choose 1 more' });
     const mast = { key: 'mastery@4', kind: 'mastery' as const, title: 'Weapon Mastery', owed: 2, held: ['longsword', 'dagger'] };
-    expect(masteryOptions(catW).map((k) => k.id)).toEqual(['dagger', 'longsword', 'spear']);
+    expect(masteryList(catW, c, mast, A()).options.map((e) => e.id)).toEqual(['item/spear']);
     expect(levelStepReady(catW, c, mast, A({ mastery: ['spear'] }))).toEqual({ ready: true });
-    expect(levelStepReady(catW, c, mast, A({ mastery: ['dagger'] })).missing).toBe('Already on your sheet: dagger');
+    expect(levelStepReady(catW, c, mast, A({ mastery: ['dagger'] }))).toEqual({ ready: false, missing: 'Choose 1' });
   });
   it('a taken feat at an ASI is "Already on your sheet"', () => {
     const c0 = f3(), c = { ...c0, feats: [...c0.feats, { id: 'fa', g: 'feat', name: 'Alert', desc: '', cid: 'feat/alert' }] } as Character;
@@ -1539,5 +1541,102 @@ describe('a hex whose spell is cast only with its uses', () => {
     expect(levelPlan(added, { row: 'c1' }, k, A())!.steps.find((s) => s.kind === 'grow')!.owed).toBe(1);
     expect(freeHexPick(c, k, k.byId.get(W('inv'))!)).toBeUndefined();
     expect(freeHexPick(bare(2), k, mask)).toBeUndefined();
+  });
+});
+
+// ---- Weapon Mastery: which weapons a level offers (the real SRD classes and weapons, invented feats) ----
+describe('masteryList', () => {
+  const prof = (id: string, cat: 'weapon' | 'mastery', p: object) => ({ id, kind: 'prof' as const, name: id, cat, ...p });
+  const gen = (id: string, grants: object[]): Entry => ({ id: 'feat/' + id, kind: 'feat', name: id, src: 'srd', desc: '', cat: 'general', grants } as unknown as Entry);
+  const k = mergeCatalog([...srdEntries, gen('one-kind', [prof('g1', 'mastery', { val: '1' })]), gen('martial', [prof('g1', 'weapon', { target: 'Martial weapons' })])], null);
+  const none = { picks: {}, counted: {}, links: {} };
+  const sheet = (name: string, lvl: number, p: Partial<Character> = {}): Character => {
+    const slugName = name.toLowerCase(), e = k.byId.get('class/' + slugName) as ClassEntry, wm = k.byId.get('feature/' + slugName + '/weapon-mastery');
+    let c = withClass(blankCharacter(), { name, clsId: e.id, hd: e.hd as 8, lvl });
+    c = addGrants(c, 'class:' + c.classes[0].id, classProfInputs(e, false, {}));
+    return { ...(wm ? addFromCatalog(c, k, wm, none) : c), ...p };
+  };
+  const own = (c: Character): ClassPick => ({ row: c.classes[0].id });
+  const grant = (p: object) => ({ id: 'hand', kind: 'prof', name: 'x', from: '', ...p }) as Character['grants'][number];
+  const noWeapons = (c: Character) => ({ ...c, grants: c.grants.filter((g) => g.cat !== 'weapon') });
+  const read = (c: Character, pick: ClassPick, a: LevelAnswers = fixed()) => {
+    const plan = levelPlan(c, pick, k, a)!, step = plan.steps.find((s) => s.kind === 'mastery')!, raised = withLevel(c, pick, k).c;
+    const list = masteryList(k, raised, step, a, plan);
+    return { ...list, plan, step, n: list.options.length, ranged: list.options.filter((e) => e.wrange === 'ranged').length, has: (id: string) => list.options.some((e) => e.id === 'item/' + id), ready: levelStepReady(k, raised, step, a, plan) };
+  };
+  const owes = (c: Character, a: LevelAnswers) => levelPlan(c, own(c), k, a)!.steps.find((s) => s.kind === 'mastery')?.owed;
+  const feat4 = (id: string, p: Partial<LevelAnswers> = {}) => fixed({ asi: { feat: 'feat/' + id, flow: {} }, ...p });
+
+  it('a new character: Fighter every weapon, Barbarian melee only, Rogue its own', () => {
+    expect(read(emptyCharacter(), { cls: 'class/fighter' }, A())).toMatchObject({ n: 38, ranged: 10, need: 3 });
+    expect(read(emptyCharacter(), { cls: 'class/barbarian' }, A())).toMatchObject({ n: 28, ranged: 0, need: 2 });
+    const r = read(emptyCharacter(), { cls: 'class/rogue' }, A({ mastery: ['greatsword'] }));
+    expect([r.has('rapier'), r.has('greatsword')]).toEqual([true, false]);
+    expect(r.ready).toEqual({ ready: false, missing: 'Choose 2' });
+  });
+  it('multiclass: a slot that is not the Barbarian\'s lifts the melee limit', () => {
+    expect(read(sheet('Fighter', 1), { cls: 'class/rogue' })).toMatchObject({ n: 38 });
+    expect(read(sheet('Wizard', 1), { cls: 'class/rogue' }).has('rapier')).toBe(false);   // a later class gives only its multiclass set
+    expect(read(sheet('Fighter', 1), { cls: 'class/barbarian' })).toMatchObject({ n: 38, ranged: 10 });
+    expect(read(sheet('Wizard', 1), { cls: 'class/barbarian' })).toMatchObject({ n: 28, ranged: 0 });   // the prerequisite isn't met: no throw
+    expect(read(sheet('Barbarian', 3, { mastery: ['maul', 'club'] }), { cls: 'class/barbarian' })).toMatchObject({ n: 26, ranged: 0 });
+    expect(read(sheet('Barbarian', 3, { mastery: ['maul', 'club'] }), { cls: 'class/barbarian' }, feat4('one-kind'))).toMatchObject({ n: 36, ranged: 10, need: 2 });
+  });
+  it('no readable proficiency on an older sheet: every weapon, a Barbarian the melee ones', () => {
+    const w = noWeapons(sheet('Wizard', 3)), tavern = grant({ cat: 'weapon', target: 'Improvised weapons' });
+    const wm = grant({ cat: 'mastery', val: '1' });
+    expect(read({ ...w, grants: [wm] }, own(w))).toMatchObject({ n: 38 });
+    expect(read({ ...w, grants: [wm, tavern] }, own(w))).toMatchObject({ n: 38 });
+    expect(read({ ...w, grants: [wm] }, own(w), feat4('martial'))).toMatchObject({ n: 38 });   // not only the Martial ones
+    const b = noWeapons(sheet('Barbarian', 3));
+    expect(read(b, own(b))).toMatchObject({ n: 28, ranged: 0 });
+    // Applying reads the sheet before the level's own proficiencies too, so it keeps a pick the screen accepted.
+    const f = { ...w, grants: [wm] }, pick = feat4('martial', { mastery: ['club'] });
+    expect(read(f, own(f), pick).ready).toEqual({ ready: true });
+    expect(applyLevel(f, levelPlan(f, own(f), k, pick)!, pick, k).c.mastery).toEqual(['club']);
+  });
+  it('proficiencies this level gives count: a choice once answered, the picked feat', () => {
+    const r = sheet('Rogue', 1), key = 'feature:feature/cleric/divine-order@1';
+    expect(read(r, { cls: 'class/cleric' }).has('greatsword')).toBe(false);
+    expect(read(r, { cls: 'class/cleric' }, fixed({ flows: { [key]: flow({ order: ['o1'] }) } })).has('greatsword')).toBe(true);   // o1: Protector
+    const r3 = sheet('Rogue', 3);
+    expect([read(r3, own(r3)).has('greatsword'), read(r3, own(r3), feat4('martial')).has('greatsword')]).toEqual([false, true]);
+  });
+  it('a proficiency that needs a switch turned on doesn\'t count (Pact of the Blade, picked on this level)', () => {
+    const r = sheet('Rogue', 1), key = 'feature:feature/warlock/eldritch-invocations@1';
+    const a = fixed({ flows: { [key]: flow({ inv: ['feature/warlock/pact-of-the-blade'] }) } });
+    expect(levelPlan(r, { cls: 'class/warlock' }, k, a)!.steps.some((s) => s.key === key)).toBe(true);
+    expect(read(r, { cls: 'class/warlock' }, a).has('greatsword')).toBe(false);
+  });
+  it('a mastery slot from the feat picked on this level is asked on it, and goes with the feat', () => {
+    const f = sheet('Rogue', 3, { mastery: ['dagger', 'rapier'] });
+    const a = feat4('one-kind', { mastery: ['shortbow'] }), b = feat4('martial', { mastery: ['shortbow'] });
+    expect([owes(f, fixed()), owes(f, a), owes(f, b)]).toEqual([undefined, 1, undefined]);
+    expect(applyLevel(f, levelPlan(f, own(f), k, b)!, b, k).c.mastery).toEqual(['dagger', 'rapier']);
+    const next = applyLevel(f, levelPlan(f, own(f), k, a)!, a, k).c;
+    expect(next.mastery).toEqual(['dagger', 'rapier', 'shortbow']);
+    expect(undoLevel(next, k).mastery).toEqual(['dagger', 'rapier']);
+  });
+  it('owned, not allowed, repeated and surplus picks don\'t count and aren\'t applied; undo takes back only the applied ones', () => {
+    const c = sheet('Rogue', 1, { mastery: ['dagger'] }), g: Character = { ...c, grants: [...c.grants, grant({ cat: 'mastery', target: 'Light Crossbow' })] };
+    const bad = fixed({ mastery: ['greatsword', 'dagger', 'light-crossbow'] });
+    expect(read(g, own(g), bad)).toMatchObject({ owned: ['dagger', 'light-crossbow'], chosen: [], ready: { ready: false, missing: 'Choose 1' } });
+    const a = fixed({ mastery: [...bad.mastery!, 'rapier', 'rapier', 'club'] });
+    expect(read(g, own(g), a)).toMatchObject({ chosen: ['rapier'], ready: { ready: true } });
+    const next = applyLevel(g, levelPlan(g, own(g), k, a)!, a, k).c;
+    expect(next.mastery).toEqual(['dagger', 'rapier']);
+    expect(undoLevel(next, k).mastery).toEqual(['dagger']);
+  });
+  it('fewer weapons left than slots: need is what is left, and with none left the step is ready', () => {
+    const all = read(sheet('Rogue', 1), { cls: 'class/rogue' }).options.map((e) => e.id.split('/')[1]);
+    const many = (n: number) => { const c = sheet('Rogue', 1, { mastery: all.slice(0, n) }); return { ...c, grants: [...c.grants, grant({ cat: 'mastery', val: '30' })] }; };
+    expect(read(many(all.length - 1), { cls: 'class/rogue' })).toMatchObject({ n: 1, need: 1, ready: { ready: false, missing: 'Choose 1' } });
+    expect(read(many(all.length), { cls: 'class/rogue' })).toMatchObject({ n: 0, need: 0, ready: { ready: true } });
+  });
+  it('a weapon with no melee or ranged type has no group on the screen, so it isn\'t offered', () => {
+    const odd = mergeCatalog([{ id: 'item/odd', kind: 'item', name: 'Odd', src: 'srd', desc: '', cat: 'weapon', mastery: 'sap', wcat: 'simple' } as Entry], null);
+    const step = { key: 'mastery@2', kind: 'mastery' as const, title: 'Weapon Mastery', owed: 1, held: [] };
+    expect(masteryList(odd, blankCharacter(), step, A())).toMatchObject({ options: [], need: 0 });
+    expect(levelStepReady(odd, blankCharacter(), step, A())).toEqual({ ready: true });
   });
 });

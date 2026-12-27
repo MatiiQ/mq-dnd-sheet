@@ -1,7 +1,7 @@
 // The creator's screens, Class to Summary: each renders one screen of creatorScreens and writes the
 // answers through the pure writers in creator.ts. The level screens are LevelScreen (LevelUpWizard.tsx).
 import { useState } from 'react';
-import { choicesOf, equipText, featBenefits, firstSentence, nestedEntries, optionGroups, poolOptions } from '../catalog/copy';
+import { choicesOf, equipText, featBenefits, firstSentence, nestedEntries, optionGroups, poolOptions, type EquipPick } from '../catalog/copy';
 import { choiceKey, type ChoiceStep, type FlowAnswers } from '../catalog/flow';
 import { entriesOf, type Catalog } from '../catalog/merge';
 import type { BackgroundEntry, ClassEntry, Entry } from '../catalog/schema';
@@ -286,14 +286,15 @@ export function Bonus({ cat, a, set }: ScreenProps) {
   );
 }
 
-// The class's and the background's starting equipment, each Package A, its gold, or none (PHB p.36: you get both).
+// The class's and the background's starting equipment, each Package A, a class's second item package
+// (the Fighter's), its gold, or none (PHB p.36: you get both).
 export function Equipment({ cat, a, set }: ScreenProps) {
   const cls = classOf(cat, a.cls);
   const bg = a.background ? cat.byId.get(a.background) : undefined;
-  const groups: { title: string; src: ClassEntry | BackgroundEntry; cur?: 'A' | 'B' | 'none'; pick: (v: 'A' | 'B' | 'none') => void }[] = [];
+  const groups: { title: string; src: ClassEntry | BackgroundEntry; cur?: EquipPick; pick: (v: EquipPick) => void }[] = [];
   if (cls?.equipA !== undefined) groups.push({ title: cls.name + ' starting equipment', src: cls, cur: a.equip, pick: (v) => set((x) => ({ ...x, equip: v })) });
   if (bg?.kind === 'background' && bg.equipA !== undefined) groups.push({ title: bg.name + ' starting equipment', src: bg, cur: a.bgFlow['']?.equip,
-    pick: (v) => set((x) => ({ ...x, bgFlow: { ...x.bgFlow, '': { ...(x.bgFlow[''] ?? { picks: {}, counted: {}, links: {} }), equip: v } } })) });
+    pick: (v) => v !== 'alt' && set((x) => ({ ...x, bgFlow: { ...x.bgFlow, '': { ...(x.bgFlow[''] ?? { picks: {}, counted: {}, links: {} }), equip: v } } })) });
   return (
     <div className="col gap-10">
       <h3 className="block-title">Starting equipment</h3>
@@ -303,6 +304,7 @@ export function Equipment({ cat, a, set }: ScreenProps) {
           <span className="label">{g.title}</span>
           <div className="tile-grid">
             <ChoiceTile title="Package A" body={equipText(cat, g.src)} selected={g.cur === 'A'} onSelect={() => g.pick('A')} />
+            {g.src.kind === 'class' && g.src.equipAlt !== undefined && <ChoiceTile title="Package B" body={equipText(cat, g.src, 'alt')} selected={g.cur === 'alt'} onSelect={() => g.pick('alt')} />}
             <ChoiceTile title={`Gold only (${g.src.gpB ?? 0} GP)`} selected={g.cur === 'B'} onSelect={() => g.pick('B')} />
             <ChoiceTile title="None" body="Add no items or coins" selected={g.cur === 'none'} onSelect={() => g.pick('none')} />
           </div>

@@ -142,6 +142,14 @@ describe('SRD classes', () => {
   it('every SRD class has a blurb', () => {
     expect(list.filter((c) => !c.blurb).map((c) => c.id)).toEqual([]);
   });
+  // PHB p.91: the Fighter is the one class with two item packages.
+  it('give the Fighter its second item package, of items that exist', () => {
+    expect(list.filter((c) => c.equipAlt !== undefined).map((c) => c.id)).toEqual(['class/fighter']);
+    const f = list.find((c) => c.id === 'class/fighter')!;
+    expect([f.gpA, f.gpAlt, f.gpB]).toEqual([4, 11, 155]);
+    const ids = new Set((items as Entry[]).map((e) => e.id));
+    expect(f.equipAlt!.split(';').map((t) => t.replace(/\*\d+$/, '')).filter((t) => !ids.has(t))).toEqual([]);
+  });
   it('hold the 12 classes, one subclass each', () => {
     expect(list.map((c) => c.name)).toEqual(['Barbarian', 'Bard', 'Cleric', 'Druid', 'Fighter', 'Monk', 'Paladin', 'Ranger', 'Rogue', 'Sorcerer', 'Warlock', 'Wizard']);
     expect((classes as Entry[]).filter((e) => e.kind === 'subclass')).toHaveLength(12);

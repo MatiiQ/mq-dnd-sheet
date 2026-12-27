@@ -681,6 +681,8 @@ export function prereqMet(c: Character, prereq: string | undefined, adding: Entr
 // equip: a background's starting equipment, package A, package B or nothing.
 // skip: grant spec ids not added at all (a spell another source already grants, found by the creator's noLinks flows).
 export interface AddChoices { picks: Record<string, string[]>; counted: Record<string, boolean>; links: Record<string, string>; skip?: string[]; nested?: Record<string, AddChoices>; group?: FeatureGroup; from?: string; item?: ItemAnswers; equip?: 'A' | 'B' | 'none' }
+// 'B' is always the gold; 'alt' is a class's second item package. Drafts store these.
+export type EquipPick = 'A' | 'alt' | 'B' | 'none';
 const NO_ANSWERS: AddChoices = { picks: {}, counted: {}, links: {} };
 
 // The feature group an entry is added under; null for kinds that are never features.
@@ -696,22 +698,25 @@ export function groupOf(e: Entry): FeatureGroup | null {
 }
 
 const titleOfId = (id: string) => titled(id.split('/').pop() ?? id);
-// A background's package A, item by item: a catalog item, or a name the catalog lacks as typed; '*N' is the count.
-export function equipItems(cat: Catalog, e: BackgroundEntry | ClassEntry): { name: string; qty: number; entry?: ItemEntry }[] {
-  return (e.equipA ?? '').split(';').map((t) => t.trim()).filter(Boolean).map((t) => {
+// The package's items and coins as stored. Only a class can have an 'alt'.
+const packageOf = (e: BackgroundEntry | ClassEntry, pick: 'A' | 'alt') =>
+  (pick === 'A' ? { items: e.equipA, gp: e.gpA } : e.kind === 'class' ? { items: e.equipAlt, gp: e.gpAlt } : {});
+// A package, item by item: a catalog item, or a name the catalog lacks as typed; '*N' is the count.
+export function equipItems(cat: Catalog, e: BackgroundEntry | ClassEntry, pick: 'A' | 'alt' = 'A'): { name: string; qty: number; entry?: ItemEntry }[] {
+  return (packageOf(e, pick).items ?? '').split(';').map((t) => t.trim()).filter(Boolean).map((t) => {
     const m = /^(.*?)\*(\d+)$/.exec(t), term = m ? m[1].trim() : t, qty = m ? Number(m[2]) : 1;
     const en = term.startsWith('item/') ? cat.byId.get(term) : undefined;
     return en?.kind === 'item' ? { name: en.name, qty, entry: en } : { name: term.startsWith('item/') ? titleOfId(term) : term, qty };
   });
 }
-// Starting equipment (PHB p.36 for a background, p.43 for the first class): package A's items, unequipped, and its
-// coins; package B is coins only; none adds nothing. A class isn't a feature, so the creator adds its package here, and
+// Starting equipment (PHB p.36 for a background, p.43 for the first class): the items of package A (or 'alt'), unequipped, and its
+// coins; 'B' is coins only; none adds nothing. A class isn't a feature, so the creator adds its package here, and
 // only the first class gets one (PHB p.44).
-export function addPackage(c: Character, cat: Catalog, e: BackgroundEntry | ClassEntry, pick: 'A' | 'B' | 'none' | undefined): Character {
+export function addPackage(c: Character, cat: Catalog, e: BackgroundEntry | ClassEntry, pick: EquipPick | undefined): Character {
   if (e.equipA === undefined || !pick || pick === 'none') return c;
   if (pick === 'B') return { ...c, coins: { ...c.coins, gp: c.coins.gp + (e.gpB ?? 0) } };
-  const items = equipItems(cat, e).map((x): Item => (x.entry ? { id: newId(), ...itemFromEntry(x.entry), qty: x.qty } : { id: newId(), name: x.name, qty: x.qty, eq: false }));
-  return { ...c, inv: [...c.inv, ...items], coins: { ...c.coins, gp: c.coins.gp + (e.gpA ?? 0) } };
+  const items = equipItems(cat, e, pick).map((x): Item => (x.entry ? { id: newId(), ...itemFromEntry(x.entry), qty: x.qty } : { id: newId(), name: x.name, qty: x.qty, eq: false }));
+  return { ...c, inv: [...c.inv, ...items], coins: { ...c.coins, gp: c.coins.gp + (packageOf(e, pick).gp ?? 0) } };
 }
 // A class's proficiencies as prof grants: saves, armor, weapons, tools and the picked skills (and tool picks); with
 // multi, only what a later class gives (PHB p.44). picks: by choice id ('skills', 'tools', 'mskills', 'mtools').
@@ -728,9 +733,9 @@ export function classProfInputs(e: ClassEntry, multi: boolean, picks: Record<str
   if (src.skills) for (const k of picks[src.skills.id] ?? []) prof('skill', SKILL_NAME[k] ?? k, k);
   return out;
 }
-// 'Dagger, 2 × Pouch, 15 GP': package A as the add flow shows it.
-export const equipText = (cat: Catalog, e: BackgroundEntry | ClassEntry) =>
-  [...equipItems(cat, e).map((x) => (x.qty > 1 ? `${x.qty} × ${x.name}` : x.name)), `${e.gpA ?? 0} GP`].join(', ');
+// 'Dagger, 2 × Pouch, 15 GP': a package as the add flow shows it.
+export const equipText = (cat: Catalog, e: BackgroundEntry | ClassEntry, pick: 'A' | 'alt' = 'A') =>
+  [...equipItems(cat, e, pick).map((x) => (x.qty > 1 ? `${x.qty} × ${x.name}` : x.name)), `${packageOf(e, pick).gp ?? 0} GP`].join(', ');
 // What addFromCatalog adds as features below e: picked feats, traits and subclasses; a background's origin feat
 // ('feat/magic-initiate:cleric' presets the list); a species' traits (not its lineage options, which come by choice).
 // With c, a species trait above the character level is left out: the level-up adds it on reaching that level (levelPlan).

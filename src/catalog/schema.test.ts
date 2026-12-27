@@ -237,6 +237,8 @@ describe('class starting equipment and multiclass traits', () => {
   });
   it('refuses equipA without both gold amounts, a bad multiclass pick and a bad primary', () => {
     expect(validateEntry({ ...base, equipA: 'item/dagger', gpA: 5 })).not.toEqual([]);
+    expect(validateEntry({ ...base, equipA: 'item/dagger', gpA: 5, gpB: 50, equipAlt: 'item/mace', gpAlt: 7 })).toEqual([]);
+    expect(validateEntry({ ...base, equipA: 'item/dagger', gpA: 5, gpB: 50, equipAlt: 'item/mace' })).not.toEqual([]);
     expect(validateEntry({ ...base, multi: { skills: { kind: 'choice', id: 'mskills', name: 'Skill', pick: 0, pool: 'skill:any' } } })).not.toEqual([]);
     expect(validateEntry({ ...base, multi: { feats: 'x' } })).not.toEqual([]);
     expect(validateEntry({ ...base, primary: 'str|dex,wis' })).not.toEqual([]);

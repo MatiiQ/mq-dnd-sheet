@@ -88,6 +88,7 @@ function levelClass(cat: Catalog, e: ClassEntry, other: ClassEntry): void {
     pick = { row: c.classes[0].id };
   }
   addPackage(emptyCharacter(), cat, e, 'A');
+  addPackage(emptyCharacter(), cat, e, 'alt');
   addPackage(emptyCharacter(), cat, e, 'B');
 }
 

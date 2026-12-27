@@ -3,12 +3,12 @@
 // through applyLevel, so its preview and its result are the same function.
 import { addFromCatalog, addChoicePicks, blocksPick, choiceActive, choicesOf, classProfInputs, hasSpell, poolOptions, prereqMet, repeats, resolveChoices, titled, validPicks, type AddChoices, type PoolOption } from './catalog/copy';
 import { valueAt } from './catalog/value';
-import { masterySlots } from './actions';
-import { activeGrants } from './links';
+import { masterySlots, weaponProficient } from './actions';
+import { activeGrants, sourceOf } from './links';
 import { buildChoices, choiceKey, choiceStepReady, choiceSteps, flowNodes, flowReview, type ChoiceOpts, type ChoiceStep, type FlowAnswers } from './catalog/flow';
 import { entriesOf, type Catalog } from './catalog/merge';
 import { applyRepick, clearHighPicks, highPicks, LATER, repicksOf } from './catalog/repick';
-import type { ChoiceSpec, ClassEntry, Entry, FeatureEntry, GrantSpec, SpellEntry } from './catalog/schema';
+import { slug, type ChoiceSpec, type ClassEntry, type Entry, type FeatureEntry, type GrantSpec, type ItemEntry, type SpellEntry } from './catalog/schema';
 import { atLevel, hasFeature, ofProficient } from './catalog/copy';
 import { blankCharacter } from './defaults';
 import { ABILITIES, abilityMod, addGrants, effScore, followMax, isPreparedFor, num, pactFor, SKILLS, slotsFor, spellForRow, valueCtx, LEVEL_KEYS, LIST_KIND, maxHpOf, maxHpRaw, newId, normalize, permanentScore, removalSummary, removeRef, ROW_FIELDS, skillLevel, totalLevel, withoutKeys, type Ref, type RefKind } from './logic';
@@ -326,12 +326,10 @@ export function levelPlan(c: Character, pick: ClassPick, cat: Catalog | null, an
     }
   }
   for (const [at, st] of grown) steps.splice(steps.indexOf(at) + 1, 0, st);
-  // Weapon Mastery: a slot gained at this level (the Weapon Mastery rules, PHB p.91). A feature this level adds isn't on
-  // x yet, so its mastery grants count here too (Weapon Mastery at Fighter 1).
-  const gained = steps.flatMap((s) => (s.kind === 'feature' && !s.onSheet && s.entry && 'grants' in s.entry ? (s.entry.grants ?? []).map((g) => ({ g, cid: s.entry!.id })) : []))
-    .filter(({ g }) => g.kind === 'prof' && g.cat === 'mastery' && !g.target)
-    .reduce((t, { g, cid }) => t + num(x, (g as GrantSpec).val, { cid }), 0);
-  const slots = masterySlots(x) + gained;
+  // Weapon Mastery: a slot gained at this level (the Weapon Mastery rules, PHB p.91). What this level adds isn't on x
+  // yet, so the slots are counted on a copy that holds its mastery grants too: those of its features (Weapon Mastery at
+  // Fighter 1) and of the feat picked on it (Weapon Master, PHB p.209).
+  const slots = masterySlots(withLevelProfs(cat, x, { pick, cls, n, clsLvl: r.lvl, steps }, ans));
   if (slots > c.mastery.length) steps.push({ key: 'mastery@' + n, kind: 'mastery', title: 'Weapon Mastery', owed: slots - c.mastery.length, held: [...c.mastery] });
   // Replacing known spells comes last, when every other step is known: after the last step for new cantrips and spells.
   if (opts.respell !== false) {
@@ -524,10 +522,48 @@ const gainedTwice = (cat: Catalog, ids: string[], above: Map<string, string>) =>
   return id === undefined ? undefined : { ready: false, missing: 'Already gained on this level: ' + gainName(cat, id) };
 };
 
-// The weapon kinds a Weapon Mastery step offers (the Weapon Mastery rules, PHB p.91).
-export function masteryOptions(cat: Catalog | null): { id: string; name: string }[] {
-  return cat ? entriesOf(cat, 'item').filter((e) => e.cat === 'weapon' && e.mastery).map((e) => ({ id: e.id.split('/')[1], name: e.name })) : [];
+// The raised character with the weapon proficiencies and the mastery grants this level gives, on temporary features, so
+// their conditions and class levels are read as they will be on the sheet. Never saved. An unanswered choice gives nothing.
+function withLevelProfs(cat: Catalog, raised: Character, plan: Plan, answers: LevelAnswers = { flows: {}, spells: {} }): Character {
+  let x = raised;
+  const add = (from: string, specs: GrantSpec[]) => { x = addGrants(x, from, specs.filter((g) => g.kind === 'prof' && (g.cat === 'weapon' || g.cat === 'mastery')).map((spec) => ({ spec }))); };
+  if (plan.cls && plan.clsLvl === 1) add('class:' + raised.classes.at(-1)!.id, classProfInputs(plan.cls, raised.classes.length > 1, {}).map((i) => i.spec));
+  for (const s of plan.steps) {
+    const by = addedBy(cat, plan, s, answers);
+    for (const node of by ? flowNodes(cat, raised, by.entry, by.flow) : []) {
+      const id = newId();
+      x = { ...x, feats: [...x.feats, { id, g: 'class', name: node.entry.name, desc: '', cid: node.entry.id }] };
+      add('feature:' + id, resolveChoices(cat, node.entry, node.picks, raised).specs);
+    }
+  }
+  return x;
 }
+
+// What a Weapon Mastery step offers and which picks count. Kinds are bare slugs ('longsword'), as in Character.mastery;
+// options are the catalog's items ('item/longsword'). raised: the character of withLevel, without what the level gives.
+// A weapon is offered when the character is proficient with it: the rule of Paladin (PHB p.110), Ranger (p.120), Rogue
+// (p.129) and the Weapon Master feat (p.209). Fighter takes any Simple or Martial weapon (p.91), Barbarian any Simple or
+// Martial Melee weapon (p.52); neither names a proficiency, but both classes give Martial weapons, also as a later class,
+// and every first class gives Simple ones, so the one test fits them too.
+// An older sheet with no readable weapon proficiency offers every weapon; a new character never does.
+// Simplification: the sheet doesn't store which slot a pick fills, so one slot from anywhere but the Barbarian's feature
+// lifts the melee limit for all of them, and a legal pick is never refused.
+export interface MasteryList { owned: string[]; options: ItemEntry[]; chosen: string[]; need: number }
+const BARBARIAN_MASTERY = 'feature/barbarian/weapon-mastery';
+export function masteryList(cat: Catalog | null, raised: Character, step: Step, answers: LevelAnswers, plan?: Plan): MasteryList {
+  const x = cat && plan ? withLevelProfs(cat, raised, plan, answers) : raised;
+  const grants = activeGrants(x, 'prof').filter((g) => g.cat === 'mastery'), slots = grants.filter((g) => !g.target);
+  const owned = [...new Set([...(step.held ?? []), ...grants.flatMap((g) => (g.target ? [slug(g.target)] : []))])];
+  // A weapon with no melee or ranged type has no group on the screen, so it isn't offered.
+  const kinds = cat ? entriesOf(cat, 'item').filter((e) => e.cat === 'weapon' && e.mastery && e.wrange) : [];
+  const proficient = (c: Character, e: ItemEntry) => weaponProficient(c, { id: '', qty: 1, eq: false, cid: e.id, name: e.name, wcat: e.wcat, props: e.props });
+  const any = plan?.n !== 1 && !kinds.some((e) => proficient(raised, e));
+  const meleeOnly = slots.length > 0 && slots.every((g) => (sourceOf(x, g.from) as { cid?: string } | null)?.cid === BARBARIAN_MASTERY);
+  const options = kinds.filter((e) => (any || proficient(x, e)) && (!meleeOnly || e.wrange === 'melee') && !owned.includes(kindOf(e)));
+  const offered = new Set(options.map(kindOf)), owed = step.owed ?? 0;
+  return { owned, options, chosen: [...new Set(answers.mastery ?? [])].filter((k) => offered.has(k)).slice(0, owed), need: Math.min(owed, options.length) };
+}
+const kindOf = (e: ItemEntry) => e.id.split('/')[1];
 
 // ---- Replacing a known option (swap steps) ----
 
@@ -590,12 +626,8 @@ export function levelStepReady(cat: Catalog | null, c: Character, step: Step, an
       return pickMissing(Math.min(step.owed ?? 0, offered.size), have.length);
     }
     case 'mastery': {
-      const held = step.held ?? [], all = masteryOptions(cat);
-      const value = answers.mastery ?? [];
-      const dup = value.find((k) => held.includes(k));
-      if (dup) return { ready: false, missing: 'Already on your sheet: ' + (all.find((k) => k.id === dup)?.name ?? dup) };
-      const free = all.filter((k) => !held.includes(k.id));
-      return pickMissing(Math.min(step.owed ?? 0, free.length), value.filter((k) => free.some((x) => x.id === k)).length);
+      const { need, chosen } = masteryList(cat, c, step, answers, plan);
+      return pickMissing(need, chosen.length);
     }
     case 'swap': {
       const a = answers.swaps?.[step.key];
@@ -813,10 +845,12 @@ export function applyLevel(c: Character, plan: Plan, ans: LevelAnswers, cat: Cat
       picks['asi'] = [feat.id];
     }
   }
-  if (ans.mastery?.length && plan.steps.some((s) => s.kind === 'mastery')) {
-    const add = ans.mastery.filter((k) => !x.mastery.includes(k));
-    x = { ...x, mastery: [...x.mastery, ...add] };
-    picks['mastery'] = add;
+  // Read from raised: x already holds what the level gives. A pick the step doesn't offer is not applied.
+  const masteryStep = plan.steps.find((s) => s.kind === 'mastery');
+  const mastery = masteryStep ? masteryList(cat, raised, masteryStep, ans, plan).chosen : [];
+  if (mastery.length) {
+    x = { ...x, mastery: [...x.mastery, ...mastery] };
+    picks['mastery'] = mastery;
   }
   // Spellcasting: the row's ability, the character's when it has none, the slots, the pact pool and the prepared count.
   // A stored value is replaced only while it still equals the table for the level before (or the player asked for the

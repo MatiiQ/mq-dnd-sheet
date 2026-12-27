@@ -81,14 +81,15 @@ export interface SpeciesEntry extends EntryBase { kind: 'species'; sizes: string
 export interface TraitEntry extends EntryBase { kind: 'trait'; species: string; lvl: number; of?: string; grants: Spec[] }
 // primary: the primary abilities, ',' all of them, '|' any one ('str|dex'), for the multiclass prerequisite (PHB p.44).
 // tools: a name list, or a choice over a tool group. multi: what a later class gives (PHB p.44 and each class's
-// "As a Multiclass Character"). equipA/gpA/gpB: starting equipment as on a background.
+// "As a Multiclass Character"). equipA/gpA/gpB: starting equipment as on a background. equipAlt/gpAlt: a second item
+// package, for a class that has one (the Fighter's option B, PHB p.91; its gold-only option C is gpB).
 // replaces (also on a feature): the kinds of own spell the class replaces on each of its levels: 'cantrip', 'spell' or
 // 'cantrip,spell'. On a feature: the one that gives a subclass its Spellcasting. Never on a grant: a sheet would store it.
 export interface ClassEntry extends EntryBase {
   kind: 'class'; hd: number; saves: string; skills: ChoiceSpec; armor: string; weapons: string; tools?: string | ChoiceSpec;
   castAb?: Ability; slots?: number[][]; pact?: boolean; cantrips?: string; prepared?: string;
   primary?: string; multi?: { armor?: string; weapons?: string; tools?: string | ChoiceSpec; skills?: ChoiceSpec };
-  equipA?: string; gpA?: number; gpB?: number;
+  equipA?: string; gpA?: number; gpB?: number; equipAlt?: string; gpAlt?: number;
   // The creator's class tile (the app's own words; the Class Overview's likes and complexity from the pack, PHB p.33)
   // and the class's suggested Standard Array (PHB p.38): a permutation of 15, 14, 13, 12, 10, 8.
   blurb?: string; likes?: string; complexity?: string; stdArray?: Record<Ability, number>;
@@ -336,7 +337,7 @@ const FIELDS: Record<Kind, Record<string, [Check, boolean]>> = {
     hd: [oneOf(6, 8, 10, 12), true], saves: [list(ability), true], armor: [str, true], weapons: [str, true], tools: [(v) => typeof v === 'string' || (typeof v === 'object' && v !== null && !Array.isArray(v)), false],
     castAb: [ability, false], slots: [slotRows, false], pact: [bool, false], cantrips: [value, false], prepared: [value, false],
     primary: [(v) => typeof v === 'string' && /^(str|dex|con|int|wis|cha)([,|](str|dex|con|int|wis|cha))*$/.test(v) && !(v.includes(',') && v.includes('|')), false],
-    multi: [(v) => typeof v === 'object' && v !== null && !Array.isArray(v), false], equipA: [str, false], gpA: [whole(0, 99999), false], gpB: [whole(0, 99999), false],
+    multi: [(v) => typeof v === 'object' && v !== null && !Array.isArray(v), false], equipA: [str, false], gpA: [whole(0, 99999), false], gpB: [whole(0, 99999), false], equipAlt: [str, false], gpAlt: [whole(0, 99999), false],
     blurb: [str, false], likes: [str, false], complexity: [str, false], stdArray: [stdArray, false],
     spellList: [(v) => typeof v === 'string' && /^spell\/[a-z0-9-]+(,spell\/[a-z0-9-]+)*$/.test(v), false], replaces: [REPLACES, false]
   },
@@ -450,6 +451,7 @@ export function validateEntry(x: unknown): string[] {
   if (e.kind === 'class') {
     if (e.pact && !e.slots?.length) errs.push(`${at}: pact needs slots`);
     if (e.equipA !== undefined && (e.gpA === undefined || e.gpB === undefined)) errs.push(`${at}: equipA needs gpA and gpB`);
+    if (e.equipAlt !== undefined && (e.equipA === undefined || e.gpAlt === undefined)) errs.push(`${at}: equipAlt needs equipA and gpAlt`);
     const choice = (v: unknown, where: string) => {
       if (!isObj(v) || v.kind !== 'choice') errs.push(`${where} is not a choice`);
       else checkChoice(v, x, where, errs);

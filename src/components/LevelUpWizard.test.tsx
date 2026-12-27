@@ -33,7 +33,7 @@ const entries: Entry[] = [cls('Ranger', 10), cls('Warlock', 8), feat('ranger', '
   feat('ranger', 'spelly', 3, { grants: [spellyChoice, { id: 'g1', kind: 'spell', name: 'Light', spell: 'Light' }] }),
   feat('ranger', 'ability-score-improvement', 4, { grants: [{ kind: 'choice', id: 'feat', name: 'Feat', pick: 1, pool: 'feat:any' }] }),
   { id: 'feat/ac-feat', kind: 'feat', name: 'AC Feat', src: 'srd', desc: '', cat: 'general', grants: [{ id: 'g1', kind: 'ac', name: 'AC +1', acMode: 'bonus', val: '1' }] } as Entry,
-  ...['dagger', 'spear'].map((n) => ({ id: 'item/' + n, kind: 'item', name: n[0].toUpperCase() + n.slice(1), src: 'srd', desc: '', cat: 'weapon', mastery: 'Sap' }) as Entry),
+  ...['dagger', 'spear'].map((n) => ({ id: 'item/' + n, kind: 'item', name: n[0].toUpperCase() + n.slice(1), src: 'srd', desc: '', cat: 'weapon', mastery: 'Sap', wcat: 'simple', wrange: 'melee' }) as Entry),
   feat('warlock', 'eldritch-invocations', 1, { grants: [{ kind: 'choice', id: 'inv', name: 'Invocations', pick: 1, pickAt: '1:1,2:3', pool: 'feature:of=invocation' }] }),
   ...['a', 'b', 'c', 'd'].map((x) => feat('warlock', 'inv-' + x, 1, { of: 'invocation' }))];
 const cat = mergeCatalog(entries, null);
@@ -149,23 +149,61 @@ describe('LevelUpWizard', () => {
     expect(document.body.textContent).toContain('You already have ‘Light’.');
     expect(document.querySelector('.wizard-line')?.textContent).toContain('Already on your sheet');
   });
-  it('a held Weapon Mastery kind already chosen can be tapped out, never in', () => {
-    const c = ranger(1), plan = levelPlan(c, { row: c.classes[0].id }, cat, { flows: {}, spells: {} })!;
-    const screen: LevelScreenSpec = { kind: 'step', key: 'mastery@2', title: 'Weapon Mastery', ready: false, step: { key: 'mastery@2', kind: 'mastery', title: 'Weapon Mastery', owed: 1, held: ['dagger'] } };
-    let seen: LevelAnswers = { flows: {}, spells: {} };
-    function H() {
-      const [a, setA] = useState<LevelAnswers>({ flows: {}, spells: {}, mastery: ['dagger'] });
-      seen = a;
-      return <LevelScreen cat={cat} c={withLevel(c, { row: c.classes[0].id }, cat).c} plan={plan} screen={screen} answers={a} set={setA} />;
-    }
-    mount(<H />);
-    const dagger = () => [...document.querySelectorAll('.tile-pick')].find((b) => b.textContent?.startsWith('Dagger'))!;
-    tap(dagger());
-    expect(seen.mastery).toEqual([]);
-    tap(dagger());
-    expect(seen.mastery).toEqual([]);
-    tap([...document.querySelectorAll('.tile-pick')].find((b) => b.textContent?.startsWith('Spear'))!);
-    expect(seen.mastery).toEqual(['spear']);
+  describe('the Weapon Mastery screen', () => {
+    const w = (id: string, name: string, wrange: 'melee' | 'ranged', mastery: string) => ({ id: 'item/' + id, kind: 'item', name, src: 'srd', desc: '', cat: 'weapon', wcat: 'simple', wrange, mastery }) as Entry;
+    const k = mergeCatalog([...entries.filter((e) => e.kind !== 'item'), w('sling', 'Sling', 'ranged', 'slow'), w('mace', 'Mace', 'melee', 'sap'), w('longsword', 'Longsword', 'melee', 'sap'), w('club', 'Club', 'melee', 'slow'),
+      { id: 'rule/slow', kind: 'rule', cat: 'mastery', name: 'Slow', src: 'srd', desc: 'It is slower. Only once.' } as Entry, { id: 'rule/sap', kind: 'rule', cat: 'mastery', name: 'Sap', src: 'srd', desc: 'It is weaker.' } as Entry], null);
+    let seen: string[] | undefined;
+    const open = (p: { held?: string[]; owed?: number; mastery?: string[]; c?: Partial<Character> } = {}) => {
+      const c = ranger(1, p.c), plan = levelPlan(c, { row: c.classes[0].id }, k, { flows: {}, spells: {} })!;
+      const step: Step = { key: 'mastery@2', kind: 'mastery', title: 'Weapon Mastery', owed: p.owed ?? 1, held: p.held ?? [] };
+      const screen: LevelScreenSpec = { kind: 'step', key: step.key, title: step.title, ready: false, step };
+      function H() {
+        const [a, setA] = useState<LevelAnswers>({ flows: {}, spells: {}, mastery: p.mastery ?? [] });
+        seen = a.mastery;
+        return <LevelScreen cat={k} c={withLevel(c, { row: c.classes[0].id }, k).c} plan={plan} screen={screen} answers={a} set={setA} />;
+      }
+      mount(<H />);
+    };
+    const heads = () => [...document.querySelectorAll('.block-title')].map((e) => e.textContent);
+    const tiles = () => [...document.querySelectorAll('.tile-pick .tile-title')].map((e) => e.textContent);
+    const tile = (t: string) => [...document.querySelectorAll('.tile-pick')].find((b) => b.textContent?.startsWith(t))!;
+    const grant = (target: string) => ({ id: 'g', kind: 'prof', cat: 'mastery', name: 'x', target, from: '' }) as Character['grants'][number];
+
+    it('groups by range, sorted by name, with the mastery, its first sentence, and More only when there is more', () => {
+      open();
+      expect(heads()).toEqual(['Weapon Mastery · choose 1', 'Melee', 'Ranged']);
+      expect(tiles()).toEqual(['Club', 'Longsword', 'Mace', 'Sling']);
+      expect(tile('Club').textContent).toBe('ClubSlowIt is slower.');
+      expect(tile('Club').parentElement!.textContent).toContain('More');
+      expect(tile('Mace').parentElement!.textContent).not.toContain('More');
+      expect(document.body.textContent).not.toContain('You already have');
+    });
+    it('names the owned kinds once, not the inventory item, and leaves them and an empty group out', () => {
+      const avenger = { id: 'i', name: 'Holy Avenger (Longsword)', qty: 1, eq: true, cat: 'weapon', wcat: 'martial', base: 'item/longsword', mastery: 'sap' } as Character['inv'][number];
+      open({ held: ['longsword', 'moon-blade', 'sling'], c: { inv: [avenger], grants: [grant('Longsword')] } });
+      expect(document.body.textContent).toContain('You already have: Longsword (Sap), Moon Blade, Sling (Slow)');
+      expect(heads()).toEqual(['Weapon Mastery · choose 1', 'Melee']);
+      expect(tiles()).toEqual(['Club', 'Mace']);
+    });
+    it('says so when nothing is left', () => {
+      open({ held: ['longsword', 'club', 'mace', 'sling'] });
+      expect(heads()).toEqual(['Weapon Mastery']);
+      expect(document.body.textContent).toContain('No other weapon can be chosen.');
+    });
+    it('asks for no more than is left', () => {
+      open({ held: ['longsword', 'club', 'mace'], owed: 2 });
+      expect(heads()[0]).toBe('Weapon Mastery · choose 1');
+    });
+    it('a pick that no longer fits takes no slot, and the next tap drops it', () => {
+      open({ held: ['mace'], mastery: ['mace', 'gone'] });
+      tap(tile('Club'));
+      expect(seen).toEqual(['club']);
+      tap(tile('Sling'));            // the one slot is taken
+      expect(seen).toEqual(['club']);
+      tap(tile('Club'));
+      expect(seen).toEqual([]);
+    });
   });
   it('the features screen shows the warnings of steps without a screen', () => {
     render(ranger(1, { abil: { ...blankCharacter().abil, cha: 14 } }), () => {});

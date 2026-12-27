@@ -57,7 +57,7 @@ on a narrow one everything scrolls in one column. Menu › Layout forces 1 or 2 
   level from 1 to 20. Origin: background (with a search and an ability filter), its choices, species (with a search),
   two languages besides Common, the class skills. Abilities: Standard Array (filled with your class's suggestion), Point
   Buy (27 points) or rolled totals, then the background bonus (+2 and +1, or +1 to all three). Equipment: your class's
-  and your background's packages. Then details, each level from 1 to the starting level (what it gives, its choices,
+  and your background's packages (the Fighter has two, A and B). Then details, each level from 1 to the starting level (what it gives, its choices,
   multiclassing through "Change class"), the spell or skill of each hex that asks for one, and one summary with
   **Create character**.
 - Your answers are saved as a draft after every change: reopening the app offers to continue or discard it. A draft left
@@ -67,7 +67,8 @@ on a narrow one everything scrolls in one column. Menu › Layout forces 1 or 2 
 - **Menu › Level up** (or tap the class line in the header) opens a full-screen wizard: pick which class gets the level
   (or add a class: the multiclass prerequisite is checked, with "Do it anyway"), then HP (the fixed value or your roll),
   the new features and their choices, a subclass, an Ability Score Improvement or feat, new cantrips and spells to
-  prepare, and Weapon Mastery picks. A summary shows every change before **Finish**. The same
+  prepare, and Weapon Mastery picks (only weapons you may choose, in Melee and Ranged groups, with what each mastery
+  does). A summary shows every change before **Finish**. The same
   bar stays on top as in the creator, and **Close** asks before it discards a level-up with answers. Spell slots, the Pact Magic pool and
   your prepared count follow the class tables, unless you edited them by hand (the summary offers the table).
 - **Replace spells** (optional) comes after the new cantrips and spells, when your class or a feature lets you swap one on a

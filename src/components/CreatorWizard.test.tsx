@@ -13,9 +13,9 @@ const cls = (name: string, p: Partial<ClassEntry> = {}): ClassEntry => ({ id: 'c
   skills, armor: '', weapons: '', slots: [], equipA: 'Rope', gpB: 75, ...p });
 const lang = (name: string): Entry => ({ id: 'prof/' + name.toLowerCase(), kind: 'prof', name, src: 'srd', desc: '', cat: 'language' } as Entry);
 const abil = (id: string, ab: 'str' | 'dex' | 'con'): GrantSpec => ({ id, kind: 'abil', name: ab.toUpperCase() + ' +1', ab, val: '1', cap: 20 });
-const weapon = (n: string): Entry => ({ id: 'item/' + n.toLowerCase(), kind: 'item', name: n, src: 'srd', desc: '', cat: 'weapon', mastery: 'Cleave' } as Entry);
+const weapon = (n: string): Entry => ({ id: 'item/' + n.toLowerCase(), kind: 'item', name: n, src: 'srd', desc: '', cat: 'weapon', mastery: 'Cleave', wcat: n === 'Handaxe' ? 'simple' : 'martial', wrange: 'melee' } as Entry);
 const entries: Entry[] = [
-  cls('Barbarian'), cls('Wizard', { hd: 6, primary: 'int', saves: 'int,wis', equipA: undefined }),
+  cls('Barbarian', { weapons: 'Simple weapons,Martial weapons' }), cls('Wizard', { hd: 6, primary: 'int', saves: 'int,wis', equipA: undefined }),
   { id: 'feature/barbarian/weapon-mastery', kind: 'feature', name: 'Weapon Mastery', src: 'srd', desc: 'Use the mastery of two weapons. More text.', cls: 'barbarian', lvl: 1,
     grants: [{ id: 'g1', kind: 'prof', name: 'Weapon Mastery', cat: 'mastery', val: '2' }] } as Entry,
   { id: 'feature/barbarian/rage', kind: 'feature', name: 'Rage', src: 'srd', desc: 'You rage.', cls: 'barbarian', lvl: 2, grants: [] } as Entry,

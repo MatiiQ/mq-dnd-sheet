@@ -186,6 +186,7 @@ describe('answers and draft', () => {
   it('isAnswers accepts unset equip and old none; refuses a bad rolled', () => {
     expect(isAnswers({ ...base(), equip: undefined })).toBe(true);
     expect(isAnswers(base({ equip: 'none' }))).toBe(true);
+    expect(isAnswers(base({ equip: 'alt' }))).toBe(true);
     expect(isAnswers({ ...base(), rolled: [3, 4, 5, 6, 7] })).toBe(false);
     expect(isAnswers({ ...base(), rolled: [3, 4, 5, 6, 7, 19] })).toBe(false);
     expect(isAnswers({ ...base(), rolled: [3, 4, 5, 6, 7, 18] })).toBe(true);
@@ -904,5 +905,31 @@ describe('a spell cast only with its uses, in the creator', () => {
     expect(c.spells).toHaveLength(2);
     const of = (res: string) => c.spells.find((s) => s.id === c.res.find((r) => r.name === res)!.casts)!;
     expect([!!of('Charm uses').noSlot, !!of('Born uses').noSlot]).toEqual([true, false]);
+  });
+});
+
+describe('Weapon Mastery (the creator)', () => {
+  const w = (n: string, wcat: 'simple' | 'martial') => ({ id: 'item/' + n, kind: 'item', name: n, src: 'srd', desc: '', cat: 'weapon', mastery: 'sap', wcat, wrange: 'melee' }) as Entry;
+  const slot = (id: string, val: string): GrantSpec => ({ id, kind: 'prof', name: 'Weapon Mastery', cat: 'mastery', val });
+  const k = mergeCatalog([...entries.filter((e) => e !== ranger), { ...ranger, weapons: 'Simple weapons' }, w('club', 'simple'), w('mace', 'simple'), w('maul', 'martial'),
+    feat('ranger', 'weapon-mastery', 1, { grants: [slot('g1', '1')] }),
+    feat('ranger', 'ability-score-improvement', 4, { grants: [{ kind: 'choice', id: 'feat', name: 'Feat', pick: 1, pool: 'feat:any' }] }),
+    { id: 'feat/one-kind', kind: 'feat', name: 'One Kind', src: 'srd', desc: '', cat: 'general', grants: [slot('g1', '1')] } as Entry], null);
+  const first = (mastery: string[]) => ({ ...base().first, mastery });
+  const run = (a: CreatorAnswers) => { const r = creatorScreens(k, a, { fill: true }); return { r, block: createBlock(r, a) }; };
+
+  it('a pick that isn’t allowed keeps the screen open without a dropped line; a replacement is the only one built', () => {
+    const bad = run(full({ first: first(['maul']) }));
+    expect(screen(bad.r, 'level/1/mastery@1')).toMatchObject({ ready: false, missing: 'Choose 1' });
+    expect(bad.r.replay.dropped).toEqual([]);
+    const a = full({ first: first(['maul', 'club']) }), good = run(a);
+    expect(good.block).toBeUndefined();
+    expect(replay(k, a)).toMatchObject({ dropped: [], c: { mastery: ['club'] } });
+  });
+  it('a last level that takes a mastery feat asks for its weapon', () => {
+    const at4 = (mastery?: string[]) => full({ start: 4, first: first(['club']), levels: [lvl(2), lvl(3), { ...lvl(4), ans: { ...lvl(4).ans, asi: { feat: 'feat/one-kind', flow: {} }, ...(mastery ? { mastery } : {}) } }] });
+    expect(run(at4()).block).toBe('Level 4 · Weapon Mastery: Choose 1');
+    expect(run(at4(['mace'])).block).toBeUndefined();
+    expect(replay(k, at4(['mace'])).c.mastery).toEqual(['club', 'mace']);
   });
 });

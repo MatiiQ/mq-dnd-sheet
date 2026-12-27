@@ -4,12 +4,12 @@
 // until Finish.
 import { useEffect, useState, type ReactNode } from 'react';
 import { visibleCatalog } from '../catalog/books';
-import { blocksPick, choicesOf, poolOptions, type PoolOption } from '../catalog/copy';
+import { blocksPick, choicesOf, poolOptions, titled, weaponRules, type PoolOption } from '../catalog/copy';
 import { togglePick, type FlowAnswers } from '../catalog/flow';
 import { entriesOf, type Catalog } from '../catalog/merge';
 import type { ChoiceSpec, ClassEntry } from '../catalog/schema';
 import { useCatalog } from '../catalog/useCatalog';
-import { acBonusLine, applyLevel, asks, finishBlock, fixedHp, hasAnswers, hexOptions, hexTaken, keepHexPicks, levelPlan, levelScreens, levelSpellOptions, masteryOptions, prereqCheck, stepCharacter, swapOptions, takenSpells, undoLevel, undoNeedsCatalog, undoPreview, withLevel, type ClassPick, type LevelAnswers, type LevelScreenSpec, type Plan, type Step } from '../levelup';
+import { acBonusLine, applyLevel, asks, finishBlock, fixedHp, hasAnswers, hexOptions, hexTaken, keepHexPicks, levelPlan, levelScreens, levelSpellOptions, masteryList, prereqCheck, stepCharacter, swapOptions, takenSpells, undoLevel, undoNeedsCatalog, undoPreview, withLevel, type ClassPick, type LevelAnswers, type LevelScreenSpec, type MasteryList, type Plan, type Step } from '../levelup';
 import { abilityMod, maxHpOf, maxHpRaw, totalLevel } from '../logic';
 import { featMatches, withPicked } from '../originSearch';
 import { respellNotes } from '../respell';
@@ -136,7 +136,7 @@ export function LevelScreen({ cat, c, plan, screen, answers, set, header, review
     } else if (s.kind === 'subclass') body = <SubclassScreen cat={cat} raised={c} step={s} value={answers.sub} onChange={(sub) => set((a) => ({ ...a, sub }))} />;
     else if (s.kind === 'asi' && cat) body = <AsiScreen cat={cat} raised={c} step={s} value={answers.asi} onChange={(asi) => set((a) => ({ ...a, asi }))} />;
     else if (s.kind === 'cantrips' || s.kind === 'prepare') body = <SpellScreen cat={cat} step={s} taken={cat ? takenSpells(cat, c, plan, answers, s.key) : new Map()} value={answers.spells[s.key] ?? []} onChange={(ids) => set((a) => ({ ...a, spells: { ...a.spells, [s.key]: ids } }))} />;
-    else if (s.kind === 'mastery') body = <MasteryScreen cat={cat} step={s} value={answers.mastery ?? []} onChange={(m) => set((a) => ({ ...a, mastery: m }))} />;
+    else if (s.kind === 'mastery') body = <MasteryScreen cat={cat} list={masteryList(cat, c, s, answers, plan)} onChange={(m) => set((a) => ({ ...a, mastery: m }))} />;
     else if (s.kind === 'swap' && cat) body = <SwapScreen cat={cat} raised={c} step={s} answers={answers} set={set} />;
     else if (s.kind === 'respell' && cat) body = <RespellScreen cat={cat} raised={c} plan={plan} step={s} answers={answers} set={set} />;
   } else if (screen.kind === 'flow' && cat) {
@@ -328,21 +328,34 @@ function SpellScreen({ cat, step, taken, value, onChange }: { cat: Catalog | nul
   );
 }
 
-// A Weapon Mastery slot gained at this level: pick the weapon kinds (the Weapon Mastery rules, PHB p.91). A kind
-// already on the sheet can be tapped out, never in.
-function MasteryScreen({ cat, step, value, onChange }: { cat: Catalog | null; step: Step; value: string[]; onChange: (m: string[]) => void }) {
-  const kinds = masteryOptions(cat);
-  const held = step.held ?? [];
-  const toggle = (k: string) => {
-    if (value.includes(k)) onChange(value.filter((x) => x !== k));
-    else if (!held.includes(k) && value.length < (step.owed ?? 0)) onChange([...value, k]);
+// A Weapon Mastery slot gained at this level: pick the weapon kinds (the Weapon Mastery rules, PHB p.91) among those the
+// character may choose (masteryList). A tap writes back only the picks that count, so one that no longer fits goes.
+function MasteryScreen({ cat, list, onChange }: { cat: Catalog | null; list: MasteryList; onChange: (m: string[]) => void }) {
+  const { owned, options, chosen, need } = list;
+  const toggle = (k: string) => onChange(chosen.includes(k) ? chosen.filter((x) => x !== k) : chosen.length < need ? [...chosen, k] : chosen);
+  // The catalog's name, not an inventory item's ("Holy Avenger (Longsword)").
+  const ownedName = (k: string) => {
+    const e = cat?.byId.get('item/' + k);
+    return e?.kind === 'item' ? e.name + (e.mastery ? ' (' + titled(e.mastery) + ')' : '') : titled(k);
   };
+  const groups = ([['Melee', 'melee'], ['Ranged', 'ranged']] as const)
+    .map(([title, range]) => ({ title, items: options.filter((e) => e.wrange === range).sort((a, b) => a.name.localeCompare(b.name)) })).filter((g) => g.items.length);
   return (
     <div className="col gap-8">
-      <h3 className="block-title">Weapon Mastery · choose {step.owed}</h3>
-      <div className="tile-grid">
-        {kinds.map((k) => <ChoiceTile key={k.id} title={k.name} selected={value.includes(k.id)} held={held.includes(k.id)} picked={value.includes(k.id)} onSelect={() => toggle(k.id)} />)}
-      </div>
+      <h3 className="block-title">Weapon Mastery{options.length ? ` · choose ${need}` : ''}</h3>
+      {owned.length > 0 && <span className="small">You already have: {owned.map(ownedName).join(', ')}</span>}
+      {!options.length && <span className="muted">No other weapon can be chosen.</span>}
+      {groups.map((g) => (
+        <div key={g.title} className="col gap-8">
+          <h4 className="block-title">{g.title}</h4>
+          <div className="tile-grid">
+            {g.items.map((e) => {
+              const k = e.id.split('/')[1];
+              return <ChoiceTile key={k} title={e.name} meta={titled(e.mastery!)} selected={chosen.includes(k)} {...descTile(cat ? weaponRules(cat, undefined, e.mastery)[0]?.desc : undefined)} onSelect={() => toggle(k)} />;
+            })}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

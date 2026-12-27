@@ -104,7 +104,7 @@ export function primaryOf(text: string): string {
   return split(text).map((a) => ABILITY_NAMES[a]).join(any ? '|' : ',');
 }
 // The gold of package A and of the last package (coins only): "(A) …, and 15 GP; or (B) 75 GP". A third package
-// (the Fighter's B) has no field: the sheet offers A or the gold.
+// (the Fighter's B) is not read here: the overlay gives its items and gold (equipAlt, gpAlt).
 export function goldOf(text: string): [number, number] {
   const gp = [...text.matchAll(/(\d+) GP/g)].map((m) => Number(m[1]));
   return [gp[0], gp[gp.length - 1]];

@@ -265,6 +265,12 @@ describe('background starting equipment', () => {
   });
   it('none adds neither', () => expect([add('none').inv, add('none').coins.gp]).toEqual([[], gp]));
   it('asks for it', () => expect(() => add()).toThrow('Test: choose starting equipment'));
+  it('a class with a second item package adds that package\'s items and coins', () => {
+    const c = addPackage(blankCharacter(), bcat, bcat.byId.get('class/fighter') as ClassEntry, 'alt');
+    expect(c.inv.map((i) => [i.cid, i.qty])).toEqual([['item/studded-leather-armor', 1], ['item/scimitar', 1], ['item/shortsword', 1], ['item/longbow', 1],
+      ['item/arrows', 20], ['item/quiver', 1], ['item/dungeoneers-pack', 1]]);
+    expect(c.coins.gp).toBe(gp + 11);
+  });
 });
 
 describe('class levels in the catalog flow', () => {

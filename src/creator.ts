@@ -3,7 +3,7 @@
 // result are the same function. Answers name catalog ids and step keys only, never a generated id, so they replay on a
 // fresh sheet. The draft (the answers and the step) lives in its own key, never in a character or the backup.
 import { entryOn, onlyBooks, type Books } from './catalog/books';
-import { addFromCatalog, addPackage, choicesOf, titled, validPicks, type PoolOption } from './catalog/copy';
+import { addFromCatalog, addPackage, choicesOf, titled, validPicks, type EquipPick, type PoolOption } from './catalog/copy';
 import { buildChoices, choiceKey, choiceStepReady, choiceSteps, type ChoiceStep, type FlowAnswers } from './catalog/flow';
 import { entriesOf, type Catalog } from './catalog/merge';
 import { applyRepick, LATER, repickOptions, repicksOf } from './catalog/repick';
@@ -18,7 +18,7 @@ export const DRAFT_KEY = 'dnd-draft', DRAFT_VERSION = 1;
 export type AbilityMethod = 'array' | 'buy' | 'rolled';
 export interface CreatorAnswers {
   cls: string; start: number;                                         // class catalog id, starting level 1–20
-  equip?: 'A' | 'B' | 'none';                                         // the class's starting package; unset until answered
+  equip?: EquipPick;                                                  // the class's starting package; unset until answered
   rolled?: number[];                                                  // Rolled: the six totals (3–18), the pool the scores take
   background?: string; bgFlow: FlowAnswers; species?: string; spFlow: FlowAnswers;
   skills: string[];                                                   // the class skill picks: the one place they are stored
@@ -696,7 +696,7 @@ const isLevelAns = (v: unknown): boolean => isObj(v) && isObj(v.flows) && Object
 export function isAnswers(a: unknown): a is CreatorAnswers {
   if (!isObj(a) || !isObj(a.details) || !Array.isArray(a.levels) || !isObj(a.scores)) return false;
   const d = a.details;
-  return typeof a.cls === 'string' && (a.equip === undefined || a.equip === 'A' || a.equip === 'B' || a.equip === 'none')
+  return typeof a.cls === 'string' && (a.equip === undefined || a.equip === 'A' || a.equip === 'alt' || a.equip === 'B' || a.equip === 'none')
     && (a.rolled === undefined || (Array.isArray(a.rolled) && a.rolled.length === 6 && a.rolled.every((n) => Number.isInteger(n) && n >= 3 && n <= 18)))
     && Number.isInteger(a.start) && (a.start as number) >= 1 && (a.start as number) <= 20
     && (a.background === undefined || typeof a.background === 'string') && (a.species === undefined || typeof a.species === 'string')

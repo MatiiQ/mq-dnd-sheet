@@ -15,7 +15,7 @@ import srdEntries from '../data/srd/index';
 const skills: ChoiceSpec = { kind: 'choice', id: 'skills', name: 'Skills', pick: 2, pool: 'skill:arcana|history|insight' };
 const wizard: ClassEntry = { id: 'class/wizard', kind: 'class', name: 'Wizard', src: 'srd', desc: '', hd: 6, saves: 'int,wis', skills, armor: '', weapons: '', castAb: 'int',
   primary: 'int', blurb: 'A scholar of spells.', equipA: 'Rope', gpB: 55 };
-const fighter: ClassEntry = { ...wizard, id: 'class/fighter', name: 'Fighter', hd: 10, castAb: undefined, primary: 'str|dex', blurb: 'A weapon master.', likes: 'Weapons', complexity: 'Low' };
+const fighter: ClassEntry = { ...wizard, id: 'class/fighter', name: 'Fighter', hd: 10, castAb: undefined, primary: 'str|dex', blurb: 'A weapon master.', likes: 'Weapons', complexity: 'Low', equipAlt: 'Bow', gpAlt: 11 };
 const abil = (id: string, ab: 'int' | 'wis' | 'cha'): GrantSpec => ({ id, kind: 'abil', name: ab.toUpperCase() + ' +1', ab, val: '1', cap: 20 });
 const mi: Entry = { id: 'feat/mi', kind: 'feat', name: 'Magic Initiate', src: 'srd', desc: '', cat: 'origin', grants: [
   { kind: 'choice', id: 'ab', name: 'Spellcasting ability', pick: 1, pool: 'ability:int|wis|cha' },
@@ -182,6 +182,15 @@ describe('creator screens', () => {
     expect([...group.querySelectorAll('.tile-pick')].find((b) => b.textContent?.startsWith('None'))!.getAttribute('aria-pressed')).toBe('true');
     expect(document.body.textContent).toContain('Gold only (55 GP)');
     expect([...group.querySelectorAll('.tile-pick')].find((b) => b.textContent?.startsWith('Package A'))!.textContent!.match(/\bGP\b/g)).toHaveLength(1);
+  });
+  it('Equipment: a class with a second item package offers Package B; one without does not', () => {
+    render(Equipment, A({ cls: 'class/fighter' }));
+    const tiles = () => [...document.querySelectorAll('[aria-label$="starting equipment"]')].map((g) => [...g.querySelectorAll('.tile-pick')]);
+    expect(tiles().map((g) => g.some((b) => b.textContent?.startsWith('Package B')))).toEqual([true, false]);
+    tap(tile('Package B'));
+    expect(seen.equip).toBe('alt');
+    expect(tile('Package B')!.textContent).toContain('Bow, 11 GP');
+    expect(tile('Package B')!.getAttribute('aria-pressed')).toBe('true');
   });
   it('Magic Initiate in Origin: the spellcasting ability hint names the class', () => {
     const a = A();

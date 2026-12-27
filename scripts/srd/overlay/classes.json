@@ -4462,6 +4462,8 @@
   },
   "class/fighter": {
     "equipA": "item/chain-mail;item/greatsword;item/flail;item/javelin*8;item/dungeoneers-pack",
+    "equipAlt": "item/studded-leather-armor;item/scimitar;item/shortsword;item/longbow;item/arrows*20;item/quiver;item/dungeoneers-pack",
+    "gpAlt": 11,
     "blurb": "A master of weapons, armor and battle tactics."
   },
   "class/monk": {
