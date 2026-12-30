@@ -314,7 +314,7 @@ are what the pack holds. Wording pasted straight from the PDF or `reference/sour
 detected. Never paste from those files into tracked files. Pushes from a clone without `reference/` (another machine,
 a cloud session) are not checked at all; the hook says so.
 
-## Entry counts (rechecked 2026-11-05; SRD counts match `src/data/srd/*.json`)
+## Entry counts (rechecked 2026-12-30; SRD counts match `src/data/srd/*.json`)
 
 | Kind | SRD 5.2.1 (committed) | PHB pack (local) |
 |---|---|---|
@@ -324,10 +324,12 @@ a cloud session) are not checked at all; the hook says so.
 | background | 4 | 12 |
 | species | 9 | 1 |
 | trait | 47 | 5 |
-| class | 12 | 0 |
+| class | 12 | 12 |
 | subclass | 12 | 36 |
 | feature | 269 | 203 |
 | prof | 102 | 0 |
 | rule | 34 | 0 |
 
-The pack holds only entries the SRD lacks (`npm run pack` prints parsed, dropped and written counts per kind).
+The table counts the PHB's entries only; the pack also holds the later books'. From the PHB it takes the entries the SRD
+lacks, the four spells marked `replace`, and all 12 classes: the app keeps the SRD class and takes only `likes`,
+`complexity` and `stdArray` from the pack's (`npm run pack` prints parsed, dropped and written counts per kind).

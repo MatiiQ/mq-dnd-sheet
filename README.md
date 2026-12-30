@@ -78,7 +78,7 @@ on a narrow one everything scrolls in one column. Menu › Layout forces 1 or 2 
 - Spell lists have a tab per spell level and a search over all of them.
 - The feat list has a search (name and description) and six ability buttons, which show the feats that can raise that
   ability. The creator's levels have them too.
-- A Witch can replace one charm or curse on every level from 3 (optional). This is a house rule, and it needs the current
+- A Witch (the class from Bolo: HomeBrew) can replace one charm or curse on every level from 3 (optional). This is a house rule, and it needs the current
   book data imported.
 - When a level adds an AC bonus and you have custom AC bonuses, the summary names them: the same bonus would count twice,
   so remove the custom one.
@@ -191,7 +191,7 @@ Appearance, Personality, Backstory and Session notes.
   *Import* (adds the characters next to your own; it never overwrites). The menu shows when all characters were last exported
   from this device.
 - **Books for <name>:** which rules books the character is offered, once the book data has a book after the PHB. The SRD, the
-  PHB and other 2024 books are on; books with 2014 rules are off until you tick them. Hiding a book changes nothing that is
+  PHB and other 2024 books are on; books with 2014 rules and homebrew are off until you tick them. Hiding a book changes nothing that is
   already on the sheet. The creator's Class screen has the same group.
 - If the device refuses to store a change, a red banner at the top tells you to export a backup.
 
@@ -227,7 +227,7 @@ On a wide screen (from about 1060 × 700 points) the sheet shows two columns; Me
 
 ## Development
 
-Needs Node 22 or newer. Run every command from the repo root.
+Needs Node 22.18 or newer (the scripts run `.ts` files directly). Run every command from the repo root.
 
 ```sh
 npm install
@@ -333,9 +333,9 @@ count as it. What the sheet doesn't do:
 - Spells that summon a creature give a companion card whose stats you type; the Monster Manual stat blocks aren't in the app.
 
 **Tasha's Cauldron of Everything: private and optional, in the same pack.** `npm run pack` also reads the feats, spells,
-magic items, subclasses, optional class features and options of `reference/tasha/` (5 feats, 12 spells, 46 magic items, 18 subclasses
-with 99 features and the Rune Knight's 6 runes, 10 optional class features, 3 maneuvers and 6 invocations, all that the SRD and the PHB don't have, with overlays in `reference/authored/tce-*.json`). It is a 2014-rules book, so its entries are off until the player ticks the book in a
-character's Books group; they show a **TCE** tag. The Artificer is left out. With it the pack is about 869 KB.
+magic items, subclasses, optional class features and options of `reference/tasha/` (5 feats, 12 spells, 42 magic items, 18 subclasses
+with 99 features and the Rune Knight's 6 runes, 10 optional class features, 3 maneuvers and 6 invocations, all that the SRD, the PHB and the DMG don't have, with overlays in `reference/authored/tce-*.json`). It is a 2014-rules book, so its entries are off until the player ticks the book in a
+character's Books group; they show a **TCE** tag. The Artificer is left out. The pack with all books is about 1.5 MB.
 To take an optional class feature, turn the book on, then open Add a feature or trait on the Features tab and pick Class: they
 are marked "Optional". Neither the creator nor a level-up offers them. Load the new app version before you import this pack: an
 older version doesn't know the mark and would add these features at a level-up. What the sheet doesn't do:
@@ -386,24 +386,25 @@ older version doesn't know the mark and would add these features at a level-up. 
   prepared.
 - Dedicated Weapon is text: the sheet doesn't treat the weapon as a Monk weapon.
 
+**Bolo: HomeBrew: private and optional, in the same pack.** `npm run pack` also reads `reference/bolo-homebrew/` (the Witch class
+with 6 Covens and 56 Charms and Curses, 14 subclasses for the PHB's classes, 2 spells, 2 magic items, 4 species, a background
+and a feat, with overlays in `reference/authored/bhb-*.json`). It is homebrew for the 2024 rules, off until the player ticks the
+book in a character's Books group; its entries show a **bHB** tag. The Artificer subclass is left out. Seven spells that its
+subclasses name come from books the project lacks: they have their fields, but no rules text.
+
+**Astral Adventurer's Guide, Monsters of the Multiverse and Heroes of Faerûn: private and optional, in the same pack.** These have
+no parser: their entries are written by hand in `reference/authored/entries/`.
+
+| Book | Tag | Entries | Offered |
+|---|---|---|---|
+| Astral Adventurer's Guide (2014 rules) | **AAG** | 2 backgrounds, 6 species, 2 spells, 3 magic items | off until ticked |
+| Monsters of the Multiverse (2014 rules) | **MPMM** | 30 species (Aasimar, Goliath and Orc stay the 2024 versions) | off until ticked |
+| Heroes of Faerûn (2024 rules) | **HoF** | 1 background (Mulhorandi Tomb Raider) | on |
+
+The 2014 species give no ability score increase: the background does, as for any 2024 species.
+
 `reference/` is not in the repo, so `npm run pack` works only on a machine that has it. Anyone else can use the
 app with the SRD data and type the rest by hand.
-
-### Keeping the Handbook out of the repo
-
-- `npm run check-phb` builds the app, then searches `dist/` and every tracked file for the check phrases. It
-  prints each hit and exits with an error, or prints `No PHB text found.` It needs `reference/build/check-phrases.json`,
-  so run `npm run pack` first. Phrases that the SRD data or the app's own text also contain are skipped, so shared
-  wording never blocks.
-- `npm run hooks` (once per clone) installs the pre-push hook. It runs the version check (see Deploy), then
-  `audit-catalog` (when `reference/` exists), then `check-phb`; any failure blocks the push. `check-phb` runs the same
-  check on `dist/` and the tracked files, and also on **every commit being pushed**: its added lines, its message, and
-  its file names. Text added and later removed still counts, because it would stay public in the history. It also refuses
-  any file under `reference/`, `resources/` or `scripts/local/`, and any binary file other than the app icons.
-- On a clone without `reference/` the hook says the push is **unchecked** and lets it through. Push only from the
-  machine that holds `reference/`.
-- Tests that need PHB data live in `scripts/local/` (gitignored) and never run in CI.
-
 
 ### The catalog audit (`npm run audit-catalog`)
 
@@ -444,7 +445,7 @@ The audit **fails** on:
 - a grant hash that changed.
 
 **Accepting changes.** After you read what failed (`reference/build/audit-report.txt` lists every finding with its note;
-its first line gives the run time and the pack's build time), run `AUDIT_UPDATE=1 npm run audit-catalog`. It rewrites the
+its first line counts the findings and those still in `todo`), run `AUDIT_UPDATE=1 npm run audit-catalog`. It rewrites the
 file to the current state, copies the old one to `audit-known.json.bak`, and prints the keys added, removed and changed.
 A kept key keeps its group and reason; a **new key goes to `todo`** with the reason "new, not triaged", so move it to
 `accepted` and write the reason by hand once you've decided. A green audit means nothing is new, not that the catalog is
@@ -456,11 +457,10 @@ that has `reference/`.
 
 ### How `npm run check-phb` works
 
-A guard against publishing Player's Handbook text. It runs in three places: by hand, in the pre-push hook, and nowhere in CI
-(CI has no `reference/`).
+A guard against publishing book text. It runs by hand and in the pre-push hook, never in CI (CI has no `reference/`).
 
-1. `npm run pack` writes `reference/build/check-phrases.json`: 8-word phrases from the start and middle of every PHB
-   description. Phrases the SRD data or the app's own text also contain are left out, so shared wording never blocks.
+1. `npm run pack` writes `reference/build/check-phrases.json`: 8-word phrases from the start and middle of every description
+   in the pack. Phrases the SRD data or the app's own text also contain are left out, so shared wording never blocks.
    Without the file, the check fails and says to run `npm run pack`.
 2. `npm run check-phb` builds the app, then looks for any phrase (ignoring case, extra whitespace, curly quotes and JSON escapes) in every file of
    `dist/` and every tracked file. Each hit is printed as `"<phrase>" in <file>`; any hit exits with an error, none
@@ -468,6 +468,10 @@ A guard against publishing Player's Handbook text. It runs in three places: by h
 3. The hook adds `--pre-push`: the same search over **every commit being pushed**: its added lines, its message and its
    file names. Text added and later removed still counts, because it stays public in the history. It also refuses any file
    under `reference/`, `resources/` or `scripts/local/`, and any binary file other than the app icons.
-4. On a clone without `reference/` it prints that the push is **unchecked** and lets it through.
+4. On a clone without `reference/` it prints that the push is **unchecked** and lets it through. Push only from the
+   machine that holds `reference/`.
 
-The hook runs the version check first, then `audit-catalog` (when `reference/` exists), then `check-phb`. Any one failing blocks the push.
+`npm run hooks` (once per clone) installs the hook. It runs the version check first (see Deploy), then `audit-catalog` (when
+`reference/` exists), then `check-phb`. Any one failing blocks the push.
+
+Tests that need PHB data live outside this repo, in a private one, and never run in CI.
